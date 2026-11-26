@@ -110,7 +110,7 @@ class Fitter:
         def iou(dp, dr):
             sim = L.sim_robot_mask(m, d, self.card, dp, dr)[0]
             return (sim & real & valid).sum() / max(((sim | real) & valid).sum(), 1)
-        _, p0, r0 = max((iou(p, r), p, r) for p in np.arange(-15, 25.01, 2.0) for r in np.arange(-8, 8.01, 4.0))
+        _, p0, r0 = max((iou(p, r), p, r) for p in np.arange(-15, 41.01, 2.0) for r in np.arange(-8, 8.01, 4.0))
         _, p1, r1 = max((iou(p, r), p, r) for p in np.arange(p0 - 2, p0 + 2.01, 0.5) for r in np.arange(r0 - 4, r0 + 4.01, 1.0))
         score, dp, dr = max((iou(p, r), p, r) for p in np.arange(p1 - 0.5, p1 + 0.51, 0.25) for r in np.arange(r1 - 1, r1 + 1.01, 0.5))
         return dict(pitch=float(dp), roll=float(dr), iou=float(score), iou_trained=float(iou(0, 0)), real=real, valid=valid,

@@ -40,3 +40,5 @@ Python: SONIC's venv (`/home/run/gear-sonic/venv`) and the system ROS 2 Humble w
 | `bus_record.py`, `replay_blackbox.py` | bus recordings (e.g. SONIC baseline) and black-box replays |
 
 Secrets stay off the repo: PC3's password in `~/.x2_pc3_password`, hosts in `~/.x2_pc3_host` / `~/.x2_pc1_host` on PC2.
+
+Controller will not pair or keeps dropping (e.g. after a controller firmware update): `docs/findings/xbox_controller_pairing_after_firmware_update.md`.
