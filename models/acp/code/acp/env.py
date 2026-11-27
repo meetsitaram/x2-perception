@@ -53,6 +53,11 @@ if ARMS.ON:                                     # arm command (acp/arms.py): goa
 # 0.5 x vertical + 20 N, scaled to 1 at 120 N more), and any terrain contact on a knee / shin link (over 5 N). Per step, summed
 # over the two feet and two knees, weight -10 (as stumbling).
 SIDEHIT = os.environ.get("ACP_SIDEHIT", "0") == "1"
+# Clean hindsight (user, 2026-11-27: "This penalizes the tracker but it's the contact planner that should learn to give better contact
+# points"), on with ACP_CLEAN_HINDSIGHT=1: the planner's hindsight buffer admits a successful episode only if no side hit happened
+# in it (the same per-step test as above: a foot pushed sideways by the terrain beyond 0.5 x vertical + 20 N, or a knee / shin
+# terrain contact over 5 N). The tracker's reward is untouched; the planner learns its contact points from clean runs only.
+CLEAN_HINDSIGHT = os.environ.get("ACP_CLEAN_HINDSIGHT", "0") == "1"
 if SIDEHIT:
     G["side_hit"] = -10.0
 GOAL_R3, GOAL_T, STATION_STEPS = 0.2, 750, 50     # m; 15 s episodes; a station = 1 s inside the arrival disc
@@ -227,6 +232,7 @@ class AcpEnv:
         self.scan_off = torch.zeros(N, 1, device=dev)
         self.imu_bias = torch.zeros(N, 3, device=dev)                    # DR2: per-episode tilt bias added to the gravity input
         self.push_t = torch.full((N,), 10 ** 9, dtype=torch.long, device=dev)   # DR2: control steps until the next kick
+        self.ep_hits = torch.zeros(N, dtype=torch.long, device=dev)      # clean hindsight: side-hit steps in the episode so far
         self.odo_off = torch.zeros(N, 3, device=dev)
         self.phase = torch.full((N,), CSI_INIT, device=dev)       # Curriculum State Initialization, per environment
         self.PROP = 6 + 3 * NJ
@@ -403,6 +409,7 @@ class AcpEnv:
         self.air[ids] = 0
         self.g_wp[ids], self.g_stand[ids], self.g_reached[ids], self.g_best[ids] = 0, 0, False, 1e3
         self.g_succ[ids], self.c_steps[ids] = False, 0
+        self.ep_hits[ids] = 0
         if self.rec is not None:
             cl = self.motion.clip_id[self.f[ids]]
             d0 = None
@@ -571,6 +578,9 @@ class AcpEnv:
         th = rot_angle(R, rR)
         Fz, Fxy = self.contact_forces()
         c_meas = (Fz > FORCE_MIN).float()
+        if CLEAN_HINDSIGHT:
+            hit_now = ((Fxy[:, :2] - 0.5 * Fz[:, :2] - 20.0) > 0).any(-1) | ((Fxy[:, 2:4] + Fz[:, 2:4]) > 5.0).any(-1)
+            self.ep_hits += hit_now.long()
         c_ref = d.contact[f].float()
         pb = mtv3(H.unsqueeze(1), pts - p.unsqueeze(1))
         rpb = mtv3(rH.unsqueeze(1), rpts - rp.unsqueeze(1))
@@ -720,6 +730,10 @@ class AcpEnv:
         ids = done.nonzero().squeeze(-1)
         if self.rec is not None:                                      # hindsight buffer admission: reached 90 % of the clip
             adm = done & ~term & torch.where(gm, g_ok, ph >= 0.9)
+            if CLEAN_HINDSIGHT:
+                info["hs_adm"] = adm.float().sum()                    # successful episodes, and the clean ones among them
+                adm = adm & (self.ep_hits == 0)
+                info["hs_clean"] = adm.float().sum()
             self.rec.end(done, adm & ~bad if self.paper_s3 else adm)   # stage 3: a simulator fault never enters the buffer
         if not self.eval_mode:
             self.reset(ids)

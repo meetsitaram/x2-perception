@@ -349,6 +349,9 @@ def main():
                 if args.stage == 3:
                     for k in ("goal_done", "goal_success", "goal_fall", "goal_wp"):
                         it_acc[k] = it_acc.get(k, 0.0) + info[k]
+                for k in ("hs_adm", "hs_clean"):                          # clean hindsight (ACP_CLEAN_HINDSIGHT): admitted vs successful
+                    if k in info:
+                        it_acc[k] = it_acc.get(k, 0.0) + info[k]
                 ep["done"] += float(info["done"]); ep["term"] += float(info["term"]); ep["fin"] += float(info["finished"]); ep["bad"] += float(info["bad"])
                 set_done.index_add_(0, info["set"], info["done_mask"].float()); set_fin.index_add_(0, info["set"], info["finished_mask"].float())
             steps_log += B
@@ -471,6 +474,7 @@ def main():
             lv = env.g_level[gm].float()
             mrow.update({"stage3/iteration": n - s3_start, "stage3/warmup": int(warm), "goal/episodes": int(fa["goal_done"]),
                          "goal/success": round(fa["goal_success"] / gd, 4), "goal/fall": round(fa["goal_fall"] / gd, 4),
+                         **({"hindsight/clean_share": round(fa["hs_clean"] / max(fa["hs_adm"], 1.0), 4), "hindsight/clean_episodes": int(fa["hs_clean"])} if "hs_adm" in fa else {}),
                          "goal/waypoint_index_mean": round(fa["goal_wp"] / STEPS, 3), "goal/level_mean": round(float(lv.mean()), 3),
                          "ppo/value_loss_goal": round(float(torch.stack(vgl).mean()), 5) if vgl else None})
             for fi, fname in enumerate(env.data.goal_families):
