@@ -5,7 +5,7 @@
 #     bash /mnt/filesystem-g4/tracks/acp/code/ops/extend_s3v5.sh NEW_END_ITERATION
 set -u
 T=/mnt/filesystem-g4/tracks/acp; RUN=$T/runs/s3_v5; END=$1
-tmux has-session -t acp 2>/dev/null && { echo "trainer still running (tmux acp): not extending"; exit 1; }
+tmux has-session -t =acp 2>/dev/null && { echo "trainer still running (tmux acp): not extending"; exit 1; }
 [ -f $RUN/latest.pt ] || { echo "no latest.pt in $RUN"; exit 1; }
 rm -f $RUN/STOP
 echo "extended to $END at $(date -u +%FT%TZ)" >> $RUN/launch_flags.txt
