@@ -36,7 +36,7 @@ def main():
     fams = list(data.goal_families); F = len(fams); N = per * F
     E.AcpEnv._physics = cpu_physics
     njmax = int(os.environ.get("NJMAX", "450"))                 # the run's own limit (supervise.sh NJMAX, default 450); the first measurement
-    env = E.AcpEnv(data, N, seed=3, njmax=njmax)                # used the class default 300 and overflowed ("nefc overflow")
+    env = E.AcpEnv(data, N, seed=3, njmax=njmax, nconmax=int(os.environ.get("NCONMAX", "64")))   # 64 = the trainer's default                # used the class default 300 and overflowed ("nefc overflow")
     print("njmax", njmax, flush=True)
     env.csi = False; env.paper_s3 = True
     env.setup_goals(1.0)
