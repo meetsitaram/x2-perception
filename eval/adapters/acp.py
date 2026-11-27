@@ -27,6 +27,7 @@ pluggable `ContactSource`, called every control step:
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 import os
 
@@ -262,12 +263,23 @@ class ACPAdapter(Adapter):
         self.a_prev = np.zeros(self.nj)
         self.hist = History(HIST)
         self.hist.reset(self._proprio(view))
+        self.hold_yaw = None
         self.contacts.reset(view, rng)
         self.plan_log = []
 
     def act(self, view: View, cmd: Command) -> np.ndarray:
         p, _, R = view.body_pose("pelvis")
         yaw = heading_of(R)
+        # holding on a waypoint with no heading (a route's last stand): facing the bearing of the point swings wildly once the robot
+        # stands on it - ACP span 200-490 deg at the end of courses (FINDINGS B-acp1, 2026-11-16) and s3_v5 27,500 stalled on 5 of 6
+        # routes (2026-11-27). Within 0.15 m keep the arrival heading, as acp_depth.py has since 2026-11-16 (user approved for the
+        # shared adapter, 2026-11-27). ACP_HOLD_HEADING=0 restores the old behaviour.
+        if os.environ.get("ACP_HOLD_HEADING", "1") == "1" and cmd.hold and cmd.target_heading is None and cmd.dist < 0.15:
+            if getattr(self, "hold_yaw", None) is None:
+                self.hold_yaw = yaw
+            cmd = dataclasses.replace(cmd, target_heading=self.hold_yaw)
+        else:
+            self.hold_yaw = None
         self.hist.push(self._proprio(view))
         scan = np.clip(view.height_scan(to_world(SCAN, p[:2], yaw)) - p[2], -2.0, 2.0)
         txy = np.asarray(cmd.target_xy, float)

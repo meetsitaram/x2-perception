@@ -182,7 +182,7 @@ Status words: **settled** (acted on and confirmed), **acted** (changed, result p
   scenes/park_cad_stale); render_showcase.sh / render_vis.py draw the eval's physics unless APPARATUS_DRESS names the eval's
   own source scene (loco-manip-apparatus sim/scene_x2_env_mobility.xml, on the Windows PC). A2 routes rerun on the one-map park.
 
-### B-acp1. ACP eval adapter: on a hold at a waypoint without a station heading the robot spins in place (2026-11-16) - acted (acp_depth only), open (shared adapter)
+### B-acp1. ACP eval adapter: on a hold at a waypoint without a station heading the robot spins in place (2026-11-16) - fixed in both adapters (shared one 2026-11-27, user approved)
 - **Found:** `eval/adapters/acp.py` faces the bearing of the waypoint while holding; once the robot stands on it the bearing
   swings with every centimetre of sway and ACP turns after it: 200-490 deg in the last 4 s of the ladder clips.
 - **Done:** `eval/adapters/acp_depth.py` keeps the arrival heading within 0.15 m (ACPD_HOLD_HEADING=1, default): 0-1 deg.
@@ -843,3 +843,29 @@ Catalogue at `terrain-park/catalog/` (135 takes, 6 props, 36 categories, 47 MuJo
 ## 2026-11-27: ACP itself fails 23 % of the extended_v5 routes with perfect maps
 - **Evidence.** `models/acp_depth/probe_routes_perfect.py` (collect.py with the perfect-map ACP adapter), 36 routes per section, levels 0-9, seed 5: 470 / 612. Weakest: stepping stones 7 / 36, nosed stairs 19 / 36, gauntlet 19 / 36, 4x4 fields and pile 26 / 36, real-place stairs 26 / 36. By route kind: straight legs 208 / 256, curved 220 / 266, turn-in-place copies 42 / 90.
 - **Meaning.** These are limits of the ACP policy, not of perception; the depth students cannot beat them. They are what the ACP fine-tune on extended_v5 has to fix (`docs/TODO_next_training.md`). Owner: coordinator; waits for the cloud launch.
+
+## 2026-11-27: stage-3 curriculum levels were restored by environment index, not by family
+- **Evidence.** First s3_v5 start: `goal/level/ext_*` of the eight new families at 8.7-8.9 from iteration 0 (they never trained), because `train.py` copied the checkpoint's per-environment `g_level` while the goal-family list grew from 15 to 23, so environments changed family.
+- **Done.** `train.py` restores levels by family name (old layout rebuilt from the goal-env mask), new families start at level 0; checkpoints now save `goal_families`. s3_v5 restarted 09:56 UTC.
+
+## 2026-11-27: side-hit penalty in ACP training is an untested idea of ours (replaced the same day, see below)
+- **What.** `ACP_SIDEHIT=1` (models/acp/code/acp/env.py): -10 per step on feet pushed sideways by the terrain and on knee/shin terrain contact, goal environments only; on from the third s3_v5 start (10:10 UTC). Not in the ACP paper (its Table 3 has only stumbling and slippage). The user asked for caution.
+- **Risk.** It can teach hesitation, detours or high stepping that slow the robot or make it stall before obstacles, and can fight the planner's chosen footholds next to faces.
+- **Watch / rule.** Per export: pass rate, stalls and route time per section against s3_v2 and the previous export, clean rate, side_hit and stumbling terms. Off (resume without it) if obstacle-section success or speed is below s3_v2 for two exports while clean does not rise. Owner: coordinator; first verdict at the second export (about iteration 27,592).
+
+## 2026-11-27: side hits are a planner problem, so the planner learns from clean runs (open, watched)
+- **User:** "This penalizes the tracker but it's the contact planner that should learn to give better contact points." In ACP the planner is trained only from the tracker's successful episodes (hindsight buffer); a tracker reward teaches the tracker to deviate from the planned contacts instead.
+- **Done.** Tracker penalty off (its 57 iterations discarded: run restarted from s3_v2's checkpoint at about 11:00 UTC). `ACP_CLEAN_HINDSIGHT=1`: an episode enters the planner's buffer only if it succeeded with no side-hit step (foot pushed sideways beyond 0.5 x vertical + 20 N, or knee / shin terrain contact over 5 N). Logged: `hindsight/clean_share`, `hindsight/clean_episodes`.
+- **Watch.** Also an idea of ours, not the paper's (which admits every successful episode). Risk: on sections where clean runs are rare (4x4s, nosed stairs, wedge field: 0 % clean at the start) the planner gets no new data until the tracker manages a clean run. Per export: clean share, per-section success, clean % and stalls; relax to "at most N hit steps" if a section's success drops below s3_v2.
+
+## 2026-11-27: arm-command inputs broke the export check (fixed)
+- **Evidence.** s3_v5 exports 27,000 / 27,500: `tools/pair_eval.py` RuntimeError 588 vs 616: it rebuilt the actor input with `ao[:, -3:]` as the goal, which is the arm mask once the 28 arm inputs are appended after the goal.
+- **Done.** pair_eval, riser_check and paper_eval read the goal at position H + 90 (after history, scan and targets). Same pattern to check in any tool that slices the actor input.
+- **Also open.** Simulator-fault endings in s3_v5 are 0.20-0.24 of episode ends against s3_v2's 0.11 (new terrain rows, loose-debris bumps or the pushes); watch.
+
+## 2026-11-27: s3_v5 export 27,500 spins in place at stations (cause: eval adapter bug B-acp1, fixed)
+- **Evidence.** Routes 102 / 306 against 257 / 306 at 27,000, apparatus unchanged (47 / 50). Re-walked six single-4x4 routes with both exports (scratchpad st_027000 / st_027500): 27,000 passes 6 / 6; 27,500 passes 1 / 6, the other five stall, time out or fall. In each failure the robot reaches a station or turn-in-place spot (harness command zero, hold and face a heading) and keeps rotating at about 150 deg/s for 40+ s (6,500-6,800 deg of yaw while held) instead of stopping on the heading; 27,000 turns and settles on the same spots.
+- **Checked.** The turn-in-place headings in the training import are in radians (face_deg converted); the eval's tolerance is 20 deg, training's PSI_TOL 0.5 rad (29 deg).
+- **Open.** Whether it is a drift between 27,000 and 27,500 that recovers (next export 28,000) or keeps growing; candidate causes to look at with the user: the turn stations of up to 180 deg at high levels, the DR2 gyro noise / IMU bias at standstill, the arm command at stations. No change made (user: no new implementation now).
+
+- **Resolved (2026-11-27).** All five failing routes ended on a heading-less last stand (no turns_in_place on them): the shared ACP adapter's bearing-chasing hold (B-acp1, fixed in acp_depth.py on 2026-11-16, never in acp.py). 27,500 follows the swinging heading command harder than 27,000. The same fix in `eval/adapters/acp.py` (ACP_HOLD_HEADING=1 default): both exports pass 6 / 6 on those routes. Every perfect-map route number before this fix is understated (the depth students' route checks already had it, which is why they beat perfect maps: 262 vs 235 / 306); the baseline and the exports are being re-scored.
