@@ -9,7 +9,7 @@ tmux has-session -t acp 2>/dev/null && { echo "trainer still running (tmux acp):
 [ -f $RUN/latest.pt ] || { echo "no latest.pt in $RUN"; exit 1; }
 rm -f $RUN/STOP
 echo "extended to $END at $(date -u +%FT%TZ)" >> $RUN/launch_flags.txt
-tmux new -d -s acp "env X2_EXCLUDE_PAIRS=hip ACP_PLANT=mc_20261024 ACP_HF_FIX=1 ACP_PAPER_DR=1 ACP_ARM_CMD=1 ACP_DR2=1 ACP_CLEAN_HINDSIGHT=1 \
+tmux new -d -s acp "env X2_EXCLUDE_PAIRS=hip ACP_PLANT=mc_20261024 ACP_HF_FIX=1 ACP_PAPER_DR=1 ACP_ARM_CMD=1 ACP_DR2=1 \
   DATA=$T/data/cfg/stage3v5_sets.json EXTRA='--stage 3 --s3-paper 1 --planner-arch attn --u-obs 200 --u-rew 1700 --n-ann 6000 --eta-anchor-it 19218 --eta-obs0 1 --eta-rew0 1 --goal-share 0.5 --s3-warmup 500 --probe-envs 720 --gate-signal probe --ramp-gate 0 --init $RUN/init_from_s3_v2.pt' \
   bash $T/code/supervise.sh $RUN 36000 $END"
 sleep 2; tmux ls
