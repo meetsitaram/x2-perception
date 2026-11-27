@@ -22,12 +22,14 @@ from multiprocessing import Pool
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 HOME = pathlib.Path.home()
-ENV = dict(EVAL_REGRESSION="0", ACPD_MODE="record", ACP_GOAL_R="0.2", ACP_LOOKAHEAD="0.3", X2_EXCLUDE_PAIRS="hip",
+ENV = dict(EVAL_REGRESSION="0", ACPD_MODE="record", ACPD_RENDER="gpu", MUJOCO_GL="egl",   # depth from the GPU (2026-11-26: the CPU ray cast was 86 % of the time)
+           ACP_GOAL_R="0.2", ACP_LOOKAHEAD="0.3", X2_EXCLUDE_PAIRS="hip",
            ACP_HANDOVER_DIR=str(next((d / "release/ckpt/acp" for d in (REPO, *REPO.parents) if (d / "release/ckpt/acp").exists()),
                                      HOME / "projects/x2-perception/release/ckpt/acp")),
            PA_ROBOT_DIR=str(HOME / "Projects/gwbc-x2/gear_sonic/data/assets/robot_description"),
            PA_TERRAIN_DIR=str(HOME / "Projects/terrain-park/terrains/extended_v4k"))
 TYPES = ("single_beams", "beam_fields", "blocks", "wedges", "log_corridors", "stairs", "tight_spots", "homes", "street_front")
+TYPES = tuple(os.environ["ACPD_TYPES"].split(",")) if os.environ.get("ACPD_TYPES") else TYPES   # e.g. the extended_v5 additions
 
 
 def courses(levels, per_type, rng, extra=None):
@@ -85,7 +87,7 @@ def main():
     json.dump(dict(courses=cs, args=vars(a), env=ENV), open(out / "plan.json", "w"), indent=1)
     print("%d courses x %d seeds, %d workers -> %s" % (len(cs), a.seeds, a.workers, out), flush=True)
     jobs = [(c, a.seeds, 5000 + 10 * i, out) for i, c in enumerate(cs)]
-    with Pool(a.workers, maxtasksperchild=4) as pool:
+    with Pool(a.workers, maxtasksperchild=2) as pool:   # 2: workers are replaced often (their memory grows with every course)
         for n, (name, status, dt) in enumerate(pool.imap_unordered(work, jobs), 1):
             print("[%d/%d] %-40s %s (%.0f s)" % (n, len(jobs), name, status, dt), flush=True)
     files = list((out / "data").glob("*.npz"))

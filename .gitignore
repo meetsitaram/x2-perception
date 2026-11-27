@@ -19,3 +19,4 @@ models/acp_depth/runs/
 
 # C++ relay: local colcon build workspace
 deploy/acp/robot/cmd_relay/ws_sim/
+acpd_out/

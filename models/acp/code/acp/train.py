@@ -18,6 +18,7 @@ import torch.nn as nn
 
 from acp.data import Dataset
 from acp import planner as P
+from acp import arms as ARMS
 from acp.env import DT, AcpEnv, G, W
 
 # Table S6
@@ -141,7 +142,17 @@ def main():
         latest_src = latest
     if (args.resume or args.init) and os.path.exists(latest_src):
         ck = torch.load(latest_src, map_location=dev)
-        ac.load_state_dict(ck["model"]); opt.load_state_dict(ck["opt"])
+        st = ck["model"]; wide = False
+        for key, nm, dim in (("actor", "an", env.actor_dim), ("critic", "cn", env.critic_dim)):   # arm command: wider inputs
+            pad = ARMS.widen(st, key, dim)
+            if pad:
+                wide = True
+                st[nm + ".mean"] = torch.cat((st[nm + ".mean"], torch.zeros(pad, device=dev))); st[nm + ".var"] = torch.cat((st[nm + ".var"], torch.ones(pad, device=dev)))
+        ac.load_state_dict(st)
+        if wide:
+            print(f"[resume] inputs widened to actor {env.actor_dim} / critic {env.critic_dim} (arm command, new columns zero); fresh Adam state", flush=True)
+        else:
+            opt.load_state_dict(ck["opt"])
         lr, it0 = ck["lr"], ck["it"]
         env.phase.copy_(ck["phase"]) if ck["phase"].shape == env.phase.shape else env.phase.fill_(float(ck["phase"].mean()))
         print(f"[resume] {latest_src} at iteration {it0}, lr {lr:.2e}, mean phase {float(env.phase.mean()):.3f}", flush=True)
@@ -209,7 +220,15 @@ def main():
         vfs, vfs_n = mlp(env.goal_critic_dim, 1).to(dev), Norm(env.goal_critic_dim).to(dev)
         vopt = torch.optim.Adam(vfs.parameters(), lr=1e-3)
         if ck is not None and ck.get("vfs") is not None:
-            vfs.load_state_dict(ck["vfs"]); vfs_n.load_state_dict(ck["vfs_norm"]); vopt.load_state_dict(ck["vopt"])
+            vs, vn = dict(ck["vfs"]), dict(ck["vfs_norm"])
+            pad = 0
+            if vs["0.weight"].shape[1] < env.goal_critic_dim:            # arm command: wider V_fs input
+                pad = env.goal_critic_dim - vs["0.weight"].shape[1]
+                vs["0.weight"] = torch.cat((vs["0.weight"], torch.zeros(vs["0.weight"].shape[0], pad, device=dev)), 1)
+                vn["mean"] = torch.cat((vn["mean"], torch.zeros(pad, device=dev))); vn["var"] = torch.cat((vn["var"], torch.ones(pad, device=dev)))
+            vfs.load_state_dict(vs); vfs_n.load_state_dict(vn)
+            if not pad:
+                vopt.load_state_dict(ck["vopt"])
             s3_start = ck.get("s3_start", it0)
             if ck.get("g_level") is not None and ck["g_level"].shape[0] == N:
                 env.g_level.copy_(ck["g_level"]); env.g_ema.copy_(ck["g_ema"])

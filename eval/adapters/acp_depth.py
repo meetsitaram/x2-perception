@@ -55,8 +55,15 @@ HFOV, VFOV = 87.0, 58.0
 # x -0.40 .. 0.875 m (52 rows), y -0.5375 .. 0.5375 m (44 columns); covers the tracker grid and the planner's cells from
 # x -0.4 m (its rear rows are not needed by ACP: 88 % with them blanked, 2026-11-16)
 FINE_RES, FINE_X0, FINE_NX, FINE_NY = 0.025, -0.40, 52, 44
-CAM_POS = np.array([0.131, 0.0, 0.259])          # torso_link frame (Hiking card)
-CAM_DOWN = 61.6                                  # deg below the torso's x axis (Hiking card)
+# ACPD_CAM_MOUNT: chest = the Hiking chest pose on torso_link (Hiking card); pelvis = the pelvis-front mount
+# (docs/hardware/pelvis_camera_mount, 2026-11-26: depth origin 17.5 mm left of the centreline, 60 deg down, rigid with the pelvis)
+CAM_MOUNT = os.environ.get("ACPD_CAM_MOUNT", "chest")
+RENDER_GPU = os.environ.get("ACPD_RENDER", "ray") == "gpu"     # gpu: OpenGL depth buffer instead of the CPU ray cast (needs MUJOCO_GL=egl)
+CAM_BODY, CAM_POS, CAM_DOWN, CAM_CENTRE = {"chest": ("torso_link", np.array([0.131, 0.0, 0.259]), 61.6, ("4.0", "-1.5")),
+                                           "pelvis": ("pelvis", np.array([0.0913, 0.0175, -0.0288]), 60.0, ("0.0", "0.0")),
+                                           # waist = on the waist ring between its two front pockets (docs/hardware/waist_camera_mount, user 2026-11-27):
+                                           # rigid with waist_yaw_link, so it turns with the waist yaw joint; 11 cm higher than the pelvis mount
+                                           "waist": ("waist_yaw_link", np.array([0.0928, 0.0175, 0.0172]), 65.0, ("0.0", "0.0"))}[CAM_MOUNT]   # 65 deg down (user, 2026-11-27; SSR: 50, 75 tried first)
 
 
 def _rot_y(deg):
@@ -79,23 +86,70 @@ class ChestCam:
         r = np.stack([np.ones_like(u), -(u - W / 2) / fx, -(v - H / 2) / fy], -1).reshape(-1, 3)
         self.rays = r / np.linalg.norm(r, axis=1, keepdims=True)
         self.xcos = self.rays[:, 0]                         # z-depth = distance * cos(angle to the optical axis)
-        self.body = m.body("torso_link").id
+        self.body = m.body(CAM_BODY).id
         self.gg = np.zeros(6, np.uint8)
         self.gg[1] = self.gg[2] = self.gg[4] = self.gg[5] = 1   # robot visual geoms, terrain, walls (eval/x2.py groups)
         n = len(self.rays)
         self.gid, self.dist = np.zeros(n, np.int32), np.zeros(n)
+        self._r = None
         self.set_offset(0.0, 0.0)
 
     def set_offset(self, pitch, roll):
         self.R_off = _rot_y(CAM_DOWN + pitch) @ _rot_x(roll)    # torso -> camera
 
     def render(self, d):
+        if os.environ.get("ACPD_RENDER_CHECK"):                 # both, for the check of the GPU path (saved every 25th frame)
+            RENDER_GPU_ = True
+            g = self.render_gpu(d)
+            self._k = getattr(self, "_k", 0) + 1
+            if self._k % 25 == 0:
+                import pathlib
+                Rb = d.xmat[self.body].reshape(3, 3); p = d.xpos[self.body] + Rb @ CAM_POS
+                dirs = np.ascontiguousarray(self.rays @ (Rb @ self.R_off).T)
+                mujoco.mj_multiRay(self.m, d, p, dirs.ravel(), self.gg, 1, -1, self.gid, self.dist, None, len(dirs), 6.0)
+                ray = np.where(self.gid >= 0, self.dist * self.xcos, 0.0).reshape(self.H, self.W)
+                out = pathlib.Path(os.environ["ACPD_RENDER_CHECK"]); out.mkdir(parents=True, exist_ok=True)
+                np.savez(out / ("f%05d.npz" % self._k), ray=ray, gpu=g)
+            return g
+        if RENDER_GPU:
+            return self.render_gpu(d)
         Rb = d.xmat[self.body].reshape(3, 3)
         p = d.xpos[self.body] + Rb @ CAM_POS
         dirs = np.ascontiguousarray(self.rays @ (Rb @ self.R_off).T)
         mujoco.mj_multiRay(self.m, d, p, dirs.ravel(), self.gg, 1, -1, self.gid, self.dist, None, len(dirs), 6.0)
         z = np.where(self.gid >= 0, self.dist * self.xcos, 0.0)
         return z.reshape(self.H, self.W)
+
+    def close(self):
+        if self._r is not None:
+            self._r.close(); self._r = None
+
+    def render_gpu(self, d):
+        """The same image from MuJoCo's OpenGL depth buffer (ACPD_RENDER=gpu; MUJOCO_GL=egl): same pose, field of view, geom
+        groups (robot visual, terrain, walls) and 6 m range; z-depth, 0 = nothing within range. 2026-11-26: the ray cast was
+        86 % of an eval trial's time on the CPU."""
+        if self._r is None:
+            self._r = mujoco.Renderer(self.m, self.H, self.W)
+            self._r.enable_depth_rendering()
+            self._opt = mujoco.MjvOption()
+            for g in range(6):
+                self._opt.geomgroup[g] = int(self.gg[g])
+            self._cam = mujoco.MjvCamera()
+        Rb = d.xmat[self.body].reshape(3, 3)
+        p = d.xpos[self.body] + Rb @ CAM_POS
+        Rc = Rb @ self.R_off
+        r = self._r
+        r.update_scene(d, camera=self._cam, scene_option=self._opt)
+        sc = r.scene
+        sc.flags[mujoco.mjtRndFlag.mjRND_SKYBOX] = 0
+        near, far = self.m.vis.map.znear * self.m.stat.extent, self.m.vis.map.zfar * self.m.stat.extent   # the renderer linearises with these
+        for c in sc.camera:
+            c.pos[:] = p; c.forward[:] = Rc[:, 0]; c.up[:] = Rc[:, 2]
+            c.frustum_center = 0.0; c.frustum_width = near * math.tan(math.radians(HFOV / 2))
+            c.frustum_bottom = -near * math.tan(math.radians(VFOV / 2)); c.frustum_top = near * math.tan(math.radians(VFOV / 2))
+            c.frustum_near, c.frustum_far = near, far
+        z = r.render().astype(np.float64)
+        return np.where((z > near) & (z < 6.0), z, 0.0)
 
 
 class _View:
@@ -142,7 +196,7 @@ class ACPDepth(ACPHandover):
         self.out = os.environ.get("ACPD_OUT", "acpd_out")
         W, H = (int(v) for v in os.environ.get("ACPD_RES", "80x45").split("x"))
         self.res = (W, H)
-        self.cam_c = (float(os.environ.get("ACPD_CAM_PITCH", "4.0")), float(os.environ.get("ACPD_CAM_ROLL", "-1.5")))
+        self.cam_c = (float(os.environ.get("ACPD_CAM_PITCH", CAM_CENTRE[0])), float(os.environ.get("ACPD_CAM_ROLL", CAM_CENTRE[1])))
         self.cam_s = tuple(float(v) for v in os.environ.get("ACPD_CAM_SPREAD", "8,4").split(","))
         self.cam, self.k, self.ep, self.buf = None, 0, 0, None
         self.true, self.est, self.root_z, self.given = {}, None, 0.0, {}
@@ -172,6 +226,8 @@ class ACPDepth(ACPHandover):
         self._flush()
         self._flush_extra()
         if self.cam is None or self.cam.m is not view.m:
+            if getattr(self, "cam", None) is not None:      # free the last course's GPU renderer (one per course leaked ~0.4 GB each)
+                self.cam.close()
             self.cam = ChestCam(view.m, *self.res)
             m = view.m
             self.soles = [[g for g in range(m.ngeom) if m.body(m.geom_bodyid[g]).name == f and m.geom_contype[g]

@@ -157,6 +157,12 @@ stumbles." The success rate is unchanged by this; two numbers are added beside i
 - **Stumble penalty of a trial** = the sum over its events (no cap). **Mean stumble penalty** = its mean over all trials of
   the checkpoint, failed ones included; also given per section (events are booked to the section of the waypoint the robot
   was heading to) and per class.
+- **Head-level disturbance (user, 2026-11-26: "can we do that at head level ? That is farther above the floor and is more
+  disturbance"):** per event also `head_dv`, the largest change of the head's (`head_pitch_link`) horizontal velocity within
+  0.3 s of the contact starting; per trial `head_dv_quiet`, the same measure over hit-free, push-free 0.3 s windows of the walk
+  (one every 1 s), the reference for ordinary gait sway (one perfect-map trial: median 0.36 m/s, 90th percentile 0.63 m/s).
+  A hit is reported as a **jolt** when its `head_dv` is above the 90th percentile of the same run's quiet windows. The pelvis
+  dv / tilt terms above stay as they were (the penalty is unchanged).
 - **Clean success** = a success with no side hit (foot, shin or knee; scuffs allowed) on any 4x4, wedge or stair. **Clean
   success rate** = clean successes / trials, with its 95 % Wilson interval.
 - Also reported: side hits per class (foot, of which in swing; shin or knee; scuffs), per trial and per section.

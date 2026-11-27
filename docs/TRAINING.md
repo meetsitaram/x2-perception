@@ -30,3 +30,4 @@ Each model folder has the training code, the recipe and the ledger, and its READ
 - Hiking in the Wild: [`models/hiking/`](../models/hiking/) - X2 port in `x2_port/`, applied onto the `hiking-in-the-wild` /
   InstinctLab base code, resumed from `checkpoint/model_24500.pt`.
 - SSR: [`models/ssr/`](../models/ssr/) - MuJoCo Warp trainer in `code/`, resumed from `checkpoint/r7_v20x_032750.pt`.
+- ACP depth student (depth camera -> ACP's height scans, local RTX 5090): [`models/acp_depth/RECIPE.md`](../models/acp_depth/RECIPE.md).

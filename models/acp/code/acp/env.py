@@ -20,6 +20,7 @@ from gear_sonic.supermimic.assets import DECIMATION, MJCF_PATH
 from gear_sonic.supermimic.kinematics import mtv3, mv3, quat_wxyz_to_mat
 
 from acp.data import Dataset
+from acp import arms as ARMS
 
 import sys as _sys
 _sys.path.insert(0, "/mnt/filesystem-g4/tools")
@@ -45,6 +46,8 @@ FORCE_MIN = 1.0                   # N: measured contact
 G = dict(move2goal=40.0, standatgoal=20.0, track_planned_contact=1.5, flat_orientation=-10.0, stumbling=-10.0, slippage=-10.0,
          ang_vel_xy=-0.1, action_rate=-0.1, action_rate_2nd=-5e-2, joint_torque=-1e-5, torque_limits=-1e-3, dof_pos_limits=-10.0,
          dof_vel_limits=-1.0, contact_acc=-0.01)
+if ARMS.ON:                                     # arm command (acp/arms.py): goal environments track the commanded arm pose
+    G["track_arm"] = ARMS.ARM_W
 GOAL_R3, GOAL_T, STATION_STEPS = 0.2, 750, 50     # m; 15 s episodes; a station = 1 s inside the arrival disc
 H_TOL, PSI_TOL, V_MIN = 0.2, 0.5, 0.1
 # Stage-3 paper rules (env.paper_s3 = True, set by the trainer with --s3-paper; state/acp.md 17k):
@@ -243,6 +246,11 @@ class AcpEnv:
         self.paper_s3 = False                                         # stage-3 paper rules (S3_* above); off = previous behaviour
         self.g_succ = torch.zeros(N, dtype=torch.bool, device=dev)    # paper success latch (0.5 m / 0.1 m)
         self.c_steps = torch.zeros(N, 9, dtype=torch.long, device=dev)  # consecutive measured-contact steps per body (slippage)
+        self.arm = None
+        if ARMS.ON:                                                   # arm command: 28 more inputs for the actor and both critics
+            self.arm = ARMS.ArmCommand(list(x2.joint_names), self.default_q, q_lo, q_hi, N, self.gen, dev, self.body_mass,
+                                       [bid("left_wrist_yaw_link"), bid("right_wrist_yaw_link")], eval_mode)
+            self.actor_dim += ARMS.DIM; self.critic_dim += ARMS.DIM; self.goal_critic_dim += ARMS.DIM
 
     def setup_goals(self, share):
         """Stage 3: a share of the environments (spread evenly over the ids, so the recorder's first ids hold both kinds)
@@ -384,6 +392,8 @@ class AcpEnv:
                 d0 = torch.where(gsel, (fin[:, :2] - p[:, :2]).norm(dim=-1), (m.root_p[m.clip_end[cl]][:, :2] - p[:, :2]).norm(dim=-1))
             self.rec.start(ids, cl, d0)                               # source clip, for balanced replay sampling
         self.hist[ids] = self._proprio(S, self.a_prev[ids], ids, noise=not self.eval_mode).unsqueeze(1).expand(-1, HIST, -1)
+        if self.arm is not None:
+            self.arm.reset(ids, gsel)
         if hasattr(self, "fault_det"):                                # every reset clears the simcheck detector (tools reset envs
             self.fault_det.reset(ids)                                   # directly; the trainer also does it after its own reset)
 
@@ -478,11 +488,17 @@ class AcpEnv:
         scan17c = self._scan(p, R, self.gx_c, self.gy_c)
         critic = torch.cat((self._proprio(S, self.a_prev, noise=False), scan17c, mtv3(R, v),
                             mtv3(H, rv), mtv3(H, rw), rq - self.default_q, rqd, ref_rel.flatten(1), d.contact[f].float()), -1)
+        ao = None
+        if self.arm is not None:                                     # arm command, appended at the end of each input
+            ao = self.arm.update(q, rq, gm)
+            actor, critic = torch.cat((actor, ao), -1), torch.cat((critic, ao), -1)
         if bool(gm.any()):                                           # V_fs (stage 3): no reference; goal, distance, height, time, plan
             wpt, dist, _ = self._waypoint(p)
             dz = p[:, 2] - (wpt[:, 2] + d.stand_root_h)
             self.critic_goal = torch.cat((self._proprio(S, self.a_prev, noise=False), mtv3(R, v), scan17c, goal_clean,
                                           torch.stack((dist, dz, self.ep_step.float() / GOAL_T), -1), self.g_ptgt.flatten(1)), -1)
+            if ao is not None:
+                self.critic_goal = torch.cat((self.critic_goal, ao), -1)
         return actor, critic
 
     def _waypoint(self, p):
@@ -586,6 +602,8 @@ class AcpEnv:
                       ang_vel_xy=(mtv3(R, w)[:, :2] ** 2).sum(-1),
                       **{k: t[k] for k in ("action_rate", "action_rate_2nd", "joint_torque", "torque_limits", "dof_pos_limits",
                                            "dof_vel_limits", "contact_acc")})
+            if self.arm is not None:
+                tg["track_arm"] = self.arm.reward(q)
             r = torch.where(gm, DT * sum(G[k] * x for k, x in tg.items()), r)
             # waypoints: a pass-through point is reached on entering the disc; a station after 1 s inside; the last one is
             # the goal (success latched once it has been held for a station's time)

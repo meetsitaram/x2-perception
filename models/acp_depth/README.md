@@ -17,6 +17,8 @@ findings: `docs/FINDINGS.md` D-depth1, B-app1, B-acp1.
 
 4x4 (8.9 cm): fine_v3 estimates 9.2 cm in the tracker scan, 7.7 cm in the planner scan (d1: 4.1 / 5.6).
 
+Training process, terrain, eval criteria and the bar a new camera mount must meet: **[RECIPE.md](RECIPE.md)**.
+
 ## How it works
 
 `fine_student.py`: the depth pixels are projected through the camera pose (on the robot: IMU attitude + leg kinematics; no
