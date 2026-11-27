@@ -249,8 +249,9 @@ for t in tiles:
     for w in t["route"] + [t["spawn"]]:
         w[2] = float(G_PHYS[int(round((w[0] - gx0) / RES)), int(round((w[1] - gy0) / RES))])
 # No route may have a wall on its line (user, 2026-11-27: "make sure our routes are not something that have no possible path
-# forward and be considered as failures"). On the finished raster: a leg is blocked when a point on it stands more than 0.35 m
-# above both of its ends (a wall, a block, a rail; gaps and drops go down and steps up a stair end higher, so they pass).
+# forward and be considered as failures"). On the finished raster: a leg is blocked when a point on it stands more than 0.6 m
+# above both of its ends behind an abrupt face of 0.45 m or more (a wall, a tall block, a rail; gaps and drops go down, a stair
+# ends higher, ramps and humps rise gradually, low debris is stepped over: those pass).
 # Found that way: 13 tight-spots and 10 homes routes whose spawn the 2026-11-14 spawn fix (v2c) had moved to the far side of a
 # wall. A blocked v2c tile is replaced by its v2 version (the spawn before that fix) if that one is clear; otherwise dropped.
 def blocked(t):
@@ -260,8 +261,8 @@ def blocked(t):
         ii = np.clip(np.round((a[0] + (b[0] - a[0]) * k - gx0) / RES).astype(int), 0, G.shape[0] - 1)
         jj = np.clip(np.round((a[1] + (b[1] - a[1]) * k - gy0) / RES).astype(int), 0, G.shape[1] - 1)
         hs = G[ii, jj]
-        if float(hs.max()) > max(float(hs[0]), float(hs[-1])) + 0.35:
-            return True
+        if float(hs.max()) > max(float(hs[0]), float(hs[-1])) + 0.6 and float(np.diff(hs).max()) >= 0.45:
+            return True                                   # 0.6 m above both ends, reached by an abrupt face: not a ramp, a hump or a low piece to step over
     return False
 v2 = {t["name"]: t for t in json.load(open(f"{D}/goals/goal_tiles_v2.json"))["tiles"]} if os.path.exists(f"{D}/goals/goal_tiles_v2.json") else {}
 kept, feas = [], collections.Counter()
