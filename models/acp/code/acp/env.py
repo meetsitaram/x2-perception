@@ -91,7 +91,12 @@ def _grid(nx, ny, x0, dev):
     return gx.flatten(), gy.flatten()
 
 
-PAPER_DR = os.environ.get("ACP_PAPER_DR", "0") == "1"   # data 2h: Table S2 items (state/acp.md 17d)
+PAPER_DR = os.environ.get("ACP_PAPER_DR", "0") == "1"
+# Sim-to-real randomisation round 2 (docs/TODO_next_training.md items 1, 3-6; real-X2 findings X7-X14), on with ACP_DR2=1:
+# balance-input noise at SONIC's level (gravity +-0.05, angular velocity +-0.2 rad/s) plus a per-episode IMU tilt bias of up to
+# 2.5 deg; kp x0.75-1.15 and kd x0.6-1.4 around the deployed gain set (the set itself unchanged); 5 % of control steps repeat the
+# previous target (relay gaps; with the 0-20 ms delay up to 40 ms late); a horizontal velocity kick of 0.2-0.6 m/s every 5-10 s.
+DR2 = os.environ.get("ACP_DR2", "0") == "1"   # data 2h: Table S2 items (state/acp.md 17d)
 
 
 class AcpEnv:
@@ -193,6 +198,8 @@ class AcpEnv:
             self.calib = u(N, NJ) * torch.where(ankle, 0.03, 0.01)
             self.dof_arm[:, 6:] = self.dof_arm[:, 6:] * u(N, NJ, lo=0.9, hi=1.1)
             kp, kd = self.kp0 * u(N, NJ, lo=0.9, hi=1.1), self.kd0 * u(N, NJ, lo=0.9, hi=1.1)
+            if DR2:
+                kp, kd = self.kp0 * u(N, NJ, lo=0.75, hi=1.15), self.kd0 * u(N, NJ, lo=0.6, hi=1.4)
             self.gainprm[:, :, 0] = kp
             self.biasprm[:, :, 1] = -kp
             self.biasprm[:, :, 2] = -kd
@@ -211,6 +218,8 @@ class AcpEnv:
         self.tgt_prev = torch.zeros(N, 9, 3, device=dev)                 # commanded contact target (world) at the previous step
         self.occ_prev = torch.zeros(N, 9, dtype=torch.bool, device=dev)
         self.scan_off = torch.zeros(N, 1, device=dev)
+        self.imu_bias = torch.zeros(N, 3, device=dev)                    # DR2: per-episode tilt bias added to the gravity input
+        self.push_t = torch.full((N,), 10 ** 9, dtype=torch.long, device=dev)   # DR2: control steps until the next kick
         self.odo_off = torch.zeros(N, 3, device=dev)
         self.phase = torch.full((N,), CSI_INIT, device=dev)       # Curriculum State Initialization, per environment
         self.PROP = 6 + 3 * NJ
@@ -373,6 +382,10 @@ class AcpEnv:
         self.goal_f[ids] = look                                     # per-episode lookahead (frames)
         self.a_prev[ids], self.a_prev2[ids] = 0.0, 0.0
         self.scan_off[ids] = 0.0 if self.eval_mode else self._u(n, 1) * 0.1
+        if DR2 and not self.eval_mode:
+            tilt = math.radians(2.5) * self._u(n, 2)                    # small-angle roll / pitch bias of the IMU
+            self.imu_bias[ids] = torch.cat((tilt, torch.zeros(n, 1, device=self.dev)), -1)
+            self.push_t[ids] = torch.randint(250, 501, (n,), device=self.dev, generator=self.gen)
         if PAPER_DR and not self.eval_mode:
             rr = 0.05 * ((self._u(n, 1) + 1.0) * 0.5).sqrt(); th = self._u(n, 1) * math.pi
             self.odo_off[ids] = torch.cat((rr * th.cos(), rr * th.sin(), self._u(n, 1) * 0.05), -1)
@@ -407,7 +420,13 @@ class AcpEnv:
         wb = mtv3(R, w)
         grav = -R[..., 2, :]                                         # R^T (0, 0, -1)
         dq = q - self.default_q + calib
-        if noise:
+        if noise and DR2:
+            n = q.shape[0]
+            wb = wb + self._u(n, 3) * 0.2
+            grav = grav + self._u(n, 3) * 0.05 + (self.imu_bias if ids is None else self.imu_bias[ids])
+            dq = dq + self._u(n, self.NJ) * 0.01
+            qd = qd + self._u(n, self.NJ) * 1.5
+        elif noise:
             n = q.shape[0]
             wb = wb + self._u(n, 3) * 0.05
             grav = grav + self._u(n, 3) * 0.0125
@@ -513,6 +532,15 @@ class AcpEnv:
         N, m, d = self.N, self.motion, self.data
         a = a.clamp(-20.0, 20.0)
         q_tgt = self.default_q + self.calib + self.alpha * a
+        if DR2 and not self.eval_mode:
+            hold = torch.rand(N, device=self.dev, generator=self.gen) < 0.05     # a relay gap: the previous target again
+            q_tgt = torch.where(hold.unsqueeze(-1), self.ctrl_prev, q_tgt)
+            self.push_t -= 1
+            kick = self.push_t <= 0
+            if bool(kick.any()):
+                ki = kick.nonzero().squeeze(-1); th = self._u(len(ki)) * math.pi; sp = self._u(len(ki), lo=0.2, hi=0.6)
+                self.qvel[ki, 0] += sp * th.cos(); self.qvel[ki, 1] += sp * th.sin()
+                self.push_t[ki] = torch.randint(250, 501, (len(ki),), device=self.dev, generator=self.gen)
         self._physics(q_tgt)
         bad, why = self.fault_det.update(self.qpos, self.qvel, wp.to_torch(self.dd.xpos)[:, self.robot_b],
                                          contact_depth_per_world(self.dd, N))     # was: NaN or |qvel| > 200 only

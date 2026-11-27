@@ -12,9 +12,10 @@ Limits of one raster (said to the user): an overhang becomes solid under it (the
 a leaning or bridging 4x4); stepping-stone gaps narrower than about 8 cm are one or two 4 cm cells.
 
     ~/acp_env/bin/python tools/import_extended_v5.py [CAP=6]
-In : data/clips/hmap_ext_v2h_40mm.npz, data/goals/goal_tiles_v2.json, cfg/stage3v2h_sets.json,
-     /mnt/filesystem-g4/data/terrains/extended_v5/{stepping_stones,nosed_stairs,wedge_field,beam_pile}.{npz,json}
-Out: data/clips/hmap_ext_v5_40mm.npz, data/goals/goal_tiles_v5.json, cfg/stage3v5_sets.json
+In : data/clips/hmap_ext_v2h_40mm.npz, data/goals/goal_tiles_v2c.json (the spawn-fixed tiles the paused s3_v2 trained on),
+     cfg/stage3v2i_sets.json (its config), /mnt/filesystem-g4/data/terrains/extended_v5/*.{npz,json}
+Out: data/clips/hmap_ext_v5_40mm.npz, data/goals/goal_tiles_v5.json, data/cfg/stage3v5_sets.json (generated: written under data/, not
+     into the code folder; code is changed only in the repo and copied to the node, user rule 2026-11-27)
 """
 import collections, json, math, os, sys
 import numpy as np
@@ -38,7 +39,7 @@ def quat_R(q):
 base = np.load(f"{D}/clips/hmap_ext_v2h_40mm.npz")
 G0, gx0, gy0 = base["grid"], float(base["x0"]), float(base["y0"])
 assert abs(float(base["res"]) - RES) < 1e-9
-gt = json.load(open(f"{D}/goals/goal_tiles_v2.json"))
+gt = json.load(open(f"{D}/goals/goal_tiles_v2c.json"))           # v2c = v2 with spawns moved off walls (s3_v2 trained on it)
 # rows: one per (type, variant kind); stepping stones 5, the others one per variant index
 ROWS = [("stepping_stones", k) for k in ("single_file", "two_rows", "zigzag", "winding", "winding_climb")]
 ROWS += [("nosed_stairs", k) for k in ("over_and_down", "up_to_deck", "open_side")]
@@ -183,13 +184,14 @@ out = dict(gt)
 out["tiles"] = gt["tiles"] + tiles
 out["families"] = list(gt["families"]) + [f"ext_{t}" for t in ("stepping_stones", "nosed_stairs", "wedge_field", "beam_pile", "real_stairs", "loose_debris", "gauntlet", "slopes")]
 out["note"] = gt["note"] + (f" | v5 (2026-11-26, tools/import_extended_v5.py): + terrain-park extended_v5 stepping_stones, nosed_stairs, "
-                            f"wedge_field, beam_pile as rows above the v2h raster; at most {CAP} routes per tile")
+                            f"wedge_field, beam_pile, real_stairs, loose_debris, gauntlet, slopes as rows above the v2h raster; at most {CAP} routes per tile")
 json.dump(out, open(f"{D}/goals/goal_tiles_v5.json", "w"))
 np.savez_compressed(f"{D}/clips/hmap_ext_v5_40mm.npz", grid=G, x0=np.float64(gx0), y0=np.float64(gy0), res=np.float64(RES))
-c = json.load(open(f"{C}/stage3v2h_sets.json"))
+c = json.load(open(f"{C}/stage3v2i_sets.json"))
 c["hmap"] = "hmap_ext_v5_40mm.npz"; c["goal_tiles"] = dict(c["goal_tiles"], file=f"{D}/goals/goal_tiles_v5.json")
-c["note"] = "stage 3 v5 (2026-11-26, tools/import_extended_v5.py): stage3v2h + extended_v5 rows. | " + c["note"]
-json.dump(c, open(f"{C}/stage3v5_sets.json", "w"), indent=1)
+c["note"] = "stage 3 v5 (2026-11-27, tools/import_extended_v5.py): stage3v2i (goal tiles v2c) + extended_v5 rows. | " + c["note"]
+os.makedirs(f"{D}/cfg", exist_ok=True)
+json.dump(c, open(f"{D}/cfg/stage3v5_sets.json", "w"), indent=1)
 print(f"raster {G0.shape} -> {G.shape}, new rows from y = {y_base:.1f} m; goal tiles {len(gt['tiles'])} + {len(tiles)}")
 for k, v in report.items():
     print(k, dict(v))
