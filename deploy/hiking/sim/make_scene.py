@@ -77,7 +77,7 @@ PARKS = {
                  (TILE, ["tp:%s:5%s" % (t, ":L" if t == "stairs" else "") for t in TP_TYPES]),
                  (2 * TILE, ["tp:%s:8%s" % (t, ":U" if t == "stairs" else "") for t in TP_TYPES]),
                  (-TILE, ["hik_slope_up_L2", "hik_stairs_up_L2", "hik_platform_up_L2", "hik_gap_L2", "hik_boxes_L2", "hik_rough_L2", "hik_stairs_down_L2", "apparatus:eval"]),
-                 (3 * TILE, ["tp:stepping_stones:%d:%s" % (PARK_LEVEL, k) for k in ("single_file", "two_rows", "zigzag", "winding", "winding_climb")]
+                 (3 * TILE, ["tp:stepping_stones:%d:%s" % (PARK_LEVEL, k) for k in ("pillar_grid", "scattered", "planks", "footprints", "winding_climb")]
                             + ["tp:nosed_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("over_and_down", "up_to_deck", "open_side")] + ["tp:wedge_field:%d" % PARK_LEVEL, "tp:beam_pile:%d" % PARK_LEVEL]),
                  (4 * TILE, ["tp:real_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("stairwell", "grand_flare", "curved_base", "rough_concrete", "bleachers", "trail_timber", "roof_seams", "code_good", "steep_bad", "open_riser_deck")]),
                  (5 * TILE, ["tp:real_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("home_nosed", "patio_wide", "spiral", "winder")]
@@ -90,8 +90,8 @@ PARKS = {
     # levels 2 and 8: seven lanes walked along +x from the flat spawn tile. Needs PA_TERRAIN_V4K=<terrain-park>/terrains/extended_v5.
     "full_v5": [(0.0, ["tp:%s:%d" % (t, PARK_LEVEL) for t in ("single_beams", "beam_fields", "beam_pile", "log_corridors", "blocks", "wedges", "wedge_field", "tight_spots", "homes", "street_front")]),
                 (TILE, ["tp:stairs:%d:%s" % (PARK_LEVEL, k) for k in ("straight", "L", "U", "amphitheatre")] + ["tp:nosed_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("over_and_down", "up_to_deck", "open_side")]
-                       + ["tp:stepping_stones:%d:%s" % (PARK_LEVEL, k) for k in ("single_file", "two_rows", "zigzag")]),
-                (2 * TILE, ["tp:stepping_stones:%d:%s" % (PARK_LEVEL, k) for k in ("winding", "winding_climb")]
+                       + ["tp:stepping_stones:%d:%s" % (PARK_LEVEL, k) for k in ("pillar_grid", "scattered", "planks")]),
+                (2 * TILE, ["tp:stepping_stones:%d:%s" % (PARK_LEVEL, k) for k in ("footprints", "winding_climb")]
                            + ["tp:real_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("stairwell", "grand_flare", "curved_base", "rough_concrete", "bleachers", "trail_timber", "roof_seams", "code_good")]),
                 (-TILE, ["tp:real_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("steep_bad", "open_riser_deck", "patio_wide", "spiral", "winder")]
                         + ["tp:loose_debris:%d:%s" % (PARK_LEVEL, k) for k in ("tile_yard", "paver_yard", "timber_yard", "mixed")] + ["tp:gauntlet:%d" % PARK_LEVEL]),

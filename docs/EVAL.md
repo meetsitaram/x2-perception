@@ -468,7 +468,7 @@ From the ACP extended_v5 fine-tune on, a checkpoint is judged on our apparatus a
 course, slopes; straight, curved and turn-in-place routes). Target 98-99 % on both. Quick check per checkpoint: 306 routes, 18 per
 section, seed 5 (`models/acp_depth/probe_routes_perfect.py`, table by `route_table.py`); confirmation: at least 100 routes per
 section. A route counts as passed on the same rule as a ladder course (`eval/ladder.py`: every waypoint within 0.2 m, stations
-held 1 s, no fall). Perfect-map baseline before the fine-tune (s3_v2): 470 / 612 (77 %).
+held 1 s, no fall). Perfect-map baseline before the fine-tune (s3_v2): 511 / 612 (83 %) with the hold-heading fix of 2026-11-27 (470 without it).
 Stumbles on the routes (user, 2026-11-27: "And with minimal stumbles - we haven't added an evaluation criteria for that"): each
 route's clean flag and stumble penalty (definitions above) are reported per section beside the pass count (`route_table.py`:
 "passed / walked (clean %, mean penalty)"). Target with the 98-99 %: clean on at least 90 % of the routes of every section and a

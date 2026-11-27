@@ -206,6 +206,8 @@ def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, bac
     if t.get("cross_rule") is False:                         # a pile (terrain-park beam_pile): stepping onto beams is allowed, no "went round"
         need = []
     extra = dict(beams=need, beam_lines=beam_lines, zones=zones, tile=tile_id, tile_route=route, level=t["level"], realised=t["realised"])
+    if float(t.get("pit_depth_m") or 0) >= 0.6:               # stepping stones over a deep pit: a foot on the pit floor ends the walk (harness)
+        extra["pit_depth"] = float(t["pit_depth_m"])
     g = z["height"][i].astype(float)
     c0 = z["cell0_center"] if "cell0_center" in z.files else np.array([-3.99, -3.99])
     if scan_boxes:

@@ -41,7 +41,7 @@ G0, gx0, gy0 = base["grid"], float(base["x0"]), float(base["y0"])
 assert abs(float(base["res"]) - RES) < 1e-9
 gt = json.load(open(f"{D}/goals/goal_tiles_v2c.json"))           # v2c = v2 with spawns moved off walls (s3_v2 trained on it)
 # rows: one per (type, variant kind); stepping stones 5, the others one per variant index
-ROWS = [("stepping_stones", k) for k in ("single_file", "two_rows", "zigzag", "winding", "winding_climb")]
+ROWS = [("stepping_stones", k) for k in ("pillar_grid", "scattered", "planks", "footprints", "winding_climb")]
 ROWS += [("nosed_stairs", k) for k in ("over_and_down", "up_to_deck", "open_side")]
 ROWS += [("wedge_field", v) for v in (0, 1, 2)] + [("beam_pile", v) for v in (0, 1, 2)]
 ROWS += [("real_stairs", k) for k in ("stairwell", "grand_flare", "curved_base", "rough_concrete", "bleachers", "trail_timber", "roof_seams",

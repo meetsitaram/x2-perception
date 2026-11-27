@@ -141,6 +141,7 @@ class Trial:
         self.path = app.path() if app is not None else np.zeros((1, 2))
         self.beams = app.route.get("beams", []) if app is not None else []      # 4x4 stepovers: every one must be crossed
         self.zones = app.route.get("zones", []) if app is not None else []
+        self.pit = float(app.route.get("pit_depth", 0.0)) if app is not None else 0.0
         self.beam_lines = app.route.get("beam_lines", self.beams) if app is not None else []   # every 4x4, for the side-hit class
         self.wps = app.waypoints if app is not None else []
         self._f6 = np.zeros(6)
@@ -608,6 +609,11 @@ class Trial:
                 fall = "fall: pelvis tilted %.0f deg" % tilt
             elif trunk:
                 fall = "fall: trunk or head on the ground"
+            elif self.pit and any(self.load[b] > 20.0 and self.ground(f[0], f[1]) < 0.15 for b, f in zip(x.foot_ids, feet)):
+                # stepping stones (user, 2026-11-27): the walks scored as passes went along the pit floor beside the stones. A loaded
+                # foot on the pit floor is a fall. Only on tiles with a pit of 0.6 m or more ("make sure pit floor is deep so robot
+                # doesn't learn to only step on stones even on normal terrain with stones less than 1ft high").
+                fall = "fall: a foot on the pit floor"
             if self.disc_reason is not None:                   # after the end stand: only the strict rule's "still upright"
                 if fall and self.strict_fail is None:
                     self.strict_fail = "%s %.1f s after the end stand" % (fall, d.time - self.end_ok_t)

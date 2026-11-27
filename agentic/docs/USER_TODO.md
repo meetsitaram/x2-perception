@@ -37,3 +37,4 @@ Added after the audit (same columns as the table above):
 - (2026-11-15) Depth camera -> height map notes, survey summary and draft plan: docs/TODO_depth_to_heightmap.md (parked by the user).
 
 - 2026-11-27, arms in the ACP fine-tune: arm-target input with swing / tucked / two-hand / one-hand carry modes and 0-3 kg payloads (recommended), or only rewarding the default arm pose while walking. Unanswered: going with the recommendation (finding in docs/FINDINGS.md 2026-11-27); written on CPU, not run until the cloud launch.
+- 2026-11-27, gain set for the ACP fine-tune: keep the vendor MC set the robot deploys with and randomise around it (kp x0.75-1.15, kd x0.6-1.4; what s3_v5 does), or switch to SONIC's armature-rule gains (about twice ACP's damping)? Recommendation acted on: keep MC for this fine-tune; switching gains needs its own run and a deploy change.
