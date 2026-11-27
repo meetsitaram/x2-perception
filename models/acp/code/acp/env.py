@@ -143,11 +143,18 @@ class AcpEnv:
         mujoco.mj_forward(m, d)
         batch = {k: N for k in ("geom_friction", "body_ipos", "actuator_gainprm", "actuator_biasprm", "body_mass",
                                 "body_inertia", "dof_armature")}
+        self.wall_g = None
+        if getattr(data, "wall_slots", 0):                                # per-world wall boxes (tall things of the env's own tile)
+            batch.update({k: N for k in ("geom_pos", "geom_quat", "geom_size", "geom_rbound", "geom_aabb")})
         with wp.ScopedDevice(str(dev)):
             self.mm = mjw.put_model(m, batch_sizes=batch)
             self.dd = mjw.put_data(m, d, nworld=N, njmax=njmax, nconmax=nconmax)
         self.qpos, self.qvel, self.ctrl = wp.to_torch(self.dd.qpos), wp.to_torch(self.dd.qvel), wp.to_torch(self.dd.ctrl)
         self.friction = wp.to_torch(self.mm.geom_friction)
+        if getattr(data, "wall_slots", 0):
+            self.wall_g = torch.tensor([mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, f"wslot_{i}") for i in range(data.wall_slots)], device=dev)
+            self.geom_pos, self.geom_quat, self.geom_size = wp.to_torch(self.mm.geom_pos), wp.to_torch(self.mm.geom_quat), wp.to_torch(self.mm.geom_size)
+            self.geom_rbound, self.geom_aabb = wp.to_torch(self.mm.geom_rbound), wp.to_torch(self.mm.geom_aabb)
         self.body_ipos = wp.to_torch(self.mm.body_ipos)
         self.gainprm, self.biasprm = wp.to_torch(self.mm.actuator_gainprm), wp.to_torch(self.mm.actuator_biasprm)
         self.body_mass, self.body_inertia = wp.to_torch(self.mm.body_mass), wp.to_torch(self.mm.body_inertia)
@@ -388,6 +395,15 @@ class AcpEnv:
             pos, quat = self.terrain.mocap(clip)
             self.mocap_pos[ids.unsqueeze(-1), self.slot_mocap] = pos
             self.mocap_quat[ids.unsqueeze(-1), self.slot_mocap] = quat
+        if self.wall_g is not None:                                   # this world's tall boxes: the walls, rails, posts of its tile
+            Wb = self.data.goal_walls[clip]                           # (n, K, 10): centre, half extents, quaternion wxyz
+            ix = ids.unsqueeze(-1)
+            self.geom_pos[ix, self.wall_g] = Wb[..., :3]
+            self.geom_size[ix, self.wall_g] = Wb[..., 3:6]
+            self.geom_quat[ix, self.wall_g] = Wb[..., 6:10]
+            self.geom_rbound[ix, self.wall_g] = Wb[..., 3:6].norm(dim=-1)
+            self.geom_aabb[ix, self.wall_g, 0] = 0.0
+            self.geom_aabb[ix, self.wall_g, 1] = Wb[..., 3:6]
         self.ctrl[ids] = q + self.calib[ids]
         self.ctrl_prev[ids] = self.ctrl[ids]
         self.f[ids], self.ep_step[ids] = frames, 0

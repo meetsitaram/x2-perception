@@ -58,6 +58,62 @@ xs = -3.99 + 0.02 * np.arange(400)
 XX, YY = np.meshgrid(xs, xs, indexing="ij")
 tiles, report = [], {}
 cache = {}
+# Tall things are solid shapes in the physics, not height-field columns (user, 2026-11-27, after the replays of failed training
+# walks: a foot against a wall cell column, or on a rail drawn as a wall from the floor up, sinks in and the episode ends as a
+# "contact deeper than 5 cm" simulator fault; "you have permission to make code changes now. go ahead and fix that"; and
+# walls / rails must stay in training: "those are important so real world data doesn't end up OOD").
+# Per source tile two rasters and a box list:
+#   scan raster   everything, as before: what the planner's and the tracker's height scans read
+#   physics raster  the floor and what is low: boxes not in the source raster go in only if they are not TALL
+#   walls         the TALL boxes with their real shape (centre, half extents, quaternion): the env places them per world
+# TALL: not in the source raster, fixed (no mass), not a 4x4 or a stair nosing board, top 0.45 m or more above the floor under it
+# (walls, rails, posts, benches, bushes, door leaves, furniture, the homes' tall blocks).
+G_PHYS = G.copy()
+TILE_WALLS = {}
+KEEP_IN_RASTER = ("beam", "stair_step")
+
+
+def stamp_tile(z, i):
+    """(scan raster, physics raster) at 2 cm (400 x 400) and the tile's tall boxes [(centre, half, quat wxyz)] in tile coordinates."""
+    floor = z["height"][i]
+    h = floor.copy(); hp = floor.copy(); walls = []; n = 0
+    for k in range(z["box_start"][i], z["box_start"][i + 1]):
+        lab = str(z["labels"][z["box_label"][k]])
+        if z["box_in_raster"][k] or lab in ("stair_zone", "door_header"):
+            continue                                    # door_header: left out as in import_extended.py (the doorway stays open); stair_zone: a marker of where a flight is, never geometry (it showed as a solid block in the deploy sim, 2026-11-27)
+        c, hh, R = z["box_center"][k], z["box_half"][k], quat_R(z["box_quat"][k])
+        corners = np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]) * hh @ R.T + c
+        dx, dy = XX - c[0], YY - c[1]
+        u = R[0, 0] * dx + R[1, 0] * dy; v = R[0, 1] * dx + R[1, 1] * dy
+        ins = (np.abs(u) <= hh[0] + 0.01) & (np.abs(v) <= hh[1] + 0.01)
+        if z["box_upright"][k]:
+            top = np.full(h.shape, float(corners[:, 2].max()), np.float32)
+        else:                                               # slanted box (leaning 4x4, sloping handrail): its top along its length
+            # hh[0] is half the length ALONG THE SLOPE; on the ground it covers hh[0] * cos(pitch). Until 2026-11-27 the
+            # footprint used |u| <= hh[0] with u = ground distance * cos(pitch), so a 38 deg handrail reached 24 cm past each
+            # end, onto the stair landings (user: "why is there an obstacle in the middle of stair resting place").
+            ax = R[:, 0]; cosp = max(math.hypot(ax[0], ax[1]), 1e-6); sg = u / cosp      # sg: distance along the ground from the centre
+            ins = (np.abs(sg) <= hh[0] * cosp + 0.01) & (np.abs(v) <= hh[1] + 0.01)
+            top = (c[2] + abs(R[2, 2]) * hh[2] + abs(R[2, 1]) * hh[1] + sg * (ax[2] / cosp)).astype(np.float32)
+        if not ins.any():
+            continue
+        loose = "box_mass" in z.files and float(z["box_mass"][k]) > 0
+        tall = (not loose) and not any(lab == q or lab.endswith(":" + q) for q in KEEP_IN_RASTER) and float(corners[:, 2].max()) - float(floor[ins].min()) >= 0.45
+        h[ins] = np.maximum(h[ins], top[ins])
+        if tall:
+            walls.append((c.astype(float).tolist(), hh.astype(float).tolist(), [float(q) for q in z["box_quat"][k]]))
+        else:
+            hp[ins] = np.maximum(hp[ins], top[ins])
+        n += 1
+    for k in range(z["mesh_start"][i], z["mesh_start"][i + 1]):
+        if z["mesh_in_raster"][k]:
+            continue
+        c, hh = z["mesh_aabb_center"][k], z["mesh_aabb_half"][k]
+        ins = (np.abs(XX - c[0]) <= hh[0]) & (np.abs(YY - c[1]) <= hh[1])
+        h[ins] = np.maximum(h[ins], c[2] + hh[2]); hp[ins] = np.maximum(hp[ins], c[2] + hh[2])
+    return h, hp, walls, n
+
+
 for row, (typ, pick) in enumerate(ROWS):
     if typ not in cache:
         cache[typ] = (np.load(f"{E5}/{typ}.npz"), json.load(open(f"{E5}/{typ}.json")))
@@ -67,32 +123,14 @@ for row, (typ, pick) in enumerate(ROWS):
         if (t.get("variant_kind") or t["variant"]) != pick and t["variant"] != pick:
             continue
         L, i = int(t["level"]), t["index"]
-        h = z["height"][i].copy()
-        for k in range(z["box_start"][i], z["box_start"][i + 1]):
-            if z["box_in_raster"][k] or str(z["labels"][z["box_label"][k]]) == "stair_zone":
-                continue                                    # stair_zone: a marker of where a flight is, never geometry (it showed as a solid block in the deploy sim, 2026-11-27)
-            c, hh, R = z["box_center"][k], z["box_half"][k], quat_R(z["box_quat"][k])
-            corners = np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]) * hh @ R.T + c
-            dx, dy = XX - c[0], YY - c[1]
-            u = R[0, 0] * dx + R[1, 0] * dy; v = R[0, 1] * dx + R[1, 1] * dy
-            ins = (np.abs(u) <= hh[0] + 0.01) & (np.abs(v) <= hh[1] + 0.01)
-            if z["box_upright"][k]:
-                h[ins] = np.maximum(h[ins], float(corners[:, 2].max()))
-            else:                                               # slanted 4x4: its top along its length, not the highest corner everywhere
-                ax = R[:, 0]; slope = ax[2] / max(math.hypot(ax[0], ax[1]), 1e-6)
-                top = c[2] + abs(R[2, 2]) * hh[2] + abs(R[2, 1]) * hh[1] + u * slope
-                h[ins] = np.maximum(h[ins], top[ins])
-            rep["boxes"] += 1
-        for k in range(z["mesh_start"][i], z["mesh_start"][i + 1]):
-            if z["mesh_in_raster"][k]:
-                continue
-            c, hh = z["mesh_aabb_center"][k], z["mesh_aabb_half"][k]
-            ins = (np.abs(XX - c[0]) <= hh[0]) & (np.abs(YY - c[1]) <= hh[1])
-            h[ins] = np.maximum(h[ins], c[2] + hh[2]); rep["meshes"] += 1
+        h, hp, walls, nb = stamp_tile(z, i)
+        rep["boxes"] += nb; rep["walls"] += len(walls)
         h4 = h.reshape(200, 2, 200, 2).max(axis=(1, 3))
         cx, cy = X0 + TL * L + TL / 2, y_base + TL * row + TL / 2
         ii, jj = int(round((cx - 4 + 0.02 - gx0) / RES)), int(round((cy - 4 + 0.02 - gy0) / RES))
         G[ii:ii + 200, jj:jj + 200] = np.maximum(G[ii:ii + 200, jj:jj + 200], h4)
+        G_PHYS[ii:ii + 200, jj:jj + 200] = np.maximum(G_PHYS[ii:ii + 200, jj:jj + 200], hp.reshape(200, 2, 200, 2).max(axis=(1, 3)))
+        TILE_WALLS[t["tile_id"]] = [[c[0] + cx, c[1] + cy, c[2]] + hh + q for c, hh, q in walls]
         rep["tiles"] += 1
         # at most CAP routes per tile, up to CURVES of them curved (kind curve_*: arcs, S, loops, U-turns, weaves, spirals)
         cv = [k for k, q in enumerate(t["routes"]) if str(q.get("kind", "")).startswith("curve_")]
@@ -177,23 +215,88 @@ for g in gt["tiles"]:
         rt.insert(k + 1, [w[0], w[1], w[2], math.atan2(math.sin(w[3] + mag), math.cos(w[3] + mag)), 1.0])
     tiles.append(dict(g, name=g["name"] + "_tip", route=rt, info=dict(g.get("info", {}), kind="turn_in_place")))
     report.setdefault("ext_v2 turn copies", collections.Counter())["routes"] += 1
+# The rows the v2 import placed (homes, tight spots, stairs with side walls, street front ...): their walls are baked into the base
+# raster. Rebuild each tile from its source (extended_v1; stairs straight / L / U from the inset set) with the same split; it is
+# used only if the rebuilt scan raster equals the base raster's patch (so the source really is the tile that was placed).
+TR = os.path.dirname(E5.rstrip("/"))
+SRC = [f"{TR}/extended_v1_2_stairs_inset", f"{TR}/extended_v1"]
+old_cache = {}
+def old_tile(typ, tid):
+    for d in (SRC if typ == "stairs" else SRC[1:]):
+        key = (d, typ)
+        if key not in old_cache:
+            old_cache[key] = (np.load(f"{d}/{typ}.npz"), {m["tile_id"]: m for m in json.load(open(f"{d}/{typ}.json"))["tiles"]}) if os.path.exists(f"{d}/{typ}.npz") else None
+        if old_cache[key] and tid in old_cache[key][1]:
+            yield old_cache[key][0], old_cache[key][1][tid]
+orep = report.setdefault("v2 rows: tall things to boxes", collections.Counter())
+for tid, (cx, cy) in placed.items():
+    typ = v5[tid][0]
+    ii, jj = int(round((cx - 4 + 0.02 - gx0) / RES)), int(round((cy - 4 + 0.02 - gy0) / RES))
+    patch = G0[ii:ii + 200, jj:jj + 200]
+    done = False
+    for z_, m_ in old_tile(typ, tid):
+        h, hp, walls, _ = stamp_tile(z_, m_["index"])
+        h4 = h.reshape(200, 2, 200, 2).max(axis=(1, 3))
+        if patch.shape == h4.shape and float((np.abs(h4 - patch) <= 0.05).mean()) >= 0.985:
+            if walls:
+                G_PHYS[ii:ii + 200, jj:jj + 200] = hp.reshape(200, 2, 200, 2).max(axis=(1, 3))
+                TILE_WALLS[tid] = [[c[0] + cx, c[1] + cy, c[2]] + hh + q for c, hh, q in walls]
+            orep["tiles rebuilt"] += 1; orep["walls"] += len(walls); done = True
+            break
+    if not done:
+        orep["tiles left as they are (source does not match the placed raster): " + typ] += 1
 for t in tiles:
     for w in t["route"] + [t["spawn"]]:
-        w[2] = float(G[int(round((w[0] - gx0) / RES)), int(round((w[1] - gy0) / RES))])
+        w[2] = float(G_PHYS[int(round((w[0] - gx0) / RES)), int(round((w[1] - gy0) / RES))])
+# No route may have a wall on its line (user, 2026-11-27: "make sure our routes are not something that have no possible path
+# forward and be considered as failures"). On the finished raster: a leg is blocked when a point on it stands more than 0.35 m
+# above both of its ends (a wall, a block, a rail; gaps and drops go down and steps up a stair end higher, so they pass).
+# Found that way: 13 tight-spots and 10 homes routes whose spawn the 2026-11-14 spawn fix (v2c) had moved to the far side of a
+# wall. A blocked v2c tile is replaced by its v2 version (the spawn before that fix) if that one is clear; otherwise dropped.
+def blocked(t):
+    pts = [t["spawn"][:2]] + [w[:2] for w in t["route"]]
+    for a, b in zip(pts[:-1], pts[1:]):
+        n = max(2, int(math.dist(a, b) / 0.02)); k = np.arange(n + 1) / n
+        ii = np.clip(np.round((a[0] + (b[0] - a[0]) * k - gx0) / RES).astype(int), 0, G.shape[0] - 1)
+        jj = np.clip(np.round((a[1] + (b[1] - a[1]) * k - gy0) / RES).astype(int), 0, G.shape[1] - 1)
+        hs = G[ii, jj]
+        if float(hs.max()) > max(float(hs[0]), float(hs[-1])) + 0.35:
+            return True
+    return False
+v2 = {t["name"]: t for t in json.load(open(f"{D}/goals/goal_tiles_v2.json"))["tiles"]} if os.path.exists(f"{D}/goals/goal_tiles_v2.json") else {}
+kept, feas = [], collections.Counter()
+for t in gt["tiles"] + tiles:
+    if not blocked(t):
+        kept.append(t); continue
+    alt = v2.get(t["name"])
+    if alt is not None and not blocked(alt):
+        kept.append(alt); feas["restored to the v2 spawn: " + t["family"]] += 1
+    else:
+        feas["dropped: " + t["family"]] += 1
+report["routes with a wall on the line"] = feas
+lvl = collections.Counter((t["family"], t["level"]) for t in kept)
+missing = [(f, l) for f in sorted({t["family"] for t in kept}) for l in range(10) if lvl[(f, l)] == 0]
+assert not missing, "a family has a level with no route left: %s" % missing[:8]
 out = dict(gt)
-out["tiles"] = gt["tiles"] + tiles
+out["tiles"] = kept
+out["tile_walls"] = TILE_WALLS                                  # per source tile id: tall boxes [cx, cy, cz, hx, hy, hz, qw, qx, qy, qz], world frame
+nw = sorted(len(v) for v in TILE_WALLS.values())
+report["walls per tile"] = dict(tiles_with_walls=sum(1 for v in nw if v), median=nw[len(nw) // 2] if nw else 0, max=nw[-1] if nw else 0, total=sum(nw))
 out["families"] = list(gt["families"]) + [f"ext_{t}" for t in ("stepping_stones", "nosed_stairs", "wedge_field", "beam_pile", "real_stairs", "loose_debris", "gauntlet", "slopes")]
 out["note"] = gt["note"] + (f" | v5 (2026-11-26, tools/import_extended_v5.py): + terrain-park extended_v5 stepping_stones, nosed_stairs, "
                             f"wedge_field, beam_pile, real_stairs, loose_debris, gauntlet, slopes as rows above the v2h raster; at most {CAP} routes per tile")
 json.dump(out, open(f"{D}/goals/goal_tiles_v5.json", "w"))
 np.savez_compressed(f"{D}/clips/hmap_ext_v5_40mm.npz", grid=G, x0=np.float64(gx0), y0=np.float64(gy0), res=np.float64(RES))
+np.savez_compressed(f"{D}/clips/hmap_ext_v5_phys_40mm.npz", grid=G_PHYS, x0=np.float64(gx0), y0=np.float64(gy0), res=np.float64(RES))
 c = json.load(open(f"{C}/stage3v2i_sets.json"))
+c["hmap_phys"] = "hmap_ext_v5_phys_40mm.npz"                      # physics: floor and low things; "hmap" stays the scan raster (everything)
+c["wall_slots"] = int(min(96, max([len(v) for v in TILE_WALLS.values()] + [1])))
 c["hmap"] = "hmap_ext_v5_40mm.npz"; c["goal_tiles"] = dict(c["goal_tiles"], file=f"{D}/goals/goal_tiles_v5.json")
 c["note"] = "stage 3 v5 (2026-11-27, tools/import_extended_v5.py): stage3v2i (goal tiles v2c) + extended_v5 rows. | " + c["note"]
 if c.get("armfix") and not os.path.isabs(c["armfix"]):           # data.py reads it next to the config: the config now lives in data/cfg
     c["armfix"] = f"{C}/{c['armfix']}"
 os.makedirs(f"{D}/cfg", exist_ok=True)
 json.dump(c, open(f"{D}/cfg/stage3v5_sets.json", "w"), indent=1)
-print(f"raster {G0.shape} -> {G.shape}, new rows from y = {y_base:.1f} m; goal tiles {len(gt['tiles'])} + {len(tiles)}")
+print(f"raster {G0.shape} -> {G.shape}, new rows from y = {y_base:.1f} m; goal tiles {len(gt['tiles'])} + {len(tiles)}, kept {len(kept)}")
 for k, v in report.items():
     print(k, dict(v))
