@@ -190,6 +190,8 @@ np.savez_compressed(f"{D}/clips/hmap_ext_v5_40mm.npz", grid=G, x0=np.float64(gx0
 c = json.load(open(f"{C}/stage3v2i_sets.json"))
 c["hmap"] = "hmap_ext_v5_40mm.npz"; c["goal_tiles"] = dict(c["goal_tiles"], file=f"{D}/goals/goal_tiles_v5.json")
 c["note"] = "stage 3 v5 (2026-11-27, tools/import_extended_v5.py): stage3v2i (goal tiles v2c) + extended_v5 rows. | " + c["note"]
+if c.get("armfix") and not os.path.isabs(c["armfix"]):           # data.py reads it next to the config: the config now lives in data/cfg
+    c["armfix"] = f"{C}/{c['armfix']}"
 os.makedirs(f"{D}/cfg", exist_ok=True)
 json.dump(c, open(f"{D}/cfg/stage3v5_sets.json", "w"), indent=1)
 print(f"raster {G0.shape} -> {G.shape}, new rows from y = {y_base:.1f} m; goal tiles {len(gt['tiles'])} + {len(tiles)}")
