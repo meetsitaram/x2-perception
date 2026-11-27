@@ -461,3 +461,17 @@ Implementation (eval monitor, 2026-11-13, live in the scorer from 16:43 UTC):
   bounded at goal_r toward the waypoint) already command until the 0.20 m disc: unchanged.
 - Thread count: the eval runs single-threaded maths (OMP / MKL / OPENBLAS_NUM_THREADS = 1). A multi-threaded regression run
   changed 3 of the 10 trials (all baseline-adapter); harness.py and regression.py now default these to 1 before numpy loads.
+
+## Extended-map routes as a pass mark (user, 2026-11-27)
+From the ACP extended_v5 fine-tune on, a checkpoint is judged on our apparatus and on the routes of terrain-park extended_v5
+(17 sections: the original nine, stepping stones, nosed stairs, wedge field, 4x4 pile, real-place stairs, loose debris, obstacle
+course, slopes; straight, curved and turn-in-place routes). Target 98-99 % on both. Quick check per checkpoint: 306 routes, 18 per
+section, seed 5 (`models/acp_depth/probe_routes_perfect.py`, table by `route_table.py`); confirmation: at least 100 routes per
+section. A route counts as passed on the same rule as a ladder course (`eval/ladder.py`: every waypoint within 0.2 m, stations
+held 1 s, no fall). Perfect-map baseline before the fine-tune (s3_v2): 470 / 612 (77 %).
+Stumbles on the routes (user, 2026-11-27: "And with minimal stumbles - we haven't added an evaluation criteria for that"): each
+route's clean flag and stumble penalty (definitions above) are reported per section beside the pass count (`route_table.py`:
+"passed / walked (clean %, mean penalty)"). Target with the 98-99 %: clean on at least 90 % of the routes of every section and a
+mean stumble penalty of at most 0.5 per route. Baseline s3_v2 on perfect maps: clean 38 % overall, mean penalty 3.38; 4x4
+sections, wedge field and nosed stairs 0 % clean with penalties 6-8. Known gap: hits on stepping stones, loose pieces and bushes
+are not classed as side hits yet (those sections show penalty 0.00), so their stumbles are not counted.
