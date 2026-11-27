@@ -36,11 +36,15 @@ def _add(scn, kind, size, pos, rgba, mat=None):
     scn.ngeom += 1
 
 
-def height_rgba(h, a=0.55):
+def height_rgba(h, a=0.6):
+    """Height-map tile colour by height above the stance foot: blue below, green level, amber up to 0.15 m, deep red at 0.3 m and
+    above. Darker and more opaque than before (user, 2026-11-27: "add more contrast - yellow is too bright on the height map")."""
     if h < -0.03:
-        return np.array([0.25, 0.45, 1.0, a], np.float32)
+        return np.array([0.12, 0.30, 0.85, a], np.float32)
     u = min(max(h / 0.3, 0.0), 1.0)
-    return np.array([0.2 + 0.8 * u, 0.85 - 0.35 * u, 0.25 - 0.15 * u, a], np.float32)
+    lo, mid, hi = np.array([0.10, 0.55, 0.18]), np.array([0.85, 0.50, 0.02]), np.array([0.65, 0.08, 0.05])
+    c = lo + (mid - lo) * (u / 0.5) if u < 0.5 else mid + (hi - mid) * ((u - 0.5) / 0.5)
+    return np.array([*c, a], np.float32)
 
 
 def _quat_mat(q):
@@ -131,10 +135,10 @@ class ACPOverlay:
             _add(scn, SPH, [0.011, 0, 0], [x_, y_, h + 0.012], [0.08, 0.08, 0.1, 1] if v else [0.75, 0.76, 0.8, 0.9])
         # contacts: planned next landing (ring) and physics stance (square)
         for f in range(2):
-            if e["occ"][i][f] > 0.5:
-                px, py, pz = e["tgt_w"][i][f]
-                for a in np.linspace(0, 2 * np.pi, 14, endpoint=False):
-                    _add(scn, SPH, [0.012, 0, 0], [px + 0.07 * math.cos(a), py + 0.07 * math.sin(a), pz + 0.02], FOOT[f])
+            if e["occ"][i][f] > 0.5:                              # the planned landing: a filled disc with a black border (user,
+                px, py, pz = e["tgt_w"][i][f]                     # 2026-11-27: "full circles instead of those circular line of small dots")
+                _add(scn, CYL, [0.075, 0.003, 0], [px, py, pz + 0.020], [0.0, 0.0, 0.0, 1.0])     # black border (opaque, under)
+                _add(scn, CYL, [0.062, 0.003, 0], [px, py, pz + 0.026], FOOT[f])
             if load[f] > 20.0:
                 q = feet[f]
                 _add(scn, BOX, [0.025, 0.025, 0.012], [q[0], q[1], float(app.height(q[0], q[1])) + 0.03], FOOT[f] * np.array([0.5, 0.5, 0.5, 1], np.float32))

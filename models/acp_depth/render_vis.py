@@ -45,7 +45,7 @@ class Both:
         self.inset = ChestDepthInset()
         self.acp = overlays.ACPOverlay(extra) if extra else None
         self.cameras = self.inset.cameras
-        self.legend_text = (overlays.ACPOverlay.legend_text + " | grey: remembered, outside the depth camera's view now | yellow: the depth camera's field of view (edges from the lens, outline on the ground)") if extra else None
+        self.legend_text = (overlays.ACPOverlay.legend_text + " | grey: remembered, outside the depth camera's view now | orange: the depth camera's field of view (edges from the lens, outline on the ground)") if extra else None
         if self.acp is not None:
             self.acp.seen = self.seen
 
@@ -67,7 +67,7 @@ class Both:
 
     def footprint(self, scn, d, app):
         """The depth camera's field of view where it meets the ground: a trapezoid (narrow near the robot, wide far away), as a
-        thin yellow outline 1 cm above the terrain (user, 2026-11-27: "trapezoid -- that's what I was expecting to get out of
+        thin orange outline 1 cm above the terrain (user, 2026-11-27: "trapezoid -- that's what I was expecting to get out of
         the render"). Each edge of the image is followed as a fan of rays, each ending where it first hits the terrain (the
         raster, 2 cm steps, up to 3 m); rays that hit nothing within 3 m end at 3 m."""
         import mujoco
@@ -92,7 +92,7 @@ class Both:
             if scn.ngeom >= scn.maxgeom:
                 break
             g = scn.geoms[scn.ngeom]; scn.ngeom += 1
-            mujoco.mjv_initGeom(g, mujoco.mjtGeom.mjGEOM_CAPSULE, np.zeros(3), np.zeros(3), np.eye(3).ravel(), np.array([1.0, 0.85, 0.1, 1.0], np.float32))
+            mujoco.mjv_initGeom(g, mujoco.mjtGeom.mjGEOM_CAPSULE, np.zeros(3), np.zeros(3), np.eye(3).ravel(), np.array([1.0, 0.42, 0.0, 1.0], np.float32))   # orange (user, 2026-11-27: yellow was hard to see)
             mujoco.mjv_connector(g, mujoco.mjtGeom.mjGEOM_CAPSULE, w, np.asarray(a_, float), np.asarray(b_, float))
 
     def scene(self, scn, x, d, app, t, z, k):
