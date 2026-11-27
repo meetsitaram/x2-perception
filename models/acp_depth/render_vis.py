@@ -45,7 +45,7 @@ class Both:
         self.inset = ChestDepthInset()
         self.acp = overlays.ACPOverlay(extra) if extra else None
         self.cameras = self.inset.cameras
-        self.legend_text = (overlays.ACPOverlay.legend_text + " | grey: remembered, outside the depth camera's view now") if extra else None
+        self.legend_text = (overlays.ACPOverlay.legend_text + " | grey: remembered, outside the depth camera's view now | yellow: the camera's field of view on the ground") if extra else None
         if self.acp is not None:
             self.acp.seen = self.seen
 
@@ -65,11 +65,40 @@ class Both:
         dep = ins.depth[row, col]
         return inside & (zc <= dep + 0.05)
 
+    def footprint(self, scn, d, app):
+        """The depth camera's field of view where it meets the ground: a trapezoid (narrow near the robot, wide far away), as a
+        thin yellow outline 1 cm above the terrain (user, 2026-11-27: "trapezoid -- that's what I was expecting to get out of
+        the render"). Each edge of the image is followed as a fan of rays, each ending where it first hits the terrain (the
+        raster, 2 cm steps, up to 3 m); rays that hit nothing within 3 m end at 3 m."""
+        import mujoco
+        ins = self.inset
+        o = d.cam_xpos[ins.cid].copy(); Rm = d.cam_xmat[ins.cid].reshape(3, 3)
+        th = math.tan(math.radians(ins.FOVY / 2)); tw = th * ins.RW / ins.RH
+        edge = [(-1 + 2 * u, -1) for u in np.linspace(0, 1, 13)] + [(1, -1 + 2 * u) for u in np.linspace(0, 1, 9)][1:] + \
+               [(1 - 2 * u, 1) for u in np.linspace(0, 1, 13)][1:] + [(-1, 1 - 2 * u) for u in np.linspace(0, 1, 9)][1:]
+        pts = []
+        for sx, sy in edge:
+            v = Rm @ np.array([sx * tw, sy * th, -1.0]); v /= np.linalg.norm(v)
+            hit = None
+            for s_ in np.arange(0.1, 3.0, 0.02):
+                q = o + v * s_
+                if q[2] <= float(app.height(q[0], q[1])) + 0.005:
+                    hit = q; break
+            hit = hit if hit is not None else o + v * 3.0
+            pts.append(np.array([hit[0], hit[1], max(float(app.height(hit[0], hit[1])), hit[2]) + 0.012]))
+        for a_, b_ in zip(pts, pts[1:] + pts[:1]):
+            if scn.ngeom >= scn.maxgeom:
+                break
+            g = scn.geoms[scn.ngeom]; scn.ngeom += 1
+            mujoco.mjv_initGeom(g, mujoco.mjtGeom.mjGEOM_CAPSULE, np.zeros(3), np.zeros(3), np.eye(3).ravel(), np.array([1.0, 0.85, 0.1, 1.0], np.float32))
+            mujoco.mjv_connector(g, mujoco.mjtGeom.mjGEOM_CAPSULE, 0.008, a_, b_)
+
     def scene(self, scn, x, d, app, t, z, k):
         self.inset.scene(scn, x, d, app, t, z, k)                  # first: this frame's depth image, for the seen / remembered test
         self.inset.d_now = d
         if self.acp is not None:
             self.acp.scene(scn, x, d, app, t, z, k)
+            self.footprint(scn, d, app)
 
     def image(self, im, dr, t, top, bottom, font):
         self.inset.minimal = getattr(self, "minimal", True)
