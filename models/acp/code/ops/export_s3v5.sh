@@ -2,14 +2,14 @@
 # Export loop for runs/s3_v5 (tmux acp-export): a pair (actor.npz + planner ONNX + card) for every checkpoint at a multiple of
 # EXPORT_EVERY iterations (absolute numbers: checkpoints are written at multiples of 250). Fix of 2026-11-27: the first loop counted
 # from the start iteration 26,592 and matched no checkpoint.
-T=/mnt/filesystem-g4/tracks/acp; RUN=$T/runs/s3_v5; EVERY=${EXPORT_EVERY:-500}
+T=/mnt/filesystem-g4/tracks/acp; NAME=${RUN_NAME:-s3_v5}; RUN=$T/runs/$NAME; EVERY=${EXPORT_EVERY:-500}   # RUN_NAME=s3_v6 for the next run
 while true; do
   for CK in $(ls $RUN/ckpt_*.pt 2>/dev/null | sort); do
     IT=$((10#$(basename $CK .pt | cut -d_ -f2))); [ $((IT % EVERY)) -ne 0 ] && continue
-    D=$T/eval/pair_s3_v5_$(printf %06d $IT); { [ -f $D/DONE ] || [ -f $D/EXPORT_FAILED ]; } && continue
+    D=$T/eval/pair_${NAME}_$(printf %06d $IT); { [ -f $D/DONE ] || [ -f $D/EXPORT_FAILED ]; } && continue
     [ $(( $(date +%s) - $(stat -c %Y $CK) )) -lt 60 ] && continue
-    echo "$(date -u +%FT%TZ) export $IT" >> $T/eval/export_s3_v5.log
-    ACP_ARM_CMD=1 timeout 3600 taskset -c 16-23 nice -n 19 bash $T/code/ops/export_pair.sh $RUN $IT >> $T/eval/export_s3_v5.log 2>&1 \
+    echo "$(date -u +%FT%TZ) export $IT" >> $T/eval/export_$NAME.log
+    timeout 3600 taskset -c 16-23 nice -n 19 bash $T/code/ops/export_pair.sh $RUN $IT >> $T/eval/export_$NAME.log 2>&1 \
       || { mkdir -p $D; echo "export failed rc $?" > $D/EXPORT_FAILED; }
   done
   sleep 300

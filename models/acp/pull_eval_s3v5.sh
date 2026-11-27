@@ -13,23 +13,23 @@
 #   systemd-run --user --unit acp-s3v5-eval --collect -p WorkingDirectory=<repo> bash models/acp/pull_eval_s3v5.sh
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-L=$HOME/acp_s3v5; mkdir -p $L/pairs $L/ckpts
+RUNN=${RUN_NAME:-s3_v5}; L=$HOME/acp_$RUNN; mkdir -p $L/pairs $L/ckpts   # RUN_NAME=s3_v6 for the next run
 N=$(python3 -c "import json;n=json.load(open('agentic/config/nodes.local.json'));print(n['ssh_user']+'@'+n['nodes']['acp'])")   # login and address only in the git-ignored config
 SSH="ssh -i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15"
 T=/mnt/filesystem-g4/tracks/acp; PY=$HOME/Projects/gwbc-x2/.venv/bin/python; TP=$HOME/Projects/terrain-park/terrains/extended_v5
-OUT=models/acp/s3v5_progress.md; R=models/acp_depth/runs
+OUT=models/acp/${RUNN}_progress.md; R=models/acp_depth/runs
 TYPES=single_beams,beam_fields,beam_pile,log_corridors,blocks,wedges,wedge_field,stairs,nosed_stairs,real_stairs,stepping_stones,loose_debris,gauntlet,slopes,tight_spots,homes,street_front
 COMMON="EVAL_REGRESSION=0 ACP_GOAL_R=0.2 ACP_LOOKAHEAD=0.3 X2_EXCLUDE_PAIRS=hip PA_ROBOT_DIR=$HOME/Projects/gwbc-x2/gear_sonic/data/assets/robot_description OMP_NUM_THREADS=1 ACP_ARM_MODE=swing"
 [ -f $OUT ] || printf "# ACP extended_v5 fine-tune (s3_v5), scored on the desktop\n\nReference before the fine-tune (s3_v2, released): routes in models/acp_depth/runs/acp_v5_probe.log (470 / 612 at 36 per section).\n" > $OUT
 while [ ! -f $L/STOP ]; do
   free=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
   [ "$free" -lt 40 ] && echo "$(date +%F_%T) disk: only ${free} GB free (kept: newest checkpoint, scores)" >> $L/log
-  for P in $(timeout 60 $SSH $N "ls -d $T/eval/pair_s3_v5_* 2>/dev/null" | sort); do
+  for P in $(timeout 60 $SSH $N "ls -d $T/eval/pair_${RUNN}_* 2>/dev/null" | sort); do
     it=${P##*_}; D=$L/pairs/$it
     [ -f $D/SCORED ] && continue
     timeout 60 $SSH $N "[ -f $P/DONE ]" || continue
     timeout 600 rsync -az --bwlimit=20000 --exclude 'tracker_ckpt_*.pt' --exclude '*.pt' -e "$SSH" $N:$P/ $D/ || continue
-    if timeout 900 rsync -az --bwlimit=20000 -e "$SSH" $N:$T/runs/s3_v5/ckpt_$it.pt $L/ckpts/ 2>/dev/null; then   # newest checkpoint only
+    if timeout 900 rsync -az --bwlimit=20000 -e "$SSH" $N:$T/runs/$RUNN/ckpt_$it.pt $L/ckpts/ 2>/dev/null; then   # newest checkpoint only
       for c in $(ls $L/ckpts/ckpt_*.pt | sort | head -n -1); do rm -f $c; done
     fi
     CAP="-p MemorySwapMax=0 -p CPUWeight=200 -p CPUQuota=800%"
@@ -39,8 +39,8 @@ while [ ! -f $L/STOP ]; do
       "$PY" models/acp_depth/probe_routes_perfect.py --out $D/routes --levels 0-9 --per-type 18 --seeds 1 --workers 6 --seed 5 > $D/routes.log 2>&1
     rm -rf $D/routes/data $D/routes/ladder; touch $D/SCORED
     for old in $(ls -d $L/pairs/*/ | sort | head -n -2); do [ -f $old/SCORED ] && find $old -maxdepth 1 \( -name '*.npz' -o -name '*.onnx' -o -name '*.pt' \) -delete; done
-    args="s3_v2=$R/acp_v5_probe.log"; for d in $(ls -d $L/pairs/*/ | sort); do [ -f $d/SCORED ] && args="$args s3_v5_$(basename $d)=$d/routes.log"; done
-    { echo; echo "## $(date +%F_%T) s3_v5 iteration $((10#$it))"; echo "- apparatus, 50 seeds: $(grep -h '^acp on ours' $D/apparatus.log | cut -c1-160)"
+    args="s3_v2=$R/acp_v5_probe.log"; for d in $(ls -d $L/pairs/*/ | sort); do [ -f $d/SCORED ] && args="$args ${RUNN}_$(basename $d)=$d/routes.log"; done
+    { echo; echo "## $(date +%F_%T) $RUNN iteration $((10#$it))"; echo "- apparatus, 50 seeds: $(grep -h '^acp on ours' $D/apparatus.log | cut -c1-160)"
       echo; "$PY" models/acp_depth/route_table.py $TP $args; } >> $OUT
     du -sh $L >> $L/log
   done
