@@ -95,7 +95,7 @@ frame). Also `flat` and any course name (hik_<type>_L<row>, ext_*, apparatus:eva
 - Pad HUD drawn (pad_hud.py): rounded pad, sticks with lit direction triangles, triggers, L1/R1, ABXY, View, vmax, ignition.
 
 ## Update 2026-11-16 08:30 — RealSense on PC2 (M5 started, read-only so far)
-- PC2 = `run@<PC2_IP>` on the robogym Wi-Fi (hostname `agi`, Orin NX, L4T R36.4.3 / JetPack 6.2; <PC2 internal IP> is its
+- PC2 = `run@<PC2_IP>` on the lab Wi-Fi (its name is in the memory note, not here) (hostname `agi`, Orin NX, L4T R36.4.3 / JetPack 6.2; <PC2 internal IP> is its
   internal address). The back USB-C port is NOT on PC2 (3-minute USB watch: no change). The ports the user found (2 USB-A,
   2 USB-C) are: D435i (8086:0b3a) enumerates on PC2 behind its VIA USB-C hub, **but at USB 2 (480M)**: cable or seating.
 - First frames grabbed via V4L2 (librealsense bypassed): depth Z16 /dev/video11 (640x480 @30 max on USB 2), color YUYV

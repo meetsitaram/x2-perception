@@ -14,7 +14,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 L=$HOME/acp_s3v5; mkdir -p $L/pairs $L/ckpts
-N=robogym@$(python3 -c "import json;print(json.load(open('agentic/config/nodes.local.json'))['nodes']['acp'])")
+N=$(python3 -c "import json;n=json.load(open('agentic/config/nodes.local.json'));print(n['ssh_user']+'@'+n['nodes']['acp'])")   # login and address only in the git-ignored config
 SSH="ssh -i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15"
 T=/mnt/filesystem-g4/tracks/acp; PY=$HOME/Projects/gwbc-x2/.venv/bin/python; TP=$HOME/Projects/terrain-park/terrains/extended_v5
 OUT=models/acp/s3v5_progress.md; R=models/acp_depth/runs
