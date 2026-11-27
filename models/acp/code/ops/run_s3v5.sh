@@ -25,12 +25,5 @@ tmux has-session -t acp 2>/dev/null && { echo "tmux session acp exists: not star
 tmux new -d -s acp "env X2_EXCLUDE_PAIRS=hip ACP_PLANT=mc_20261024 ACP_HF_FIX=1 ACP_PAPER_DR=1 ACP_ARM_CMD=1 ACP_DR2=1 \
   DATA=$T/data/cfg/stage3v5_sets.json EXTRA='--stage 3 --s3-paper 1 --planner-arch attn --u-obs 200 --u-rew 1700 --n-ann 6000 --eta-anchor-it 19218 --eta-obs0 1 --eta-rew0 1 --goal-share 0.5 --s3-warmup 500 --probe-envs 720 --gate-signal probe --ramp-gate 0 --init $RUN/init_from_s3_v2.pt' \
   bash $T/code/supervise.sh $RUN 36000 $ITERS"
-# exports: every EXPORT_EVERY iterations of s3_v5 (CPU, low priority), with the arm-command input layout
-tmux has-session -t acp-export 2>/dev/null || tmux new -d -s acp-export "while true; do
-  for CK in \$(ls $RUN/ckpt_*.pt 2>/dev/null | sort); do
-    IT=\$((10#\$(basename \$CK .pt | cut -d_ -f2))); [ \$(( (IT - $IT0) % $EXPORT_EVERY )) -ne 0 ] && continue
-    D=$T/eval/pair_s3_v5_\$(printf %06d \$IT); [ -f \$D/DONE ] || [ -f \$D/EXPORT_FAILED ] && continue
-    [ \$(( \$(date +%s) - \$(stat -c %Y \$CK) )) -lt 60 ] && continue
-    ACP_ARM_CMD=1 timeout 3600 taskset -c 16-23 nice -n 19 bash $T/code/ops/export_pair.sh $RUN \$IT >> $T/eval/export_s3_v5.log 2>&1 || echo \"export failed rc \$?\" > \$D/EXPORT_FAILED
-  done; sleep 300; done"
+tmux has-session -t acp-export 2>/dev/null || tmux new -d -s acp-export "bash $T/code/ops/export_s3v5.sh"
 sleep 3; tmux ls; echo "s3_v5: $IT0 -> $ITERS"
