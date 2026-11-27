@@ -110,7 +110,7 @@ def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, bac
     t, z = _tile(ttype, tile_id)
     i = t["index"]
     labels = [str(s) for s in z["labels"]]
-    boxes, beam_lines, stair_pts = [], [], []
+    boxes, beam_lines, stair_pts, box_zones = [], [], [], []
     for k in range(int(z["box_start"][i]), int(z["box_start"][i + 1])):
         lab = labels[int(z["box_label"][k])]
         c, h, q = z["box_center"][k].astype(float), z["box_half"][k].astype(float), z["box_quat"][k].astype(float)
@@ -120,11 +120,14 @@ def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, bac
             a, b = c + R[:, ax] * h[ax], c - R[:, ax] * h[ax]
             beam_lines.append(dict(name="beam %d" % len(beam_lines), a=[float(a[0]), float(a[1])], b=[float(b[0]), float(b[1])],
                                    slanted=not bool(z["box_in_raster"][k]), top=float(c[2] + abs(R[2]) @ h)))
+        if bool(z["box_in_raster"][k]) and lab in ("block", "stone"):   # blocks and stepping stones in the raster: their faces count as
+            e = np.abs(R) @ h                                          # side hits too (user, 2026-11-27: "with minimal stumbles")
+            box_zones.append(dict(cls=lab, rect=[float(c[0] - e[0] - 0.03), float(c[1] - e[1] - 0.03), float(c[0] + e[0] + 0.03), float(c[1] + e[1] + 0.03)]))
         if lab in ("stair_step", "stair_zone"):          # stair_zone: a marker of where a flight is (terrain-park real_stairs, gauntlet)
             e = np.abs(R) @ h
             stair_pts += [c - e, c + e]
         if not bool(z["box_in_raster"][k]) and int(z["box_role"][k]) > 0 and lab != "stair_zone":     # stair_zone: a marker, never geometry
-            boxes.append(dict(center=c.tolist(), half=h.tolist(), quat=q.tolist(), geom=k, label=lab, cls="4x4" if lab == "beam" else ("stair" if lab == "stair_step" else None)))   # stair_step boxes: overhanging boards (nosed_stairs)
+            boxes.append(dict(center=c.tolist(), half=h.tolist(), quat=q.tolist(), geom=k, label=lab, cls="4x4" if lab == "beam" else ("stair" if lab == "stair_step" else ("bush" if lab == "bush" else None))))   # stair_step boxes: overhanging boards (nosed_stairs)
             if "box_mass" in z.files and float(z["box_mass"][k]) > 0:      # a loose object: its own body with this mass (eval/x2.py)
                 boxes[-1].update(mass=float(z["box_mass"][k]), friction=float(z["box_friction"][k]), cls="loose",
                                  shape="cylinder" if int(z["box_shape"][k]) == 1 else "box")
@@ -141,6 +144,7 @@ def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, bac
         if pts:
             P = np.array(pts)
             zones.append(dict(cls=cls, rect=[float(P[:, 0].min() - 0.05), float(P[:, 1].min() - 0.05), float(P[:, 0].max() + 0.05), float(P[:, 1].max() + 0.05)]))
+    zones += box_zones
     r = t["routes"][route]
     rw = [list(w[:2]) if isinstance(w, (list, tuple)) else [w["x"], w["y"]] for w in r["waypoints"]]
     if via:

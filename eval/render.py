@@ -73,6 +73,9 @@ MAGENTA = np.array([0.95, 0.10, 0.75, 1.0], np.float32)
 HIT_RGBA = {"4x4": np.array([1.0, 0.05, 0.05, 0.9], np.float32), "wedge": np.array([1.0, 0.85, 0.0, 0.9], np.float32),
             "stair": np.array([0.0, 0.9, 1.0, 0.9], np.float32)}
 HIT_NAME = {"4x4": "red", "wedge": "yellow", "stair": "cyan"}
+HIT_RGBA.update({"block": np.array([1.0, 0.45, 0.0, 0.9], np.float32), "stone": np.array([0.7, 0.2, 1.0, 0.9], np.float32),   # classes added 2026-11-27
+                 "loose": np.array([1.0, 0.3, 0.7, 0.9], np.float32), "bush": np.array([0.2, 0.9, 0.2, 0.9], np.float32)})
+HIT_NAME.update(block="orange", stone="purple", loose="pink", bush="green")
 HIT_SHOW = 0.8          # s: a hit's marker stays at least this long
 
 

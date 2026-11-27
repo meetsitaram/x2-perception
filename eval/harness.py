@@ -74,7 +74,7 @@ HIT_BASE, HIT_J_W, HIT_J_REF = 0.1, 0.4, 10.0      # penalty of a hit: base + J_
 HIT_D_W, HIT_DV_REF, HIT_TILT_REF = 0.5, 0.30, 10.0  # ... + D_W * min(1, max(pelvis speed change / DV_REF, tilt change / TILT_REF))
 HIT_WINDOW = 0.3         # s after the contact starts: the impact. Peak force, impulse and pelvis disturbance are taken in it
 BEAM_NEAR = 0.12         # m: a face this close to a 4x4's centre line is the 4x4's
-CLASSES = ("4x4", "wedge", "stair")
+CLASSES = ("4x4", "wedge", "stair", "block", "stone", "loose", "bush")   # block / stone / loose / bush added 2026-11-27 (user: "with minimal stumbles"): the extended map's blocks, stepping stones, loose pieces and bushes
 TRAP_DEPTH, TRAP_MIN = 0.01, 0.1      # m, s: a foot "trapped" = a contact deeper than this held at least this long (audit class a/b)
 CLAMP_DEPTH = 0.005                    # m: a head / trunk / limb contact deeper than this in a wall box, held TRAP_MIN, is a clamp
 JLIM_EXCESS = 0.15                     # rad: a joint this far past its limit (MuJoCo's limits are soft); 0.05 until 2026-11-12 21:10 UTC (fired in ~every trial)
@@ -868,7 +868,7 @@ def summarise(results, meta):
 
 
 TRIAL_COLS = ["seed", "outcome", "strict_success", "strict_fail", "success", "clean", "time_s", "sim_time_s", "waypoints", "of", "last_waypoint", "stopped_heading_to",
-              "stopped_section", "sections_completed", "beams_crossed", "side_hits", "side_hits_4x4", "side_hits_wedge", "side_hits_stair",
+              "stopped_section", "sections_completed", "beams_crossed", "side_hits"] + ["side_hits_" + c for c in CLASSES] + [
               "scuffs", "stumble_penalty", "summed_impulse_Ns", "peak_impulse_Ns", "peak_force_N", "landings", "edge_landings",
               "foot_side_all", "shin", "knee", "thigh", "arm", "trunk", "head", "start_dx", "start_dy", "start_dyaw_deg", "friction",
               "mass_scale", "torso_payload_kg", "final_x", "final_y", "final_pelvis_z", "station_travel_1s_m",

@@ -473,5 +473,8 @@ Stumbles on the routes (user, 2026-11-27: "And with minimal stumbles - we haven'
 route's clean flag and stumble penalty (definitions above) are reported per section beside the pass count (`route_table.py`:
 "passed / walked (clean %, mean penalty)"). Target with the 98-99 %: clean on at least 90 % of the routes of every section and a
 mean stumble penalty of at most 0.5 per route. Baseline s3_v2 on perfect maps: clean 38 % overall, mean penalty 3.38; 4x4
-sections, wedge field and nosed stairs 0 % clean with penalties 6-8. Known gap: hits on stepping stones, loose pieces and bushes
-are not classed as side hits yet (those sections show penalty 0.00), so their stumbles are not counted.
+sections, wedge field and nosed stairs 0 % clean with penalties 6-8. Side-hit classes (2026-11-27): besides 4x4, wedge and stair, the faces of blocks and
+stepping stones in the raster (`block`, `stone`), loose pieces (`loose`) and bushes (`bush`) count, so every section's stumbles
+are scored (renders: orange, purple, pink, green). Clean means no side hit of any of these classes. s3_v2 on perfect maps with
+them (36 routes each): blocks 33 passed, 3 % clean, penalty 3.51; stepping stones 8, 6 %, 5.09; loose debris 31, 17 %, 9.62;
+slopes 33, 89 %, 0.04; homes 29, 31 %, 4.12.
