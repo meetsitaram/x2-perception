@@ -28,6 +28,8 @@ import os
 import torch
 
 ON = os.environ.get("ACP_ARM_CMD", "0") == "1"
+# goal families the extended_v5 import added (tools/import_extended_v5.py), for carrying curriculum levels from older checkpoints
+NEW_V5_FAMILIES = {"ext_" + t for t in ("stepping_stones", "nosed_stairs", "wedge_field", "beam_pile", "real_stairs", "loose_debris", "gauntlet", "slopes")}
 ARM_NAMES = [f"{s}_{j}_joint" for s in ("left", "right")
              for j in ("shoulder_pitch", "shoulder_roll", "shoulder_yaw", "elbow", "wrist_yaw", "wrist_pitch", "wrist_roll")]
 DIM = 2 * len(ARM_NAMES)                 # offsets + masks

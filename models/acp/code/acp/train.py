@@ -231,7 +231,21 @@ def main():
                 vopt.load_state_dict(ck["vopt"])
             s3_start = ck.get("s3_start", it0)
             if ck.get("g_level") is not None and ck["g_level"].shape[0] == N:
-                env.g_level.copy_(ck["g_level"]); env.g_ema.copy_(ck["g_ema"])
+                fams = list(env.data.goal_families)
+                old = ck.get("goal_families") or [f for f in fams if f not in ARMS.NEW_V5_FAMILIES]
+                if old == fams:
+                    env.g_level.copy_(ck["g_level"]); env.g_ema.copy_(ck["g_ema"])
+                else:                                             # families changed (2026-11-27: extended_v5 added 8): per family by
+                    i = torch.arange(N, device=dev)               # name; the checkpoint's env -> family layout was k % len(old)
+                    k = torch.cumsum(gm.long(), 0) - 1            # over the same goal-env mask; new families start at level 0
+                    gf_old = torch.where(gm, k % len(old), torch.zeros_like(k))
+                    lv0, em0 = ck["g_level"].to(dev).float(), ck["g_ema"].to(dev)
+                    env.g_level.zero_(); env.g_ema.zero_()
+                    for fi, fname in enumerate(fams):
+                        if fname in old:
+                            sel_o = gm & (gf_old == old.index(fname)); sel_n = gm & (env.g_fam == fi)
+                            env.g_level[sel_n] = int(round(float(lv0[sel_o].mean()))); env.g_ema[sel_n] = float(em0[sel_o].mean())
+                    print(f"[stage 3] goal families changed ({len(old)} -> {len(fams)}): levels carried by name, new start at 0", flush=True)
         print(f"[stage 3] goal envs {int(gm.sum())} of {N}, families {env.data.goal_families}, stage-3 start iteration {s3_start}, "
               f"warm-up {args.s3_warmup}, V_fs input {env.goal_critic_dim}", flush=True)
     pstat = dict(aff=0.0, occ=0.0, new=0, updates=0)
@@ -537,7 +551,7 @@ def main():
                       planner_arch=args.planner_arch if pl is not None else None, s2_start=s2_start, x2_exclude_pairs=os.environ.get("X2_EXCLUDE_PAIRS", ""), eta_hold=eta_hold, gate_base=gate_base, gate_signal=args.gate_signal,
                       vfs=vfs.state_dict() if vfs is not None else None, vfs_norm=vfs_n.state_dict() if vfs_n is not None else None,
                       vopt=vopt.state_dict() if vopt is not None else None, s3_start=s3_start,
-                      g_level=env.g_level.clone() if args.stage == 3 else None, g_ema=env.g_ema.clone() if args.stage == 3 else None,
+                      g_level=env.g_level.clone() if args.stage == 3 else None, g_ema=env.g_ema.clone() if args.stage == 3 else None, goal_families=list(env.data.goal_families) if args.stage == 3 else None,
                       goal_share=args.goal_share if args.stage == 3 else None)
             if save_num:
                 path = os.path.join(args.run, f"ckpt_{n:06d}.pt")
