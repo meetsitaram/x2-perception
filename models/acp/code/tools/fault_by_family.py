@@ -5,7 +5,7 @@ loop with training randomisation on (the same environment variables as the run),
 Per family: episodes ended, share ended by a simulator fault (by the detector's reason), falls, successes; and for each fault the
 height of the raster under the robot and the tallest raster cell within 0.5 m (a wall / rail / post written into the raster).
 
-    CUDA_VISIBLE_DEVICES= <run's ACP_* env> python tools/fault_by_family.py CKPT OUT.json [PER=8] [STEPS=900]
+    CUDA_VISIBLE_DEVICES= NJMAX=450 <run's ACP_* env> python tools/fault_by_family.py CKPT OUT.json [PER=8] [STEPS=900]
 """
 import collections
 import json
@@ -35,7 +35,9 @@ def main():
     data = Dataset(cfg, dev, cache=os.path.join(os.path.dirname(cfg), "labels_" + os.path.basename(cfg) + ".pt"))
     fams = list(data.goal_families); F = len(fams); N = per * F
     E.AcpEnv._physics = cpu_physics
-    env = E.AcpEnv(data, N, seed=3)
+    njmax = int(os.environ.get("NJMAX", "450"))                 # the run's own limit (supervise.sh NJMAX, default 450); the first measurement
+    env = E.AcpEnv(data, N, seed=3, njmax=njmax)                # used the class default 300 and overflowed ("nefc overflow")
+    print("njmax", njmax, flush=True)
     env.csi = False; env.paper_s3 = True
     env.setup_goals(1.0)
     env.g_level = (torch.arange(N) // F * 9 // max(per - 1, 1)).clamp(0, 9)      # robot k of a family at level 9 k / (per - 1)
