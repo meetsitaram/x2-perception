@@ -78,7 +78,8 @@ def obstacle_classes(app):
     return cls
 
 
-GREY = np.array([0.62, 0.62, 0.64, 0.55], np.float32)      # a remembered height-map cell (outside the depth camera's view)
+GREY = np.array([0.30, 0.32, 0.38, 0.85], np.float32)      # a remembered height-map cell (outside the depth camera's view); dark slate,
+#                                                            mostly opaque, so it stands out on light floors (user, 2026-11-27: "a bit of contrast would help")
 
 
 class ACPOverlay:
@@ -127,7 +128,7 @@ class ACPOverlay:
         S = np.c_[e["scan_xy"][i], e["scan_h"][i]]
         vis = self.seen(S) if self.seen is not None else np.ones(len(S), bool)
         for (x_, y_, h), v in zip(S, vis):
-            _add(scn, SPH, [0.011, 0, 0], [x_, y_, h + 0.012], [0.08, 0.08, 0.1, 1] if v else [0.55, 0.55, 0.58, 0.7])
+            _add(scn, SPH, [0.011, 0, 0], [x_, y_, h + 0.012], [0.08, 0.08, 0.1, 1] if v else [0.75, 0.76, 0.8, 0.9])
         # contacts: planned next landing (ring) and physics stance (square)
         for f in range(2):
             if e["occ"][i][f] > 0.5:
