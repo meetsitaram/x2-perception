@@ -102,7 +102,11 @@ def main():
     tm.export(os.path.join(HERE, "waist_mount_body_robot_frame.stl")); lt.export(os.path.join(HERE, "waist_mount_jaw_robot_frame.stl"))
     trimesh.util.concatenate([tm, lt]).export(os.path.join(HERE, "waist_mount_robot_frame.stl"))      # both, as fitted (for renders)
     for nm, part in (("body", tm), ("jaw", lt)):
-        pr = part.copy(); pr.apply_translation([0, 0, -pr.bounds[0][2]]); pr.export(os.path.join(HERE, "waist_mount_%s_print.stl" % nm))   # printed as they sit
+        # print orientation (2026-11-27): the body upside down (its flat 18.5 cm2 top face on the bed: 1.1 cm2 needs support
+        # instead of 14.3 as it sits); the jaw as it sits (0.56 cm2; its best alternative, on its side, puts the clamp load across layers)
+        pr = part.copy()
+        if nm == "body": pr.apply_transform(trimesh.transformations.rotation_matrix(math.pi, [1, 0, 0]))
+        pr.apply_translation([0, 0, -pr.bounds[0][2]]); pr.export(os.path.join(HERE, "waist_mount_%s_print.stl" % nm))
     open_frac = 1 - (JAW["a1"] - POCKET["a0"]) / (POCKET["a1"] - POCKET["a0"])
     summ = dict(frame="waist_yaw_link (turns with the waist yaw joint); origin 67.1 mm above the pelvis origin", pitch_deg=PITCH,
                 depth_origin_waist_yaw_mm=origin.round(2).tolist(), depth_origin_pelvis_mm_at_zero_yaw=(origin + [0, 0, 67.1]).round(2).tolist(),

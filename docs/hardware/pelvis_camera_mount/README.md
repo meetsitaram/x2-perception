@@ -1,3 +1,5 @@
+**Superseded by `../waist_camera_mount/` (user, 2026-11-27: this position was rejected). Kept for reference; print the waist mount instead.**
+
 # Pelvis-front depth-camera mount for the AgiBot X2 Ultra (2026-11-26, not yet printed or tested)
 
 A lower camera position than the chest mount (`../chest_camera_mount/`), asked for by the user: closer to the ground, and not
