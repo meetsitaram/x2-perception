@@ -45,7 +45,7 @@ class Both:
         self.inset = ChestDepthInset()
         self.acp = overlays.ACPOverlay(extra) if extra else None
         self.cameras = self.inset.cameras
-        self.legend_text = (overlays.ACPOverlay.legend_text + " | grey: remembered, outside the depth camera's view now | yellow: the camera's field of view on the ground") if extra else None
+        self.legend_text = (overlays.ACPOverlay.legend_text + " | grey: remembered, outside the depth camera's view now | yellow: the depth camera's field of view (edges from the lens, outline on the ground)") if extra else None
         if self.acp is not None:
             self.acp.seen = self.seen
 
@@ -86,12 +86,14 @@ class Both:
                     hit = q; break
             hit = hit if hit is not None else o + v * 3.0
             pts.append(np.array([hit[0], hit[1], max(float(app.height(hit[0], hit[1])), hit[2]) + 0.012]))
-        for a_, b_ in zip(pts, pts[1:] + pts[:1]):
+        segs = [(a_, b_, 0.008) for a_, b_ in zip(pts, pts[1:] + pts[:1])]
+        segs += [(o, pts[c], 0.004) for c in (0, 12, 20, 32)]     # the field of view's four edges from the lens to the ground corners
+        for a_, b_, w in segs:                                    # (user, 2026-11-27: "include the field of view lines in the render")
             if scn.ngeom >= scn.maxgeom:
                 break
             g = scn.geoms[scn.ngeom]; scn.ngeom += 1
             mujoco.mjv_initGeom(g, mujoco.mjtGeom.mjGEOM_CAPSULE, np.zeros(3), np.zeros(3), np.eye(3).ravel(), np.array([1.0, 0.85, 0.1, 1.0], np.float32))
-            mujoco.mjv_connector(g, mujoco.mjtGeom.mjGEOM_CAPSULE, 0.008, a_, b_)
+            mujoco.mjv_connector(g, mujoco.mjtGeom.mjGEOM_CAPSULE, w, np.asarray(a_, float), np.asarray(b_, float))
 
     def scene(self, scn, x, d, app, t, z, k):
         self.inset.scene(scn, x, d, app, t, z, k)                  # first: this frame's depth image, for the seen / remembered test
