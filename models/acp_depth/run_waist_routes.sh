@@ -13,7 +13,7 @@ while [ ! -f $R/STOP_ROUTES ]; do
     n=$(basename $S)
     [ -f $S/student.pt ] && grep -q "^DONE" $S.train.log 2>/dev/null || continue
     [ -f $R/routes_$n.done ] && continue
-    systemd-run --user --scope -q -p MemoryMax=28G -p MemorySwapMax=0 -p CPUQuota=800% env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+    flock /tmp/x2_eval.lock systemd-run --user --scope -q -p MemoryMax=16G -p MemorySwapMax=0 -p CPUWeight=20 -p CPUQuota=800% env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
       PA_TERRAIN_DIR=$TP ACPD_TYPES=$TYPES ACPD_CAM_MOUNT=waist ACPD_CAM_PITCH=0 ACPD_CAM_ROLL=0 ACPD_MODE=student ACPD_DEPTH_NOISE=1 ACPD_STUDENT=$(pwd)/$S/student.pt \
       "$PY" models/acp_depth/collect.py --out $R/routes_$n --levels 0-9 --per-type 18 --seeds 1 --workers 8 --seed 5 > $R/routes_$n.log 2>&1
     touch $R/routes_$n.done

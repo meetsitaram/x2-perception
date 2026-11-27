@@ -2,10 +2,14 @@
 # Desktop side of the extended_v5 fine-tune (user, 2026-11-27: "run the evals on this node 5090 and keep the nebius rtx6000 for the
 # training.. get periodic checkpoints to local. be mindful of storage disk usage on this machine").
 # Every 10 minutes: pull each new exported pair of runs/s3_v5 from the node (actor.npz, planner ONNX, card; not the 24 MB tracker
-# checkpoint), and every 1,000th full checkpoint; score each pair (perfect maps, so ACP alone):
+# checkpoint) and the matching full checkpoint (only the newest is kept); score each pair (perfect maps, so ACP alone):
 #   apparatus  50 seeds (2000-2049), as every ACP number so far (s3_v2 release: 2 / 2 on the quick check, docs/EVAL.md)
 #   routes     306 extended_v5 routes, 18 per section (the same ones as the reference runs/acp_v5_probe.log, seed 5)
-# and append a table to models/acp/s3v5_progress.md. Stops copying when the disk has under 100 GB free; never deletes on the node.
+# and append a table to models/acp/s3v5_progress.md. Disk (user, 2026-11-27: "cleanup intermediate checkpoints and keep fetching
+# latest"): only the newest full checkpoint is kept here, and a scored pair keeps its scores but drops its network files (the newest
+# two pairs keep everything); nothing is deleted on the node, where every checkpoint stays. Memory and CPU: each scoring step runs
+# in a capped scope with high CPU weight, one eval at a time (lock shared with run_waist_routes.sh), so the waist-cam student and the
+# simulator cannot push the desktop out of memory.
 #   systemd-run --user --unit acp-s3v5-eval --collect -p WorkingDirectory=<repo> bash models/acp/pull_eval_s3v5.sh
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -19,20 +23,22 @@ COMMON="EVAL_REGRESSION=0 ACP_GOAL_R=0.2 ACP_LOOKAHEAD=0.3 X2_EXCLUDE_PAIRS=hip 
 [ -f $OUT ] || printf "# ACP extended_v5 fine-tune (s3_v5), scored on the desktop\n\nReference before the fine-tune (s3_v2, released): routes in models/acp_depth/runs/acp_v5_probe.log (470 / 612 at 36 per section).\n" > $OUT
 while [ ! -f $L/STOP ]; do
   free=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
-  if [ "$free" -lt 100 ]; then echo "$(date +%F_%T) disk: ${free} GB free, not copying" >> $L/log; sleep 600; continue; fi
+  [ "$free" -lt 40 ] && echo "$(date +%F_%T) disk: only ${free} GB free (kept: newest checkpoint, scores)" >> $L/log
   for P in $(timeout 60 $SSH $N "ls -d $T/eval/pair_s3_v5_* 2>/dev/null" | sort); do
     it=${P##*_}; D=$L/pairs/$it
     [ -f $D/SCORED ] && continue
     timeout 60 $SSH $N "[ -f $P/DONE ]" || continue
     timeout 600 rsync -az --bwlimit=20000 --exclude 'tracker_ckpt_*.pt' --exclude '*.pt' -e "$SSH" $N:$P/ $D/ || continue
-    if [ $((10#$it % 1000)) -eq 0 ] && [ ! -f $L/ckpts/ckpt_$it.pt ]; then
-      timeout 900 rsync -az --bwlimit=20000 -e "$SSH" $N:$T/runs/s3_v5/ckpt_$it.pt $L/ckpts/ 2>/dev/null
+    if timeout 900 rsync -az --bwlimit=20000 -e "$SSH" $N:$T/runs/s3_v5/ckpt_$it.pt $L/ckpts/ 2>/dev/null; then   # newest checkpoint only
+      for c in $(ls $L/ckpts/ckpt_*.pt | sort | head -n -1); do rm -f $c; done
     fi
-    systemd-run --user --scope -q -p MemoryMax=12G -p MemorySwapMax=0 -p CPUQuota=600% env $COMMON ACP_HANDOVER_DIR=$D \
+    CAP="-p MemorySwapMax=0 -p CPUWeight=200 -p CPUQuota=800%"
+    flock /tmp/x2_eval.lock systemd-run --user --scope -q -p MemoryMax=8G $CAP env $COMMON ACP_HANDOVER_DIR=$D \
       timeout 10800 "$PY" eval/harness.py --adapter acp:ACPHandover --apparatus ours --trials 50 --seed0 2000 --out $D/apparatus > $D/apparatus.log 2>&1
-    systemd-run --user --scope -q -p MemoryMax=16G -p MemorySwapMax=0 -p CPUQuota=600% env $COMMON ACP_HANDOVER_DIR=$D PA_TERRAIN_DIR=$TP ACPD_TYPES=$TYPES \
+    flock /tmp/x2_eval.lock systemd-run --user --scope -q -p MemoryMax=14G $CAP env $COMMON ACP_HANDOVER_DIR=$D PA_TERRAIN_DIR=$TP ACPD_TYPES=$TYPES \
       "$PY" models/acp_depth/probe_routes_perfect.py --out $D/routes --levels 0-9 --per-type 18 --seeds 1 --workers 6 --seed 5 > $D/routes.log 2>&1
     rm -rf $D/routes/data $D/routes/ladder; touch $D/SCORED
+    for old in $(ls -d $L/pairs/*/ | sort | head -n -2); do [ -f $old/SCORED ] && find $old -maxdepth 1 \( -name '*.npz' -o -name '*.onnx' -o -name '*.pt' \) -delete; done
     args="s3_v2=$R/acp_v5_probe.log"; for d in $(ls -d $L/pairs/*/ | sort); do [ -f $d/SCORED ] && args="$args s3_v5_$(basename $d)=$d/routes.log"; done
     { echo; echo "## $(date +%F_%T) s3_v5 iteration $((10#$it))"; echo "- apparatus, 50 seeds: $(grep -h '^acp on ours' $D/apparatus.log | cut -c1-160)"
       echo; "$PY" models/acp_depth/route_table.py $TP $args; } >> $OUT
