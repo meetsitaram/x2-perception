@@ -133,6 +133,8 @@ class Trial:
         self.d = mujoco.MjData(self.m)
         self.view = View(x, self.d, app)
         self.pelvis = self.m.body("pelvis").id
+        self.head = self.m.body("head_pitch_link").id   # head-level disturbance (user, 2026-11-26: farther above the floor, shows more)
+        self._hv = np.zeros(6); self.quiet = []; self._qprobe = None
         self.torso = self.m.body("torso_link").id
         self.mass0, self.inertia0 = nominal_mass, nominal_inertia
         self.sub = max(1, int(round(adapter.control_dt / X.SIM_DT)))
@@ -185,7 +187,7 @@ class Trial:
         self.disc_reason, self.strict_fail, self.stations, self.win, self.end_win = None, None, [], [], []
         self.end_breaks, self.end_ok_t = 0, None
         self.short_run = 0.0                                # s of continuous strict stand within SHORT_R of the final station
-        self.weight = float(m.body_mass.sum() * 9.81)
+        self.weight = float(sum(m.body_mass[b] for b in range(m.nbody) if b not in x.loose_bodies) * 9.81)   # the robot's own weight (loose objects are environment)
         self.push_done = []
         self.beam_cross = {b["name"]: [] for b in self.beams}      # times the pelvis path crossed each beam's centre line
         self.prev_xy = d.qpos[:2].copy()
@@ -379,10 +381,15 @@ class Trial:
         d = self.d
         e = dict(kind=kind, side=side, t=round(t, 3), t1=t, force=force, peak_h=fh, impulse=fh * X.SIM_DT,
                  xy=[round(float(pos[0]), 3), round(float(pos[1]), 3)], z=round(float(pos[2]), 3), wp=self.wp,
-                 _v0=d.qvel[:2].copy(), _tilt0=self._tilt(), dv=0.0, dtilt=0.0, pushed=False)
+                 _v0=d.qvel[:2].copy(), _tilt0=self._tilt(), _hv0=self._head_v(), dv=0.0, dtilt=0.0, head_dv=0.0, pushed=False)
         e.update(extra or {})
         self.last_event[key] = e
         self.events.append(e)
+
+    def _head_v(self):
+        """Horizontal linear velocity of the head (world frame, m/s)."""
+        mujoco.mj_objectVelocity(self.m, self.d, mujoco.mjtObj.mjOBJ_BODY, self.head, self._hv, 0)
+        return self._hv[3:5].copy()
 
     def _tilt(self):
         return math.degrees(math.acos(max(-1.0, min(1.0, self.d.xmat[self.pelvis][8]))))
@@ -392,6 +399,17 @@ class Trial:
         since the contact began. A push of the randomised protocol inside the window voids the measurement."""
         d = self.d
         tilt = None
+        hv = self._head_v()
+        # reference: the same head measure over hit-free 0.3 s windows of the walk, one probe started every 1 s
+        q = self._qprobe
+        if q is None and (not self.quiet or d.time - self.quiet[-1][0] >= 1.0) and not any(d.time - e["t"] < HIT_WINDOW + 0.05 for e in self.events[-3:]):
+            self._qprobe = q = [float(d.time), hv.copy(), 0.0]
+        if q is not None:
+            if self.events and self.events[-1]["t"] >= q[0] or any(q[0] - 0.02 <= pt <= q[0] + HIT_WINDOW for pt in self.push_done):
+                self._qprobe = None; self.quiet.append((q[0], None))
+            else:
+                q[2] = max(q[2], float(np.linalg.norm(hv - q[1])))
+                if d.time - q[0] >= HIT_WINDOW: self.quiet.append((q[0], q[2])); self._qprobe = None
         for e in reversed(self.events):
             if d.time - e["t"] > HIT_WINDOW + 0.05:
                 break
@@ -399,6 +417,7 @@ class Trial:
                 tilt = self._tilt() if tilt is None else tilt
                 e["dv"] = max(e["dv"], float(np.linalg.norm(d.qvel[:2] - e["_v0"])))
                 e["dtilt"] = max(e["dtilt"], tilt - e["_tilt0"])
+                e["head_dv"] = max(e["head_dv"], float(np.linalg.norm(hv - e["_hv0"])))
                 if any(e["t"] - 0.02 <= pt <= e["t"] + HIT_WINDOW for pt in self.push_done):
                     e["pushed"] = True
 
@@ -452,13 +471,14 @@ class Trial:
         for k in range(d.ncon):
             c = d.contact[k]
             b1, b2 = m.geom_bodyid[c.geom1], m.geom_bodyid[c.geom2]
-            if (b1 == 0) == (b2 == 0):                      # robot against itself (or nothing of the robot)
+            e1, e2 = b1 == 0 or b1 in x.loose_bodies, b2 == 0 or b2 in x.loose_bodies   # environment: the world and loose objects (terrain-park loose_debris)
+            if e1 == e2:                                    # robot against itself, or two things of the environment
                 continue
-            env_geom, body = (c.geom1, b2) if b1 == 0 else (c.geom2, b1)
+            env_geom, body = (c.geom1, b2) if e1 else (c.geom2, b1)
             mujoco.mj_contactForce(m, d, k, self._f6)
             fn = float(self._f6[0])
             fw = c.frame.reshape(3, 3).T @ self._f6[:3]       # the contact force in the world frame (on geom2)
-            if b1 != 0:
+            if not e1:
                 fw = -fw                                      # the force on the robot
             fh = float(math.hypot(fw[0], fw[1]))
             nz = abs(float(c.frame[2]))
@@ -662,7 +682,7 @@ class Trial:
         for e in self.events:
             e["dur"] = round(e.pop("t1") - e["t"], 3)
             e["force"] = round(e["force"], 1)
-            e.pop("_v0"); e.pop("_tilt0")
+            e.pop("_v0"); e.pop("_tilt0"); e.pop("_hv0", None); e["head_dv"] = round(e.get("head_dv", 0.0), 3)
             e["peak_h"], e["impulse"], e["dv"], e["dtilt"] = round(e["peak_h"], 1), round(e["impulse"], 3), round(e["dv"], 3), round(max(e["dtilt"], 0.0), 2)
             if e["kind"] in ("foot_side", "shin", "knee") and e.get("cls") in CLASSES:
                 h = hits[e["cls"]]
@@ -705,6 +725,7 @@ class Trial:
                           foot_side_contacts=len(stubs), foot_side_in_swing=sum(e["swing"] for e in stubs),
                           shin=kinds.get("shin", 0), knee=kinds.get("knee", 0), thigh=kinds.get("thigh", 0), arm=kinds.get("arm", 0),
                           trunk=kinds.get("trunk", 0), head=kinds.get("head", 0)),
+            head_dv_quiet=[round(v, 3) for _, v in self.quiet if v is not None],
             events=self.events[:2000], events_dropped=max(0, len(self.events) - 2000), edge_steps=[s for s in steps if s["edge"]][:500],
             final=dict(xy=[round(float(d.qpos[0]), 3), round(float(d.qpos[1]), 3)], pelvis_z=round(float(d.qpos[2]), 3)),
             stop=(self._stop_context() if reason != "success" else None),

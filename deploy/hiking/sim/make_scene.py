@@ -48,6 +48,7 @@ SURFACE = [("hik_slope", "grass"), ("hik_stairs", "concrete"), ("hik_platform", 
 PROP_TILES = {"ext_wedges": "wood"}              # tiles whose raised height-field cells are props, drawn in this material
 BEAMS = []                                        # 4x4 centre lines (world xy) of the pasted courses, for their wood overlay
 CHUNK = 100                                       # height-field piece, cells (2 m at 2 cm)
+PARK_LEVEL = int(os.environ.get("PARK_LEVEL", "4"))
 TP_TYPES = ("single_beams", "beam_fields", "blocks", "wedges", "tight_spots", "log_corridors", "homes", "street_front", "stairs")
 PARKS = {
     # the terrain park (default): terrain-park's extended map (extended_v4k, what the policies trained on), all nine types along
@@ -57,6 +58,35 @@ PARKS = {
              (2 * TILE, ["tp:%s:8%s" % (t, ":U" if t == "stairs" else "") for t in TP_TYPES]),
              (-TILE, ["hik_slope_up_L2", "hik_stairs_up_L2", "hik_platform_up_L2", "hik_gap_L2", "hik_boxes_L2", "hik_rough_L2",
                       "hik_stairs_down_L2", "apparatus:eval"])],
+    # the park as it was, with every section added on 2026-11-26 in three more lanes behind it (user: "i dont see any of the newly
+    # added section in there"): the old lanes keep their places. Needs PA_TERRAIN_V4K = terrain-park extended_v5 (run_sim.sh sets it).
+    "park_all": [(0.0, ["tp:%s:2%s" % (t, ":straight" if t == "stairs" else "") for t in TP_TYPES]),
+                 (TILE, ["tp:%s:5%s" % (t, ":L" if t == "stairs" else "") for t in TP_TYPES]),
+                 (2 * TILE, ["tp:%s:8%s" % (t, ":U" if t == "stairs" else "") for t in TP_TYPES]),
+                 (-TILE, ["hik_slope_up_L2", "hik_stairs_up_L2", "hik_platform_up_L2", "hik_gap_L2", "hik_boxes_L2", "hik_rough_L2", "hik_stairs_down_L2", "apparatus:eval"]),
+                 (3 * TILE, ["tp:stepping_stones:%d:%s" % (PARK_LEVEL, k) for k in ("single_file", "two_rows", "zigzag", "winding", "winding_climb")]
+                            + ["tp:nosed_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("over_and_down", "up_to_deck", "open_side")] + ["tp:wedge_field:%d" % PARK_LEVEL, "tp:beam_pile:%d" % PARK_LEVEL]),
+                 (4 * TILE, ["tp:real_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("stairwell", "grand_flare", "curved_base", "rough_concrete", "bleachers", "trail_timber", "roof_seams", "code_good", "steep_bad", "open_riser_deck")]),
+                 (5 * TILE, ["tp:real_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("home_nosed", "patio_wide", "spiral", "winder")]
+                            + ["tp:loose_debris:%d:%s" % (PARK_LEVEL, k) for k in ("tile_yard", "paver_yard", "timber_yard", "mixed")] + ["tp:gauntlet:%d" % PARK_LEVEL]),
+                 # ordinary sloping ground (user, 2026-11-27): driveway, hillside, lawn humps, a hill, berms - at the park level and two harder
+                 (6 * TILE, ["tp:slopes:%d:%s" % (PARK_LEVEL, k) for k in ("driveway", "cross_slope", "rolling_hills", "mound", "berms")] + ["tp:slopes:%d:%s" % (min(9, PARK_LEVEL + 4), k) for k in ("driveway", "cross_slope", "rolling_hills", "mound", "berms")])],
+    # the whole extended map to drive around in (user, 2026-11-26: "show me the full extended terrain map with x2 launched with our
+    # model. i will use the xbox controller"): one tile of every section and kind of terrain-park extended_v5 at level PARK_LEVEL
+    # (default 4) in four lanes, a lane with our apparatus and Hiking's paper types, and the nine original sections again at
+    # levels 2 and 8: seven lanes walked along +x from the flat spawn tile. Needs PA_TERRAIN_V4K=<terrain-park>/terrains/extended_v5.
+    "full_v5": [(0.0, ["tp:%s:%d" % (t, PARK_LEVEL) for t in ("single_beams", "beam_fields", "beam_pile", "log_corridors", "blocks", "wedges", "wedge_field", "tight_spots", "homes", "street_front")]),
+                (TILE, ["tp:stairs:%d:%s" % (PARK_LEVEL, k) for k in ("straight", "L", "U", "amphitheatre")] + ["tp:nosed_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("over_and_down", "up_to_deck", "open_side")]
+                       + ["tp:stepping_stones:%d:%s" % (PARK_LEVEL, k) for k in ("single_file", "two_rows", "zigzag")]),
+                (2 * TILE, ["tp:stepping_stones:%d:%s" % (PARK_LEVEL, k) for k in ("winding", "winding_climb")]
+                           + ["tp:real_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("stairwell", "grand_flare", "curved_base", "rough_concrete", "bleachers", "trail_timber", "roof_seams", "code_good")]),
+                (-TILE, ["tp:real_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("steep_bad", "open_riser_deck", "patio_wide", "spiral", "winder")]
+                        + ["tp:loose_debris:%d:%s" % (PARK_LEVEL, k) for k in ("tile_yard", "paver_yard", "timber_yard", "mixed")] + ["tp:gauntlet:%d" % PARK_LEVEL]),
+                # as the first park: our apparatus and Hiking's paper types (user, 2026-11-26: "we are missing a ton. where is the aparatus?")
+                (-2 * TILE, ["apparatus:eval", "hik_slope_up_L2", "hik_stairs_up_L2", "hik_platform_up_L2", "hik_gap_L2", "hik_boxes_L2", "hik_rough_L2", "hik_stairs_down_L2"]),
+                # the nine original sections again at an easier and a harder level
+                (3 * TILE, ["tp:%s:2%s" % (t, ":straight" if t == "stairs" else "") for t in TP_TYPES]),
+                (4 * TILE, ["tp:%s:8%s" % (t, ":U" if t == "stairs" else "") for t in TP_TYPES])],
     # the render showcase (models/acp_depth/render_park.py): one level-4 tile per feature, the stairs, and our apparatus
     "showcase": [(0.0, ["tp:single_beams:4", "tp:beam_fields:4", "tp:blocks:4", "tp:wedges:4:long_ramp", "tp:wedges:4:pinwheel"]),
                  (TILE, ["tp:stairs:4:straight", "tp:stairs:4:L", "tp:stairs:4:U", "apparatus:eval"]),
@@ -100,9 +130,11 @@ class TPTile:
             lab = str(labels[Z["box_label"][k]])
             b = dict(center=Z["box_center"][k].tolist(), half=Z["box_half"][k].tolist(), quat=Z["box_quat"][k].tolist(),
                      mat=label_material(lab), label=lab)
+            if "box_mass" in Z.files and float(Z["box_mass"][k]) > 0 and os.environ.get("PARK_LOOSE", "0") == "1":
+                b.update(mass=float(Z["box_mass"][k]), friction=float(Z["box_friction"][k]), shape=int(Z["box_shape"][k]))   # a loose object (loose_debris)
             if not Z["box_in_raster"][k]:
                 self.boxes.append(b)
-            elif lab != "ground":
+            elif lab not in ("ground", "stair_zone"):        # stair_zone: a marker for the eval, not something to draw
                 self.vis.append(b)
         m0, m1 = Z["mesh_start"][i], Z["mesh_start"][i + 1]
         self.meshes = []
@@ -112,6 +144,10 @@ class TPTile:
                                     faces=Z["mesh_faces"][Z["mesh_face_start"][m]:Z["mesh_face_start"][m + 1]].astype(int),
                                     collide=not bool(Z["mesh_in_raster"][m]), mat=label_material(lab), label=lab))
         self.route = {}
+        if ttype == "stepping_stones":      # in a park the deck is the floor: run the start platform to the tile's -x edge (the pit lies below z = 0)
+            H = float(pick["realised"]["drop_m"]); j = np.abs(self.y0 + self.res * np.arange(self.grid.shape[1])) <= 0.8
+            i = (self.x0 + self.res * np.arange(self.grid.shape[0])) < -2.4
+            self.grid[np.ix_(i, j)] = H; self.grid[:8, :] = H
 
 
 def label_material(lab):
@@ -119,6 +155,7 @@ def label_material(lab):
                          "door_leaf", "table", "chair", "wedge", "box", "post")), "wood"),
                       (("wall", "door_header"), "plaster"), (("lawn",), "grass"), (("paving", "slab", "kerb", "ring_sector"), "paving"),
                       (("car",), "car"), (("tyre",), "rubber"), (("rock", "stone"), "stone"), (("plant", "bush"), "plant"),
+                      (("loose:timber", "loose:offcut", "loose:post"), "wood"), (("loose:tile", "loose:shard", "loose:plank"), "paving"), (("loose:pipe",), "metal"),
                       (("cylinder",), "metal"), (("block",), "concrete")):
         if any(lab.startswith(k) or (":" + k) in lab for k in keys):
             return mat
@@ -410,6 +447,15 @@ def build(scene, out: pathlib.Path):
         for i, b in enumerate(boxes):
             if APPARATUS_MODEL == "cad" and APPARATUS and "mat" not in b and in_apparatus(info, *b["center"][:2]):
                 continue                    # the apparatus CAD model is the physics there (add_apparatus_model)
+            if b.get("mass"):               # a loose object: its own free body with its real mass (boxes; cylinders lie along the box's x)
+                lb = spec.worldbody.add_body(name="loose_%d" % i, pos=list(b["center"]), quat=list(b["quat"]))
+                lb.add_freejoint()
+                if b.get("shape") == 1:
+                    w = lb.add_geom(name="wall_%d" % i, type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[b["half"][1], b["half"][0], 0], quat=[0.7071068, 0, 0.7071068, 0], material=b.get("mat") or "cedar")
+                else:
+                    w = lb.add_geom(name="wall_%d" % i, type=mujoco.mjtGeom.mjGEOM_BOX, size=list(b["half"]), material=b.get("mat") or "cedar")
+                w.mass = b["mass"]; w.friction = [b["friction"], 0.005, 0.0001]; w.group = X.GROUP_WALL
+                continue
             w = spec.worldbody.add_geom(name="wall_%d" % i, type=mujoco.mjtGeom.mjGEOM_BOX, size=list(b["half"]),
                                         pos=list(b["center"]), quat=list(b["quat"]),
                                         material=b.get("mat") or ("hidden" if APPARATUS_MODEL == "cad" and APPARATUS and surface_at(info, scene, *b["center"][:2]) == "concrete"

@@ -1,0 +1,279 @@
+<title>Extended Map Routes</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a survey sheet. Filters across the top, the selected tile's map and route list below them, then the grid of matching tiles. */
+:root {
+  --bg: #f3f5f2; --panel: #ffffff; --ink: #1c2422; --muted: #5d6965; --line: #d5dbd6;
+  --accent: #0f6b5c; --accent-ink: #ffffff; --chip: #e7ece8; --warn: #a15c00;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121715; --panel: #1b2220; --ink: #e6ece9; --muted: #9aa8a3; --line: #2f3a37;
+  --accent: #4fc3ae; --accent-ink: #06231d; --chip: #26302d; --warn: #e0a34a; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121715; --panel: #1b2220; --ink: #e6ece9; --muted: #9aa8a3; --line: #2f3a37;
+  --accent: #4fc3ae; --accent-ink: #06231d; --chip: #26302d; --warn: #e0a34a; color-scheme: dark }
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 14px; line-height: 1.45;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 48px }
+.wrap { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px }
+h1 { font-family: var(--display); font-weight: 600; font-size: 26px; margin: 0; text-wrap: balance }
+h2 { font-family: var(--display); font-weight: 600; font-size: 17px; margin: 0 }
+.lede { color: var(--muted); max-width: 70ch; margin: 4px 0 0 }
+.filters { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 12px }
+.frow { display: grid; grid-template-columns: 120px 1fr; gap: 10px; align-items: start }
+.flabel { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding-top: 6px }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0 }
+.chip { font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--chip); color: var(--ink); border-radius: 999px; padding: 4px 11px; cursor: pointer }
+.chip small { color: var(--muted); font-family: var(--mono); font-size: 11px; margin-left: 5px }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink) }
+.chip[aria-pressed="true"] small { color: inherit; opacity: .8 }
+.chip:focus-visible, button:focus-visible, select:focus-visible, .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.grp { font-size: 11px; color: var(--muted); align-self: center; margin: 0 2px 0 8px }
+.grp:first-child { margin-left: 0 }
+select { font: inherit; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px }
+.bar { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: baseline; justify-content: space-between }
+.count { font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums }
+.linkbtn { font: inherit; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; text-decoration: underline }
+.detail { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px; display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 18px }
+.mapbox { position: relative; width: 100%; aspect-ratio: 1; max-width: 100% }
+.mapbox canvas { width: 100%; height: 100%; display: block; border-radius: 4px }
+.dhead { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; justify-content: space-between }
+.tid { font-family: var(--mono); font-size: 14px; font-weight: 500 }
+.meta { color: var(--muted); font-size: 13px }
+.nav { display: flex; gap: 6px }
+.nav button { font: inherit; border: 1px solid var(--line); background: var(--chip); color: var(--ink); border-radius: 4px; padding: 3px 10px; cursor: pointer }
+.side { display: flex; flex-direction: column; gap: 10px; min-width: 0 }
+.rtable-wrap { overflow-x: auto; max-height: 470px; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top }
+th { position: sticky; top: 0; background: var(--panel); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500 }
+td.n { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap }
+tr.rrow { cursor: pointer }
+tr.rrow:hover, tr.rrow.hot { background: var(--chip) }
+tr.rrow.off { opacity: .4 }
+.sw { display: inline-block; width: 14px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 6px }
+.tag { display: inline-block; border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; margin: 0 3px 2px 0; font-size: 11.5px; white-space: nowrap }
+.tag.acp { border-color: var(--accent); color: var(--accent) }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 12px }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 6px; cursor: pointer; text-align: left; font: inherit; color: inherit; display: flex; flex-direction: column; gap: 5px; min-width: 0 }
+.card[aria-current="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) }
+.card canvas { width: 100%; aspect-ratio: 1; display: block; border-radius: 3px }
+.card .c1 { font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere }
+.card .c2 { color: var(--muted); font-size: 12px }
+.more { align-self: center; font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 4px; padding: 7px 16px; cursor: pointer }
+.note { color: var(--muted); font-size: 12.5px; max-width: 80ch }
+.empty { color: var(--muted); padding: 30px 0; text-align: center }
+@media (max-width: 860px) { .detail { grid-template-columns: 1fr } .frow { grid-template-columns: 1fr; gap: 4px } .flabel { padding-top: 0 } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Extended map routes</h1>
+    <p class="lede">Every tile of the X2 training map (terrain-park extended_v5) seen from above, with its routes: the nine original sections with the routes they had before 26 November, and everything added since. Pick sections, levels, route types and motions; each tile shows only the routes that match. Tap a tile to inspect its routes one by one.</p>
+    <p class="lede">To drive the robot in the simulator and choose where it stands, open the spawn map on the simulator PC: <a href="http://localhost:8767">http://localhost:8767</a>. It works only on that PC, while the simulator is running.</p>
+  </header>
+
+  <section class="filters" aria-label="Filters">
+    <div class="frow"><div class="flabel">Section</div><div class="chips" id="f-type"></div></div>
+    <div class="frow"><div class="flabel">Level</div><div class="chips" id="f-level"></div></div>
+    <div class="frow"><div class="flabel">Motion</div><div class="chips" id="f-motion"></div></div>
+    <div class="frow"><div class="flabel">Route type</div><div class="chips"><select id="f-kind" aria-label="Route type"></select>
+      <select id="f-origin" aria-label="When the route was added">
+        <option value="all">Original and new routes</option>
+        <option value="orig">Original map only (routes from before 26 Nov)</option>
+        <option value="new">Added on 26 Nov only (new sections, turns in place, curves)</option>
+      </select>
+      <select id="f-acp" aria-label="ACP training selection">
+        <option value="all">All routes on the map</option>
+        <option value="sel">New sections: only routes selected for ACP training</option>
+      </select></div></div>
+    <div class="bar"><span class="count" id="count">Loading the map…</span><button class="linkbtn" id="reset" type="button">Clear all filters</button></div>
+  </section>
+
+  <section class="detail" id="detail" hidden aria-label="Selected tile">
+    <div>
+      <div class="mapbox"><canvas id="big" width="1120" height="1120"></canvas></div>
+    </div>
+    <div class="side">
+      <div class="dhead">
+        <div><div class="tid" id="d-id"></div><div class="meta" id="d-meta"></div></div>
+        <div class="nav"><button id="prev" type="button">Previous tile</button><button id="next" type="button">Next tile</button></div>
+      </div>
+      <div class="legend">
+        <span><i style="background:#1aa53a"></i>start</span><span><i style="background:#d92323;border-radius:2px"></i>end (1 s stand)</span>
+        <span><i style="background:#f2c200"></i>turn in place, arrow = heading to face</span><span>grey outline at the start = the X2 to scale</span>
+        <span>tile 8 x 8 m, grid 1 m; darker brown = higher</span>
+      </div>
+      <div class="rtable-wrap"><table><thead><tr><th>Route</th><th>Type</th><th>Motion</th><th>Length</th><th>Sharpest turn</th><th>Height</th></tr></thead><tbody id="d-rows"></tbody></table></div>
+      <p class="note" id="d-note"></p>
+    </div>
+  </section>
+
+  <section>
+    <div class="grid" id="grid"></div>
+    <p class="empty" id="empty" hidden>No route matches these filters. Remove a motion or route type to widen the search.</p>
+  </section>
+  <button class="more" id="more" type="button" hidden>Show more tiles</button>
+  <p class="note">Motion labels are computed from each route's shape and the ground under it: turn angles between its legs, and the height of the walked surface along it. "Steps over obstacles" means level ground with a step of 4 cm or more on the line. Curved routes (arcs, S-curves, loops, U-turns, weaves, spirals) are generated paths with a waypoint every 0.35 m, kept only where they clear walls and furniture by 0.28 m and cross no step higher than 26 cm. For the six new sections the ACP import picks at most 8 routes per tile, up to 3 of them curved; for the older sections ACP uses up to 4 routes of each type per tile, a selection kept on the training node and not shown here.</p>
+</div>
+
+<script>
+const TYPES = [["single_beams","Single 4x4s"],["beam_fields","4x4 fields"],["beam_pile","4x4 pile"],["log_corridors","Log corridors"],["blocks","Blocks"],
+  ["wedges","Wedges"],["wedge_field","Wedge field"],["stairs","Stairs"],["nosed_stairs","Nosed stairs"],["real_stairs","Real-place stairs"],["stepping_stones","Stepping stones"],["loose_debris","Loose debris"],["gauntlet","Obstacle course"],["slopes","Slopes and hills"],
+  ["tight_spots","Tight spots"],["homes","Homes"],["street_front","Street front"]];
+const TNAME = Object.fromEntries(TYPES);
+const MOTIONS = ["turn in place","straight","curve or winding","loop or spiral","weave","corner turn (30-70 deg)","sharp turn (70 deg+)","about-turn","climb","descent","up and down","level ground","steps over obstacles"];
+const PAL = ["#1565d8","#d9480f","#7b2cbf","#0b8a82","#c2185b","#5d6b00","#0d47a1","#b26a00","#2e7d32","#8e1b1b","#4b4bd6","#b0338f"];
+const PX = 320, PAGE = 40;
+const st = { type: new Set(), level: new Set(), motion: new Set(), kind: "all", acp: "all", origin: "all", cur: null, shown: PAGE, hot: -1, off: new Set() };
+let TILES = [], MATCH = [], sprites = {};
+const $ = id => document.getElementById(id);
+
+function routeOk(t, r) {
+  if (st.kind !== "all" && r.k !== st.kind) return false;
+  if (st.acp === "sel" && t.new && r.s === false) return false;
+  if (st.origin === "orig" && !r.o) return false;
+  if (st.origin === "new" && r.o) return false;
+  for (const m of st.motion) if (!r.g.includes(m)) return false;
+  return true;
+}
+function compute() {
+  MATCH = [];
+  for (const t of TILES) {
+    if (st.type.size && !st.type.has(t.t)) continue;
+    if (st.level.size && !st.level.has(t.lv)) continue;
+    const idx = []; t.r.forEach((r, i) => { if (routeOk(t, r)) idx.push(i); });
+    if (idx.length) MATCH.push({ t, idx });
+  }
+}
+function sprite(typ) {
+  if (!sprites[typ]) { const im = new Image(); im.src = "sprites/" + typ + ".jpg"; im.onload = () => { im.ready = true; redraw(); }; sprites[typ] = im; }
+  return sprites[typ];
+}
+function drawTile(cv, t, idx, big) {
+  const c = cv.getContext("2d"), W = cv.width, s = W / 8, X = x => (x + 4) * s, Y = y => (4 - y) * s;
+  c.fillStyle = "#b9b39f"; c.fillRect(0, 0, W, W);
+  const im = sprite(t.t);
+  if (im.ready) c.drawImage(im, (t.i % 10) * PX, Math.floor(t.i / 10) * PX, PX, PX, 0, 0, W, W);
+  if (big) { c.strokeStyle = "rgba(0,0,0,.13)"; c.lineWidth = 1; for (let k = 1; k < 8; k++) { c.beginPath(); c.moveTo(k * s, 0); c.lineTo(k * s, W); c.moveTo(0, k * s); c.lineTo(W, k * s); c.stroke(); } }
+  const lw = big ? 4 : 2.2;
+  const order = idx.filter(i => i !== st.hot || !big).concat(big && idx.includes(st.hot) ? [st.hot] : []);
+  for (const i of order) {
+    const r = t.r[i]; if (big && st.off.has(i)) continue;
+    const col = PAL[i % PAL.length], hot = big && st.hot === i;
+    c.globalAlpha = big && st.hot >= 0 && !hot ? 0.28 : 1;
+    c.strokeStyle = "rgba(255,255,255,.85)"; c.lineWidth = lw + (big ? 3 : 1.6); c.lineJoin = c.lineCap = "round";
+    c.beginPath(); r.p.forEach((q, k) => k ? c.lineTo(X(q[0]), Y(q[1])) : c.moveTo(X(q[0]), Y(q[1]))); c.stroke();
+    c.strokeStyle = col; c.lineWidth = hot ? lw + 2 : lw; c.stroke();
+    // direction arrows along the path
+    const step = big ? 0.7 : 1.4; let acc = step / 2;
+    c.fillStyle = col;
+    for (let k = 0; k < r.p.length - 1; k++) {
+      const a = r.p[k], b = r.p[k + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1e-6) continue;
+      const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L;
+      while (acc <= L) { arrow(c, X(a[0] + ux * acc), Y(a[1] + uy * acc), ux, -uy, big ? 11 : 6); acc += step; }
+      acc -= L;
+    }
+    const a = r.p[0], b = r.p[r.p.length - 1], rd = big ? 9 : 4.5;
+    if (big && (hot || idx.length === 1 || i === idx[0])) robot(c, X(a[0]), Y(a[1]), r.p[1], a, s);
+    c.fillStyle = "#1aa53a"; c.strokeStyle = "#fff"; c.lineWidth = big ? 2 : 1; c.beginPath(); c.arc(X(a[0]), Y(a[1]), rd, 0, 7); c.fill(); c.stroke();
+    c.fillStyle = "#d92323"; c.beginPath(); c.rect(X(b[0]) - rd, Y(b[1]) - rd, 2 * rd, 2 * rd); c.fill(); c.stroke();
+    for (const u of r.tip) {
+      const f = u.f * Math.PI / 180, px = X(u.at[0]), py = Y(u.at[1]), R = big ? 11 : 5;
+      c.fillStyle = "#f2c200"; c.strokeStyle = "#3a2e00"; c.lineWidth = big ? 2 : 1; c.beginPath(); c.arc(px, py, R, 0, 7); c.fill(); c.stroke();
+      c.strokeStyle = "#f2c200"; c.lineWidth = big ? 5 : 2.5; c.beginPath(); c.moveTo(px, py); c.lineTo(px + Math.cos(f) * R * 2.6, py - Math.sin(f) * R * 2.6); c.stroke();
+      c.fillStyle = "#f2c200"; arrow(c, px + Math.cos(f) * R * 2.9, py - Math.sin(f) * R * 2.9, Math.cos(f), -Math.sin(f), big ? 13 : 6);
+    }
+  }
+  c.globalAlpha = 1;
+}
+function arrow(c, x, y, ux, uy, n) { c.beginPath(); c.moveTo(x + ux * n, y + uy * n); c.lineTo(x - ux * n * .6 - uy * n * .6, y - uy * n * .6 + ux * n * .6); c.lineTo(x - ux * n * .6 + uy * n * .6, y - uy * n * .6 - ux * n * .6); c.closePath(); c.fill(); }
+function robot(c, x, y, nxt, a, s) {   // the X2's footprint to scale: about 0.45 m wide, 0.28 m deep
+  const ang = Math.atan2(-(nxt[1] - a[1]), nxt[0] - a[0]);
+  c.save(); c.translate(x, y); c.rotate(ang); c.strokeStyle = "rgba(40,40,40,.9)"; c.fillStyle = "rgba(235,235,235,.75)"; c.lineWidth = 2;
+  c.beginPath(); c.ellipse(0, 0, 0.14 * s, 0.225 * s, 0, 0, 7); c.fill(); c.stroke(); c.restore();
+}
+function chip(host, label, count, on, fn) {
+  const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.setAttribute("aria-pressed", on);
+  b.textContent = label; if (count != null) { const s = document.createElement("small"); s.textContent = count; b.appendChild(s); }
+  b.onclick = fn; host.appendChild(b);
+}
+function toggle(set, v) { set.has(v) ? set.delete(v) : set.add(v); st.shown = PAGE; update(); }
+function renderFilters() {
+  const ft = $("f-type"); ft.textContent = ""; let g = "";
+  for (const [k, name] of TYPES) {
+    const grp = TILES.find(t => t.t === k).grp;
+    if (grp !== g) { g = grp; const s = document.createElement("span"); s.className = "grp"; s.textContent = grp; ft.appendChild(s); }
+    chip(ft, name, TILES.filter(t => t.t === k).length, st.type.has(k), () => toggle(st.type, k));
+  }
+  const fl = $("f-level"); fl.textContent = "";
+  for (let l = 0; l < 10; l++) chip(fl, l === 0 ? "0 easiest" : l === 9 ? "9 hardest" : String(l), null, st.level.has(l), () => toggle(st.level, l));
+  const fm = $("f-motion"); fm.textContent = "";
+  const cnt = {}; for (const { t, idx } of MATCH) for (const i of idx) for (const m of t.r[i].g) cnt[m] = (cnt[m] || 0) + 1;
+  for (const m of MOTIONS) chip(fm, m, cnt[m] || 0, st.motion.has(m), () => toggle(st.motion, m));
+}
+function renderGrid() {
+  const grid = $("grid"); grid.textContent = "";
+  MATCH.slice(0, st.shown).forEach(({ t, idx }) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "card"; b.setAttribute("aria-current", st.cur === t.id);
+    const cv = document.createElement("canvas"); cv.width = cv.height = 360; drawTile(cv, t, idx, false);
+    const c1 = document.createElement("div"); c1.className = "c1"; c1.textContent = t.id;
+    const c2 = document.createElement("div"); c2.className = "c2"; c2.textContent = TNAME[t.t] + " · level " + t.lv + " · " + idx.length + (idx.length === t.r.length ? "" : " of " + t.r.length) + " routes";
+    b.append(cv, c1, c2); b.onclick = () => { st.cur = t.id; st.off.clear(); st.hot = -1; update(); $("detail").scrollIntoView({ behavior: "smooth", block: "start" }); };
+    grid.appendChild(b);
+  });
+  $("more").hidden = MATCH.length <= st.shown; $("empty").hidden = MATCH.length > 0;
+  const nr = MATCH.reduce((a, m) => a + m.idx.length, 0);
+  $("count").textContent = MATCH.length + " of " + TILES.length + " tiles · " + nr + " of " + TILES.reduce((a, t) => a + t.r.length, 0) + " routes match";
+}
+function renderDetail() {
+  let m = MATCH.find(x => x.t.id === st.cur);
+  if (!m && MATCH.length) { m = MATCH[0]; st.cur = m.t.id; }
+  $("detail").hidden = !m; if (!m) return;
+  const { t, idx } = m;
+  $("d-id").textContent = t.id;
+  $("d-meta").textContent = TNAME[t.t] + " · " + t.grp + " · level " + t.lv + (t.vk ? " · " + t.vk.replace(/_/g, " ") : "") + " · " + t.info;
+  drawTile($("big"), t, idx, true);
+  const tb = $("d-rows"); tb.textContent = "";
+  for (const i of idx) {
+    const r = t.r[i], tr = document.createElement("tr"); tr.className = "rrow" + (st.off.has(i) ? " off" : "") + (st.hot === i ? " hot" : "");
+    const td = (h, cls) => { const d = document.createElement("td"); if (cls) d.className = cls; if (typeof h === "string") d.textContent = h; else d.append(...h); tr.appendChild(d); return d; };
+    const sw = document.createElement("span"); sw.className = "sw"; sw.style.background = PAL[i % PAL.length];
+    td([sw, document.createTextNode("r" + i)], "n");
+    td(r.k.replace(/_/g, " "));
+    const tags = r.g.map(g => { const s = document.createElement("span"); s.className = "tag"; s.textContent = g; return s; });
+    if (r.s === true) { const s = document.createElement("span"); s.className = "tag acp"; s.textContent = "in ACP training"; tags.push(s); }
+    td(tags);
+    td(r.len.toFixed(1) + " m", "n"); td(r.mt + "°", "n");
+    td((r.up >= 0.05 ? "+" + r.up.toFixed(2) : "") + (r.dn >= 0.05 ? " −" + r.dn.toFixed(2) : "") + (r.up < 0.05 && r.dn < 0.05 ? "flat" : " m"), "n");
+    tr.onmouseenter = () => { st.hot = i; drawTile($("big"), t, idx, true); };
+    tr.onmouseleave = () => { st.hot = -1; drawTile($("big"), t, idx, true); };
+    tr.onclick = () => { st.off.has(i) ? st.off.delete(i) : st.off.add(i); renderDetail(); };
+    tb.appendChild(tr);
+  }
+  $("d-note").textContent = "Hover a row to highlight its route; click a row to hide or show it. " + idx.length + " of this tile's " + t.r.length + " routes match the filters."
+    + (t.new ? " Routes marked \"in ACP training\" are the ones the import selects for this tile." : "");
+}
+function redraw() { if (TILES.length) { renderGrid(); renderDetail(); } }
+function update() { compute(); renderFilters(); renderGrid(); renderDetail(); }
+$("more").onclick = () => { st.shown += PAGE; renderGrid(); };
+$("reset").onclick = () => { st.type.clear(); st.level.clear(); st.motion.clear(); st.kind = "all"; st.acp = "all"; st.origin = "all"; $("f-kind").value = "all"; $("f-acp").value = "all"; $("f-origin").value = "all"; st.shown = PAGE; update(); };
+$("f-kind").onchange = e => { st.kind = e.target.value; st.shown = PAGE; update(); };
+$("f-acp").onchange = e => { st.acp = e.target.value; st.shown = PAGE; update(); };
+$("f-origin").onchange = e => { st.origin = e.target.value; st.shown = PAGE; update(); };
+function step(d) { const k = MATCH.findIndex(x => x.t.id === st.cur); if (k < 0) return; st.cur = MATCH[(k + d + MATCH.length) % MATCH.length].t.id; st.off.clear(); st.hot = -1; renderGrid(); renderDetail(); }
+$("prev").onclick = () => step(-1); $("next").onclick = () => step(1);
+fetch("routes.json").then(r => r.json()).then(d => {
+  TILES = d;
+  const kinds = {}; for (const t of TILES) for (const r of t.r) kinds[r.k] = (kinds[r.k] || 0) + 1;
+  const sel = $("f-kind"); const o = document.createElement("option"); o.value = "all"; o.textContent = "All route types"; sel.appendChild(o);
+  for (const [k, n] of Object.entries(kinds).sort((a, b) => b[1] - a[1])) { const o = document.createElement("option"); o.value = k; o.textContent = k.replace(/_/g, " ") + " (" + n + ")"; sel.appendChild(o); }
+  update();
+}).catch(() => { $("count").textContent = "The route data did not load. Reload the page."; });
+</script>

@@ -3,8 +3,11 @@
 # camera) and our deploy node, one container, host network, ROS_DOMAIN_ID 73 on loopback (cannot reach a real X2).
 # The pad runs on the host and sends UDP to the deploy node.
 #
-#   deploy/hiking/sim/run_sim.sh [--policy hiking|acp] [--gantry] [--scene park|flat|<course>] [--depth sim|flat] [--no-viewer] [--pad gamepad|keyboard|none|script:FILE   (keyboard = keys in the launching terminal)]
+#   deploy/hiking/sim/run_sim.sh [--policy hiking|acp] [--no-gantry] [--scene park|flat|<course>] [--depth sim|flat] [--no-viewer] [--pad gamepad|keyboard|none|script:FILE   (keyboard = keys in the launching terminal)]
 #   deploy/hiking/sim/run_sim.sh --stop
+#   The whole extended map (every section of terrain-park extended_v5, level PARK_LEVEL, default 4):
+#     PA_TERRAIN_V4K=$HOME/Projects/terrain-park/terrains/extended_v5 deploy/hiking/sim/run_sim.sh --policy acp --scene park_all
+#   SIM_MEM (default 20g): the containers' memory cap.
 #
 # Logs: deploy/hiking/logs/<time>/{bridge,depth,deploy,pad}.log. Paths: GWBC (~/Projects/gwbc-x2), TERRAIN_PARK
 # (~/Projects/terrain-park), MODEL (deploy/hiking/models/x2-hiking-in-the-wild), PYDEPS (~/.cache/x2-hiking-pydeps:
@@ -25,9 +28,12 @@ NAME=x2hiking
 ACP_DIR="${ACP_DIR:-$HOME/projects/x2-perception/release/ckpt/acp}"
 ACP_STUDENT="$(readlink -f "${ACP_STUDENT:-$REPO/models/acp_depth/runs/fine_v3/student.pt}")"
 SCENE=park; VIEWER=1; PAD=gamepad; DEPTH=sim; POLICY=hiking
+# the tiles come from terrain-park's newest set when it is there (extended_v5 = extended_v4k unchanged + the sections of 2026-11-26)
+[[ -z "${PA_TERRAIN_V4K:-}" && -d "$TP/terrains/extended_v5" ]] && export PA_TERRAIN_V4K="$TP/terrains/extended_v5"
 
 if [[ "${1:-}" == "--stop" ]]; then
   docker stop -t 3 "${NAME}_view" >/dev/null 2>&1 || true
+  docker stop -t 3 "${NAME}_web" >/dev/null 2>&1 || true
   docker stop -t 3 "$NAME" >/dev/null 2>&1 && echo "stack stopped" || echo "stack not running"
   PIDF="$(dirname "${BASH_SOURCE[0]}")/../logs/pose_log.pid"
   [[ -f "$PIDF" ]] && { kill "$(cat "$PIDF")" 2>/dev/null || true; rm -f "$PIDF"; }
@@ -42,7 +48,8 @@ while [[ $# -gt 0 ]]; do
     --gantry) # the robot hangs from a soft gantry band, limp and crouched, feet on the floor; the band drops 3 s after the
               # deploy node's policy starts (it asks bridge_run), as one lowers a gantry once the controller holds the robot
               # (the bridge's pull point is z = 1.0 + band-length: -0.32 puts it just above standing height)
-              export BRIDGE_START="--init-pose gantry-hang --band-length -0.32 --band-kp-mult 0.3 --band-release-after-s -1"; shift ;;
+              GANTRY=1; shift ;;
+    --no-gantry) GANTRY=0; shift ;;     # start standing with no support: only for a node started with --start wait (it publishes nothing until Y)
     --no-viewer) VIEWER=0; shift ;;
     --pad) PAD="$2"; shift 2 ;;
     --depth) DEPTH="$2"; shift 2 ;;     # sim = ray-cast the scene (the camera); flat = hiking_deploy/flat_depth.py (robot-side,
@@ -51,18 +58,23 @@ while [[ $# -gt 0 ]]; do
     *) echo "unknown arg $1" >&2; exit 2 ;;
   esac
 done
+# The gantry is the default (2026-11-26): both deploy nodes start limp ("damped start", as on the real robot), so a robot that is
+# not hung up drops to the floor at once and the start sequence cannot lift it (it cost the user three launches that day).
+if [[ "${GANTRY:-1}" == 1 && -z "${BRIDGE_START:-}" ]]; then
+  export BRIDGE_START="--init-pose gantry-hang --band-length -0.32 --band-kp-mult 0.3 --band-release-after-s -1"
+fi
 NEED=("$MODEL/adapter_card.json"); [[ "$POLICY" == acp ]] && NEED=("$ACP_DIR/actor.npz" "$ACP_DIR/planner_attn.onnx" "$ACP_STUDENT")
 [[ "$POLICY" == acp && "$DEPTH" != sim ]] && { echo "--policy acp needs --depth sim" >&2; exit 2; }
 for p in "$GWBC/gear_sonic_deploy/scripts/x2_mujoco_ros_bridge.py" "${NEED[@]}" "$TP/apparatus/ours/eval/route.json" "$PYDEPS/onnxruntime"; do
   [[ -e "$p" ]] || { echo "missing: $p (see deploy/hiking/STATUS.md)" >&2; exit 1; }
 done
-docker ps -q --filter "name=^${NAME}(_view)?$" | grep -q . && { echo "stack already running ($0 --stop first)" >&2; exit 1; }
+docker ps -q --filter "name=^${NAME}(_view|_web)?$" | grep -q . && { echo "stack already running ($0 --stop first)" >&2; exit 1; }
 
 RD="$GWBC/gear_sonic/data/assets/robot_description"
 S="$DEP/logs/$(date +%Y%m%d_%H%M%S)"; mkdir -p "$S"
 SC="$HERE/scenes/$SCENE"
 DOCK=(docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$HOME:$HOME" -w "$DEP"
-      -e PA_ROBOT_DIR="$RD" -e PA_APPARATUS_DIR="$TP/apparatus/ours" -e PA_TERRAIN_DIR="$TP/terrains/extended_v1" -e APPARATUS_MODEL)
+      -e PA_ROBOT_DIR="$RD" -e PA_APPARATUS_DIR="$TP/apparatus/ours" -e PA_TERRAIN_DIR="$TP/terrains/extended_v1" -e APPARATUS_MODEL -e PA_TERRAIN_V4K -e PARK_LEVEL -e PARK_LOOSE --memory "${SIM_MEM:-20g}")
 if [[ ! -f "$SC/scene.xml" ]]; then
   echo "[1/3] building scene '$SCENE' ..."
   "${DOCK[@]}" "$IMAGE" python3 "$HERE/make_scene.py" --scene "$SCENE" --out "$SC" > "$S/scene.log" 2>&1 \
@@ -113,6 +125,15 @@ if (( VIEW )); then   # the viewer in a container of its own: its crash can neve
       source /opt/ros/humble/setup.bash && source /ros2_ws/install/setup.bash
       until python3 mirror_view.py --scene "$2/scene.xml" >> "$1/viewer.log" 2>&1; do
         echo "$(date +%T) viewer crashed ($?), reopening" >> "$1/exits.log"; sleep 2; done' _ "$S" "$SC" > /dev/null
+fi
+# the same picture for a web page (web_view.py: off-screen render on the GPU, motion JPEG on http://localhost:8768/stream;
+# deploy/hiking/sim/spawn_page.py shows it beside the map). WEB_VIEW=0 leaves it out.
+if [[ "${WEB_VIEW:-1}" == 1 ]]; then
+  "${DOCK[@]}" -d --name "${NAME}_web" --network host --ipc "container:$NAME" --runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all -e NVIDIA_DRIVER_CAPABILITIES=all \
+    -e MUJOCO_GL=egl "${ROSENV[@]}" -w "$HERE" "$IMAGE" bash -c '
+      source /opt/ros/humble/setup.bash && source /ros2_ws/install/setup.bash
+      until python3 web_view.py --scene "$2/scene.xml" >> "$1/web_view.log" 2>&1; do
+        echo "$(date +%T) web view crashed ($?), restarting" >> "$1/exits.log"; sleep 2; done' _ "$S" "$SC" > /dev/null
 fi
 sleep 8
 for f in bridge depth deploy; do

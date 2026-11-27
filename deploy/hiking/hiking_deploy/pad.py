@@ -35,6 +35,9 @@ def dz(v):
     return 0.0 if abs(v) < DEADZONE else (v - DEADZONE * (1 if v > 0 else -1)) / (1 - DEADZONE)
 
 
+RESET_FLAG = "/tmp/x2_sim_pad_reset.flag"      # touched by the spawn page: the pad then sends a reset as View / Back does
+
+
 def limit(cur, tgt, rate, dt):
     return cur + max(-rate * dt, min(rate * dt, tgt - cur))
 
@@ -291,6 +294,10 @@ def main():
         while True:
             fire = set()
             cur = src.poll(fire)
+            if os.path.exists(RESET_FLAG):               # the spawn page (deploy/hiking/sim/spawn_page.py) asks for a reset (sim only)
+                try: os.remove(RESET_FLAG)
+                except OSError: pass
+                fire.add("reset")
             if (a.source == "script" and src.done()) or getattr(src, "quit", False):
                 break
             tgt = dict(vx=cur["vx"], vy=cur["vy"], wz=cur["wz"])

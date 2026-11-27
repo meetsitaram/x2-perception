@@ -314,6 +314,7 @@ class HikingNode(Node):
                 self.get_logger().warning("start ritual received in %s: ignored (limp first: clear the e-stop)" % self.state)
         if "reset" in fired and self.sim_reset_port:
             self.cmd_msgs = None                         # stop commanding first, then ask the bridge (bridge_run.py)
+            self.band_released = False                   # the bridge hangs the robot up again: release the band once the policy holds it
             self.reset_at = time.monotonic() + 0.3
             self.enter("INIT" if self.damped_start else "WAIT", "(reset)")
         if self.reset_at and time.monotonic() >= self.reset_at:
