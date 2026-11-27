@@ -108,7 +108,11 @@ PAPER_DR = os.environ.get("ACP_PAPER_DR", "0") == "1"
 # balance-input noise at SONIC's level (gravity +-0.05, angular velocity +-0.2 rad/s) plus a per-episode IMU tilt bias of up to
 # 2.5 deg; kp x0.75-1.15 and kd x0.6-1.4 around the deployed gain set (the set itself unchanged); 5 % of control steps repeat the
 # previous target (relay gaps; with the 0-20 ms delay up to 40 ms late); a horizontal velocity kick of 0.2-0.6 m/s every 5-10 s.
-DR2 = os.environ.get("ACP_DR2", "0") == "1"   # data 2h: Table S2 items (state/acp.md 17d)
+DR2 = os.environ.get("ACP_DR2", "0") == "1"
+# Reset joint noise of goal environments, rad (default 0.2 = Table S2, as the reference environments). ACP_GOAL_RESET_Q=0.05 for the
+# next run (user, 2026-11-27, on a robot that fell within 1.5 s of spawning on a stepping-stone deck: "avoid this if you can or
+# fix it - we dont want those falls").
+GOAL_RESET_Q = float(os.environ.get("ACP_GOAL_RESET_Q", "0.2"))   # data 2h: Table S2 items (state/acp.md 17d)
 
 
 class AcpEnv:
@@ -381,7 +385,10 @@ class AcpEnv:
             Rz = torch.stack((torch.stack((cz, -sz, z), -1), torch.stack((sz, cz, z), -1), torch.stack((z, z, o), -1)), -2)
             R, v, w = Rz @ R, (Rz @ v.unsqueeze(-1)).squeeze(-1), (Rz @ w.unsqueeze(-1)).squeeze(-1)
         if not self.eval_mode:
-            q = q + self._u(n, self.NJ) * 0.2                      # Table S2: reset joint position
+            qn = self._u(n, self.NJ) * 0.2                         # Table S2: reset joint position
+            if GOAL_RESET_Q < 0.2:                                 # goal envs spawn standing on small decks and stones: +-0.2 rad on
+                qn = torch.where(gsel.unsqueeze(-1), qn * (GOAL_RESET_Q / 0.2), qn)   # every joint tipped some over at once (2026-11-27)
+            q = q + qn
             p[:, 2] += self._u(n, lo=0.0, hi=0.05)                 # reset base height
         q = torch.maximum(torch.minimum(q, self.q_hi), self.q_lo)
         self._reset_mask_t.zero_()
