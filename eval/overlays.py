@@ -18,6 +18,7 @@ DepthOverlay(extra, track)   Hiking / SSR, bottom-right inset:
 from __future__ import annotations
 
 import math
+import os
 
 import mujoco
 import numpy as np
@@ -207,7 +208,7 @@ class DepthOverlay:
         dr.text((x0 + tw + 8, ty + 18), "%d x %d px, as fed" % (pin.shape[1], pin.shape[0]), fill=(200, 210, 220), font=font)
         dr.text((x0 + tw + 8, ty + 36), "white near, black far", fill=(200, 210, 220), font=font)
         # the RealSense-style view
-        dr.text((x0, y0 - 38), "simulated RealSense depth, chest, 87x58 deg", fill=(240, 240, 240), font=font)
+        dr.text((x0, y0 - 38), "simulated RealSense depth, %s, 87x58 deg" % os.environ.get("ACPD_CAM_MOUNT", "chest"), fill=(240, 240, 240), font=font)
         dr.text((x0, y0 - 20), "black: no return (< 0.3 m or > 6 m)", fill=(200, 210, 220), font=font)
         im.paste(big, (x0, y0))
         ramp = _cmap(np.linspace(0, 1, sw))[None].repeat(8, 0)

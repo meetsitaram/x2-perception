@@ -23,14 +23,19 @@ sys.path.insert(0, str(REPO / "eval"))
 import overlays  # noqa: E402
 import render  # noqa: E402
 
-PITCH, ROLL = 61.6 + 4.0, -1.5
+# The camera of the run being rendered (ACPD_CAM_MOUNT chest / pelvis / waist, from the adapter): body, position, tilt and the
+# training centre offsets. Until 2026-11-27 the chest pose was hard-coded here, so a waist-cam render showed a chest view.
+sys.path.insert(0, str(REPO / "eval" / "adapters"))
+from acp_depth import CAM_BODY, CAM_POS, CAM_DOWN, CAM_CENTRE, CAM_MOUNT  # noqa: E402
+PITCH = CAM_DOWN + float(os.environ.get("ACPD_CAM_PITCH", CAM_CENTRE[0]))
+ROLL = float(os.environ.get("ACPD_CAM_ROLL", CAM_CENTRE[1]))
 
 
 def cam_R():
     p, r = math.radians(PITCH), math.radians(ROLL)
     Ry = np.array([[math.cos(p), 0, math.sin(p)], [0, 1, 0], [-math.sin(p), 0, math.cos(p)]])
     Rx = np.array([[1, 0, 0], [0, math.cos(r), -math.sin(r)], [0, math.sin(r), math.cos(r)]])
-    return Ry @ Rx                                    # camera frame (x forward, y left, z up) in torso_link
+    return Ry @ Rx                                    # camera frame (x forward, y left, z up) in CAM_BODY
 
 
 class Both:
@@ -72,12 +77,12 @@ class ChestDepthInset(overlays.DepthOverlay):
         self.depth = self.ren.render().copy()
 
     def __init__(self):
-        self.e = dict(cam_R=cam_R(), cam_body="torso_link", cam_pos=np.array([0.131, 0.0, 0.259]),
+        self.e = dict(cam_R=cam_R(), cam_body=CAM_BODY, cam_pos=np.array(CAM_POS, float),
                       t=np.zeros(1), depth=np.zeros((1, 45, 80)))
         self.track = "acp_depth"
         R = self.e["cam_R"]
         xa, ya = R @ np.array([0.0, -1.0, 0.0]), R @ np.array([0.0, 0.0, 1.0])
-        self.cameras = [dict(name="realsense_sim", body="torso_link", pos=[0.131, 0.0, 0.259],
+        self.cameras = [dict(name="realsense_sim", body=CAM_BODY, pos=[float(v) for v in CAM_POS],
                              xyaxes=[float(v) for v in np.r_[xa, ya]], fovy=self.FOVY)]
         self.ren = None
         self.legend_text = None
