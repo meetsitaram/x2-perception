@@ -48,6 +48,13 @@ G = dict(move2goal=40.0, standatgoal=20.0, track_planned_contact=1.5, flat_orien
          dof_vel_limits=-1.0, contact_acc=-0.01)
 if ARMS.ON:                                     # arm command (acp/arms.py): goal environments track the commanded arm pose
     G["track_arm"] = ARMS.ARM_W
+# Side hits (user, 2026-11-27: "with minimal stumbles", "we train tough"), on with ACP_SIDEHIT=1, goal environments: the eval's
+# side hits in training terms - a foot pushed sideways by the terrain beyond what standing on it explains (horizontal force over
+# 0.5 x vertical + 20 N, scaled to 1 at 120 N more), and any terrain contact on a knee / shin link (over 5 N). Per step, summed
+# over the two feet and two knees, weight -10 (as stumbling).
+SIDEHIT = os.environ.get("ACP_SIDEHIT", "0") == "1"
+if SIDEHIT:
+    G["side_hit"] = -10.0
 GOAL_R3, GOAL_T, STATION_STEPS = 0.2, 750, 50     # m; 15 s episodes; a station = 1 s inside the arrival disc
 H_TOL, PSI_TOL, V_MIN = 0.2, 0.5, 0.1
 # Stage-3 paper rules (env.paper_s3 = True, set by the trainer with --s3-paper; state/acp.md 17k):
@@ -632,6 +639,10 @@ class AcpEnv:
                                            "dof_vel_limits", "contact_acc")})
             if self.arm is not None:
                 tg["track_arm"] = self.arm.reward(q)
+            if SIDEHIT:
+                foot = ((Fxy[:, :2] - 0.5 * Fz[:, :2] - 20.0) / 100.0).clamp(0.0, 1.0).sum(-1)
+                knee = ((Fxy[:, 2:4] + Fz[:, 2:4]) > 5.0).float().sum(-1)
+                tg["side_hit"] = foot + knee
             r = torch.where(gm, DT * sum(G[k] * x for k, x in tg.items()), r)
             # waypoints: a pass-through point is reached on entering the disc; a station after 1 s inside; the last one is
             # the goal (success latched once it has been held for a station's time)
