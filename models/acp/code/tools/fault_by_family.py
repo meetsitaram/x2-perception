@@ -54,16 +54,26 @@ def main():
     env.reset_all(); env.fault_det.reset(torch.arange(N))
     grid = env.terrain.raster["t"]; x0, y0, res = (env.terrain.raster[k] for k in ("x0", "y0", "res"))
     S = collections.defaultdict(lambda: collections.Counter()); near = collections.defaultdict(list)
+    KEEP = 250                                                        # the last 5 s of every robot, to replay the walks that ended in a fault
+    ring = torch.zeros(N, KEEP, env.qpos.shape[1]); rlen = torch.zeros(N, dtype=torch.long); walks = []
     t0 = time.time()
     with torch.no_grad():
         for step in range(steps):
             ao, _ = env.observe()
             fam = env.g_fam.clone(); lvl = env.g_level.clone(); p = env.qpos[:, :3].clone()
+            ring = torch.roll(ring, -1, 1); ring[:, -1] = env.qpos; rlen = (rlen + 1).clamp(max=KEEP)
             r, term, timeout, info = env.step(ac.actor(ac.an(ao)))
             bad = cap["bad"]; done = info["done_mask"]
             for i in done.nonzero().flatten().tolist():
                 c = S[fams[int(fam[i])]]
                 c["episodes"] += 1; c["episodes_L%d" % (int(lvl[i]) // 4 * 4)] += 1
+                if bool(bad[i]) or bool(term[i]):
+                    kind = "fault" if bool(bad[i]) else "fall"
+                    if sum(1 for w in walks if w["family"] == fams[int(fam[i])] and w["kind"] == kind) < 3:
+                        walks.append(dict(family=fams[int(fam[i])], level=int(lvl[i]), kind=kind, step=int(step), qpos=ring[i, KEEP - int(rlen[i]):].clone().numpy(),
+                                          why=[n for n, x in cap["why"].items() if bool(x[i])]))
+                if bool(done[i]):
+                    rlen[i] = 0
                 if bool(bad[i]):
                     c["fault"] += 1; c["fault_L%d" % (int(lvl[i]) // 4 * 4)] += 1
                     for n, x in cap["why"].items():
@@ -81,6 +91,8 @@ def main():
                 print("step", step, "faults", sum(c["fault"] for c in S.values()), "episodes", sum(c["episodes"] for c in S.values()), "%.0f s" % (time.time() - t0), flush=True)
     rep = {f: dict(S[f], tall_within_0p5m=sum(1 for a, b, _ in near[f] if b > 0.6), faults_listed=near[f][:12]) for f in fams}
     json.dump(dict(checkpoint=ckpt, iteration=int(ck["it"]), per=per, steps=steps, families=rep), open(out, "w"), indent=1)
+    import numpy as np
+    np.savez_compressed(out.replace(".json", "_walks.npz"), walks=np.array(walks, dtype=object), joint_names=np.array(list(env.x2.joint_names)))
     print("%-22s %5s %6s %6s %5s %5s  %s" % ("family", "ends", "fault%", "tall", "fall", "succ", "reasons"))
     for f in fams:
         c = S[f]; e = max(c["episodes"], 1)
