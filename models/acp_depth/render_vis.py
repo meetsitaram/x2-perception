@@ -45,12 +45,31 @@ class Both:
         self.inset = ChestDepthInset()
         self.acp = overlays.ACPOverlay(extra) if extra else None
         self.cameras = self.inset.cameras
-        self.legend_text = overlays.ACPOverlay.legend_text if extra else None
+        self.legend_text = (overlays.ACPOverlay.legend_text + " | grey: remembered, outside the depth camera's view now") if extra else None
+        if self.acp is not None:
+            self.acp.seen = self.seen
+
+    def seen(self, P):
+        """True where the depth camera sees the point in this frame: inside its field of view and not behind what the depth image
+        shows there (5 cm tolerance). Uses the inset's own render of this frame (the camera the student uses)."""
+        ins = self.inset
+        if getattr(ins, "depth", None) is None or not hasattr(ins, "d_now"):
+            return np.ones(len(P), bool)
+        d, cid = ins.d_now, ins.cid
+        v = (np.asarray(P, float) - d.cam_xpos[cid]) @ d.cam_xmat[cid].reshape(3, 3)       # camera frame: x right, y up, -z forward
+        zc = -v[:, 2]
+        th = math.tan(math.radians(ins.FOVY / 2)); tw = th * ins.RW / ins.RH
+        u = np.where(zc > 0.05, v[:, 0] / np.maximum(zc, 1e-6), 9.0); w = np.where(zc > 0.05, v[:, 1] / np.maximum(zc, 1e-6), 9.0)
+        inside = (np.abs(u) < tw) & (np.abs(w) < th)
+        col = np.clip(((u / tw + 1) / 2 * ins.RW).astype(int), 0, ins.RW - 1); row = np.clip(((1 - w / th) / 2 * ins.RH).astype(int), 0, ins.RH - 1)
+        dep = ins.depth[row, col]
+        return inside & (zc <= dep + 0.05)
 
     def scene(self, scn, x, d, app, t, z, k):
+        self.inset.scene(scn, x, d, app, t, z, k)                  # first: this frame's depth image, for the seen / remembered test
+        self.inset.d_now = d
         if self.acp is not None:
             self.acp.scene(scn, x, d, app, t, z, k)
-        self.inset.scene(scn, x, d, app, t, z, k)
 
     def image(self, im, dr, t, top, bottom, font):
         self.inset.minimal = getattr(self, "minimal", True)

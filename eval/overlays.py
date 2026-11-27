@@ -78,6 +78,9 @@ def obstacle_classes(app):
     return cls
 
 
+GREY = np.array([0.62, 0.62, 0.64, 0.55], np.float32)      # a remembered height-map cell (outside the depth camera's view)
+
+
 class ACPOverlay:
     legend_text = ("height map: planner's 17 x 11 scan as tiles (green level, orange high, blue below the stance foot) | black dots: "
                    "tracker's 9 x 7 scan | red: side obstacle, pink: 0.10 m margin | ring: planner's next foot landing, square: "
@@ -86,6 +89,7 @@ class ACPOverlay:
     def __init__(self, extra_path):
         self.e = dict(np.load(extra_path))
         self.cls = None
+        self.seen = None        # optional: points (n, 3) -> bool (n,), True where the depth camera sees the point in this frame
 
     def _i(self, t):
         return int(np.clip(np.searchsorted(self.e["t"], t - 0.021), 0, len(self.e["t"]) - 1))
@@ -112,12 +116,18 @@ class ACPOverlay:
                 _add(scn, BOX, [OBST_RES * 0.45] * 2 + [OBST_CAP / 2], [x_, y_, ref_z + OBST_CAP / 2], [0.95, 0.1, 0.1, 0.45])
             elif cc == 1:
                 _add(scn, BOX, [OBST_RES * 0.45] * 2 + [0.003], [x_, y_, ref_z + 0.008], [0.9, 0.2, 0.9, 0.35])
-        # the planner's map: tiles at the scanned heights
-        for (x_, y_), h in zip(e["plan_xy"][i], e["plan_h"][i]):
-            _add(scn, BOX, [0.045, 0.045, 0.003], [x_, y_, h + 0.006], height_rgba(h - ref_z))
-        # the tracker's scan: dots
-        for (x_, y_), h in zip(e["scan_xy"][i], e["scan_h"][i]):
-            _add(scn, SPH, [0.011, 0, 0], [x_, y_, h + 0.012], [0.08, 0.08, 0.1, 1])
+        # the planner's map: tiles at the scanned heights. With a depth camera in the loop (student runs), cells the camera does not
+        # see in this frame are the student's memory of earlier frames: drawn grey (user, 2026-11-27: "Seen versus remembered -
+        # make remembered cells greyed out"). No comparison with the true terrain is drawn (privileged, not on the robot).
+        P = np.c_[e["plan_xy"][i], e["plan_h"][i]]
+        vis = self.seen(P) if self.seen is not None else np.ones(len(P), bool)
+        for (x_, y_, h), v in zip(P, vis):
+            _add(scn, BOX, [0.045, 0.045, 0.003], [x_, y_, h + 0.006], height_rgba(h - ref_z) if v else GREY)
+        # the tracker's scan: dots (grey where remembered)
+        S = np.c_[e["scan_xy"][i], e["scan_h"][i]]
+        vis = self.seen(S) if self.seen is not None else np.ones(len(S), bool)
+        for (x_, y_, h), v in zip(S, vis):
+            _add(scn, SPH, [0.011, 0, 0], [x_, y_, h + 0.012], [0.08, 0.08, 0.1, 1] if v else [0.55, 0.55, 0.58, 0.7])
         # contacts: planned next landing (ring) and physics stance (square)
         for f in range(2):
             if e["occ"][i][f] > 0.5:
