@@ -36,7 +36,7 @@ while [ ! -f $L/STOP ]; do
     flock /tmp/x2_eval.lock systemd-run --user --scope -q -p MemoryMax=8G $CAP env $COMMON ACP_HANDOVER_DIR=$D \
       timeout 10800 "$PY" eval/harness.py --adapter acp:ACPHandover --apparatus ours --trials 50 --seed0 2000 --out $D/apparatus > $D/apparatus.log 2>&1
     flock /tmp/x2_eval.lock systemd-run --user --scope -q -p MemoryMax=18G $CAP env $COMMON ACP_HANDOVER_DIR=$D PA_TERRAIN_DIR=$TP ACPD_TYPES=$TYPES \
-      "$PY" models/acp_depth/probe_routes_perfect.py --out $D/routes --levels 0-9 --per-type 18 --seeds 1 --workers 6 --seed 5 > $D/routes.log 2>&1
+      "$PY" models/acp_depth/probe_routes_perfect.py --out $D/routes --levels 0-9 --per-type 18 --seeds 1 --workers 6 --seed 5 --plan models/acp_depth/routes_plan_20261128.json > $D/routes.log 2>&1
     rm -rf $D/routes/data $D/routes/ladder; touch $D/SCORED
     for old in $(ls -d $L/pairs/*/ | sort | head -n -2); do [ -f $old/SCORED ] && find $old -maxdepth 1 \( -name '*.npz' -o -name '*.onnx' -o -name '*.pt' \) -delete; done
     args="s3_v2=$R/acp_v5_probe.log"; for d in $(ls -d $L/pairs/*/ | sort); do [ -f $d/SCORED ] && args="$args ${RUNN}_$(basename $d)=$d/routes.log"; done

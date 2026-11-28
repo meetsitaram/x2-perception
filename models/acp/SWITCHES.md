@@ -47,12 +47,13 @@ Status: **keep** (part of the method), **experiment** (decide by a measurement, 
 | `ROUTE_MAX_M`, `ROUTE_SPLIT_FAMILIES` | 5.0, slopes / gauntlet / loose debris / street front / corridor | long routes cut into pieces | 2026-11-28 | keep |
 | `PICO1128` | 1 | add the Pico 2026-11-28 reference sets (14 sets, weight 0.30) | 2026-11-28 | keep |
 
-## Offline data tools (no effect on training until their output is imported)
+## Offline data tools
+
+The Pico recording, retarget, clip cutting and prop fitting tools are no longer in this repo: they live in terrain-park
+(`capture/README.md`, `tools/pico/README.md`), with their own switches (`STONEFIT_*`, `TAG`, `SF_DIR`, `TURNS_PKL`, `H_FIX`,
+`STONES_ONLY`, `X2_FOOT_SPACING`, `SKIP_TAKES`). Left here:
 
 | Switch | Tool | What it does |
 |---|---|---|
-| `STONEFIT_ALL`, `STONEFIT_TERRAIN`, `STONEFIT_MIN_S`, `STONEFIT_MIN_STANCES`, `STONEFIT_MIN_STONES`, `STONEFIT_DECK_TOL` | data_build/gen_stonefit.py | take every clip; stones at stance heights; the minimums for short crossings; deck tolerance for a foot pivoting on a deck |
-| `TAG`, `SF_DIR`, `TURNS_PKL`, `H_FIX`, `STONES_ONLY` | data_build/build_pico1128_sets.py | set names, inputs, pit depth, stones only |
-| `X2_FOOT_SPACING` | x2-pico-capture x2_ik.py | `human`: feet as close as the person's; default `wide` |
-| `PA_ROBOT_DIR` | eval / renders / data tools | the X2 model folder |
+| `PA_ROBOT_DIR` | eval / renders | the X2 model folder |
 | `RENDER_DEPTH_STYLE`, `REPLAY_FAMILIES`, `REPLAY_PER`, `REPLAY_LABEL` | eval/overlays.py, models/acp/replay_fault_walks.py | render options |

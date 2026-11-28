@@ -20,12 +20,16 @@ for a in sys.argv[2:]:
         m = re.match(r"(tp_\S+) headline (\d).*?clean +(\d+), penalty ([0-9.]+)", l)
         if m and m.group(1) in kind: res[m.group(1)] = (int(m.group(2)) > 0, int(m.group(3)) > 0, float(m.group(4)))
     runs.append((nm, res))
-common = set(runs[0][1]);
-for _, r in runs[1:]: common &= set(r)
+# each run over the routes it walked (2026-11-28: the stepping-stone sample changed with the eval tile, so an intersection
+# over all runs emptied that row; all other sections walk the same 18 routes in every run)
 print("| Section | " + " | ".join(n for n, _ in runs) + " |\n|---|" + "---|" * len(runs))
 cell = lambda r, keys: "%d / %d (%d %%, %.2f)" % (sum(r[k][0] for k in keys), len(keys), round(100 * sum(r[k][1] for k in keys) / len(keys)),
                                                  sum(r[k][2] for k in keys) / len(keys))
-row = lambda label, keys: "| %s | " % label + " | ".join(cell(r, keys) if keys else "-" for _, r in runs) + " |"
-for t in T: print(row(t.replace("_", " "), [k for k in common if kind[k][0] == t]))
-for q in ("straight legs", "turn in place", "curved"): print(row("*" + q + "*", [k for k in common if kind[k][1] == q]))
-print(row("**all**", list(common)))
+def row(label, pred):
+    cs = []
+    for _, r in runs:
+        keys = [k for k in r if pred(k)]; cs.append(cell(r, keys) if keys else "-")
+    return "| %s | " % label + " | ".join(cs) + " |"
+for t in T: print(row(t.replace("_", " "), lambda k, t=t: kind[k][0] == t))
+for q in ("straight legs", "turn in place", "curved"): print(row("*" + q + "*", lambda k, q=q: kind[k][1] == q))
+print(row("**all**", lambda k: True))

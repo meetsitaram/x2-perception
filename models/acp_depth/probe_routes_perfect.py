@@ -76,6 +76,7 @@ def main():
     ap.add_argument("--seeds", type=int, default=2)
     ap.add_argument("--workers", type=int, default=20)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--plan", default="", help="json with a fixed course list (courses: [[type, tile_id, route], ...]) instead of drawing one; 2026-11-28: the draw depends on every type's route count, so changing one tile type reshuffled six other sections")
     ap.add_argument("--extra", default="", help="more routes for some types, e.g. single_beams:35,beam_fields:35 (the 4x4s)")
     a = ap.parse_args()
     lo, hi = (int(v) for v in a.levels.split("-"))
@@ -83,7 +84,7 @@ def main():
     (out / "data").mkdir(parents=True, exist_ok=True)
     rng = random.Random(a.seed)
     extra = {k: int(v) for k, v in (x.split(":") for x in a.extra.split(",") if x)}
-    cs = courses(set(range(lo, hi + 1)), a.per_type, rng, extra)
+    cs = [tuple(c) for c in json.load(open(a.plan))["courses"]] if a.plan else courses(set(range(lo, hi + 1)), a.per_type, rng, extra)
     json.dump(dict(courses=cs, args=vars(a), env=ENV), open(out / "plan.json", "w"), indent=1)
     print("%d courses x %d seeds, %d workers -> %s" % (len(cs), a.seeds, a.workers, out), flush=True)
     jobs = [(c, a.seeds, 5000 + 10 * i, out) for i, c in enumerate(cs)]
