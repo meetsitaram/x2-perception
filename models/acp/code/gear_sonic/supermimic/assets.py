@@ -108,7 +108,7 @@ def _add_terrain_feet(spec: mujoco.MjSpec):
 
 def build_x2(plant_name: str | None = None, mjcf_path: pathlib.Path = MJCF_PATH, foot_shells: bool = False,
              prop_slots: list | None = None, raster: dict | None = None, foot_terrain: bool = False,
-             walls: list | None = None) -> X2Model:
+             walls: list | None = None, wall_slots: int = 0) -> X2Model:
     # foot_shells stays OFF until tested in mujoco_warp and in a local run (operator 2026-10-22: the first Nebius run
     # uses only what local_v2 verified).
     plant = Plant(yaml.safe_load(CFG["plant"].read_text(encoding="utf-8")), CFG["plant"]) if CFG else load_plant(plant_name)
@@ -153,6 +153,13 @@ def build_x2(plant_name: str | None = None, mjcf_path: pathlib.Path = MJCF_PATH,
         from gear_sonic.supermimic.terrain import add_walls
 
         add_walls(spec, walls)
+    if wall_slots:  # per-world wall boxes (ACP stage 3, 2026-11-27): static boxes whose place and size the env sets per world
+        from gear_sonic.supermimic.terrain import TERRAIN_BIT   # at reset (geom_pos / quat / size are per-world arrays in MuJoCo Warp)
+
+        for i in range(int(wall_slots)):
+            g = spec.worldbody.add_geom(name=f"wslot_{i}", type=mujoco.mjtGeom.mjGEOM_BOX, size=[0.01, 0.01, 0.01],
+                                        pos=[0.0, 0.0, -50.0 - i], rgba=[0.7, 0.62, 0.5, 1.0])
+            g.conaffinity = 1 | TERRAIN_BIT
     if foot_terrain:
         _add_terrain_feet(spec)
     # X2_EXCLUDE_PAIRS=hip (coordinator, shared-model decision 2026-11-12, audit state/ssr_port_audit.md): the pelvis /

@@ -34,6 +34,7 @@ BAND = (0.02, 0.15)       # m above the floor: feet and lower shins only. Hands 
 def pose_robot(m, d, state):
     q = state["q"]
     R_t = C.quat_xyzw_to_mat(*state["imu"]["xyzw"])
+    core.IMU_ON_PELVIS = True   # the robot's "torso" IMU sits on the pelvis side (FINDINGS X13); calibrations before 2026-11-26 used the waist conversion
     R_p, _ = core.pelvis_from_torso(R_t, np.zeros(3), [q[n] for n in core.WAIST], np.zeros(3))
     yaw = math.atan2(R_p[1, 0], R_p[0, 0])
     c, s = math.cos(-yaw), math.sin(-yaw)
@@ -92,7 +93,7 @@ def real_robot_mask(z):
     mask[int(0.55 * H):] = False
     n, h, _ = C.floor_fit(P, mask)
     above = P @ n + h
-    robot = (z > 0) & (above > BAND[0]) & (above < BAND[1]) & (z < 0.85)
+    robot = (z > 0) & (above > BAND[0]) & (above < BAND[1]) & (z < 1.6)   # was 0.85: a camera tilted far down sees the feet at ~1 m (2026-11-26)
     # down-sample to GH x GW: a cell is robot if most of its valid pixels are
     Hs, Ws = z.shape[0] // GH, z.shape[1] // GW
     cell = robot[:GH * Hs, :GW * Ws].reshape(GH, Hs, GW, Ws).mean((1, 3))

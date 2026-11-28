@@ -23,14 +23,19 @@ sys.path.insert(0, str(REPO / "eval"))
 import overlays  # noqa: E402
 import render  # noqa: E402
 
-PITCH, ROLL = 61.6 + 4.0, -1.5
+# The camera of the run being rendered (ACPD_CAM_MOUNT chest / pelvis / waist, from the adapter): body, position, tilt and the
+# training centre offsets. Until 2026-11-27 the chest pose was hard-coded here, so a waist-cam render showed a chest view.
+sys.path.insert(0, str(REPO / "eval" / "adapters"))
+from acp_depth import CAM_BODY, CAM_POS, CAM_DOWN, CAM_CENTRE, CAM_MOUNT  # noqa: E402
+PITCH = CAM_DOWN + float(os.environ.get("ACPD_CAM_PITCH", CAM_CENTRE[0]))
+ROLL = float(os.environ.get("ACPD_CAM_ROLL", CAM_CENTRE[1]))
 
 
 def cam_R():
     p, r = math.radians(PITCH), math.radians(ROLL)
     Ry = np.array([[math.cos(p), 0, math.sin(p)], [0, 1, 0], [-math.sin(p), 0, math.cos(p)]])
     Rx = np.array([[1, 0, 0], [0, math.cos(r), -math.sin(r)], [0, math.sin(r), math.cos(r)]])
-    return Ry @ Rx                                    # camera frame (x forward, y left, z up) in torso_link
+    return Ry @ Rx                                    # camera frame (x forward, y left, z up) in CAM_BODY
 
 
 class Both:
@@ -40,12 +45,62 @@ class Both:
         self.inset = ChestDepthInset()
         self.acp = overlays.ACPOverlay(extra) if extra else None
         self.cameras = self.inset.cameras
-        self.legend_text = overlays.ACPOverlay.legend_text if extra else None
+        self.legend_text = (overlays.ACPOverlay.legend_text + " | grey: remembered, outside the depth camera's view now | orange: the depth camera's field of view (edges from the lens, outline on the ground)") if extra else None
+        if self.acp is not None:
+            self.acp.seen = self.seen
+
+    def seen(self, P):
+        """True where the depth camera sees the point in this frame: inside its field of view and not behind what the depth image
+        shows there (5 cm tolerance). Uses the inset's own render of this frame (the camera the student uses)."""
+        ins = self.inset
+        if getattr(ins, "depth", None) is None or not hasattr(ins, "d_now"):
+            return np.ones(len(P), bool)
+        d, cid = ins.d_now, ins.cid
+        v = (np.asarray(P, float) - d.cam_xpos[cid]) @ d.cam_xmat[cid].reshape(3, 3)       # camera frame: x right, y up, -z forward
+        zc = -v[:, 2]
+        th = math.tan(math.radians(ins.FOVY / 2)); tw = th * ins.RW / ins.RH
+        u = np.where(zc > 0.05, v[:, 0] / np.maximum(zc, 1e-6), 9.0); w = np.where(zc > 0.05, v[:, 1] / np.maximum(zc, 1e-6), 9.0)
+        inside = (np.abs(u) < tw) & (np.abs(w) < th)
+        col = np.clip(((u / tw + 1) / 2 * ins.RW).astype(int), 0, ins.RW - 1); row = np.clip(((1 - w / th) / 2 * ins.RH).astype(int), 0, ins.RH - 1)
+        dep = ins.depth[row, col]
+        return inside & (zc <= dep + 0.05)
+
+    def footprint(self, scn, d, app):
+        """The depth camera's field of view where it meets the ground: a trapezoid (narrow near the robot, wide far away), as a
+        thin orange outline 1 cm above the terrain (user, 2026-11-27: "trapezoid -- that's what I was expecting to get out of
+        the render"). Each edge of the image is followed as a fan of rays, each ending where it first hits the terrain (the
+        raster, 2 cm steps, up to 3 m); rays that hit nothing within 3 m end at 3 m."""
+        import mujoco
+        ins = self.inset
+        o = d.cam_xpos[ins.cid].copy(); Rm = d.cam_xmat[ins.cid].reshape(3, 3)
+        th = math.tan(math.radians(ins.FOVY / 2)); tw = th * ins.RW / ins.RH
+        edge = [(-1 + 2 * u, -1) for u in np.linspace(0, 1, 13)] + [(1, -1 + 2 * u) for u in np.linspace(0, 1, 9)][1:] + \
+               [(1 - 2 * u, 1) for u in np.linspace(0, 1, 13)][1:] + [(-1, 1 - 2 * u) for u in np.linspace(0, 1, 9)][1:]
+        pts = []
+        for sx, sy in edge:
+            v = Rm @ np.array([sx * tw, sy * th, -1.0]); v /= np.linalg.norm(v)
+            hit = None
+            for s_ in np.arange(0.1, 3.0, 0.02):
+                q = o + v * s_
+                if q[2] <= float(app.height(q[0], q[1])) + 0.005:
+                    hit = q; break
+            hit = hit if hit is not None else o + v * 3.0
+            pts.append(np.array([hit[0], hit[1], max(float(app.height(hit[0], hit[1])), hit[2]) + 0.012]))
+        segs = [(a_, b_, 0.008) for a_, b_ in zip(pts, pts[1:] + pts[:1])]
+        segs += [(o, pts[c], 0.004) for c in (0, 12, 20, 32)]     # the field of view's four edges from the lens to the ground corners
+        for a_, b_, w in segs:                                    # (user, 2026-11-27: "include the field of view lines in the render")
+            if scn.ngeom >= scn.maxgeom:
+                break
+            g = scn.geoms[scn.ngeom]; scn.ngeom += 1
+            mujoco.mjv_initGeom(g, mujoco.mjtGeom.mjGEOM_CAPSULE, np.zeros(3), np.zeros(3), np.eye(3).ravel(), np.array([1.0, 0.42, 0.0, 1.0], np.float32))   # orange (user, 2026-11-27: yellow was hard to see)
+            mujoco.mjv_connector(g, mujoco.mjtGeom.mjGEOM_CAPSULE, w, np.asarray(a_, float), np.asarray(b_, float))
 
     def scene(self, scn, x, d, app, t, z, k):
+        self.inset.scene(scn, x, d, app, t, z, k)                  # first: this frame's depth image, for the seen / remembered test
+        self.inset.d_now = d
         if self.acp is not None:
             self.acp.scene(scn, x, d, app, t, z, k)
-        self.inset.scene(scn, x, d, app, t, z, k)
+            self.footprint(scn, d, app)
 
     def image(self, im, dr, t, top, bottom, font):
         self.inset.minimal = getattr(self, "minimal", True)
@@ -72,12 +127,12 @@ class ChestDepthInset(overlays.DepthOverlay):
         self.depth = self.ren.render().copy()
 
     def __init__(self):
-        self.e = dict(cam_R=cam_R(), cam_body="torso_link", cam_pos=np.array([0.131, 0.0, 0.259]),
+        self.e = dict(cam_R=cam_R(), cam_body=CAM_BODY, cam_pos=np.array(CAM_POS, float),
                       t=np.zeros(1), depth=np.zeros((1, 45, 80)))
         self.track = "acp_depth"
         R = self.e["cam_R"]
         xa, ya = R @ np.array([0.0, -1.0, 0.0]), R @ np.array([0.0, 0.0, 1.0])
-        self.cameras = [dict(name="realsense_sim", body="torso_link", pos=[0.131, 0.0, 0.259],
+        self.cameras = [dict(name="realsense_sim", body=CAM_BODY, pos=[float(v) for v in CAM_POS],
                              xyaxes=[float(v) for v in np.r_[xa, ya]], fovy=self.FOVY)]
         self.ren = None
         self.legend_text = None

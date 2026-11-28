@@ -18,6 +18,7 @@ DepthOverlay(extra, track)   Hiking / SSR, bottom-right inset:
 from __future__ import annotations
 
 import math
+import os
 
 import mujoco
 import numpy as np
@@ -35,11 +36,20 @@ def _add(scn, kind, size, pos, rgba, mat=None):
     scn.ngeom += 1
 
 
-def height_rgba(h, a=0.55):
-    if h < -0.03:
-        return np.array([0.25, 0.45, 1.0, a], np.float32)
-    u = min(max(h / 0.3, 0.0), 1.0)
-    return np.array([0.2 + 0.8 * u, 0.85 - 0.35 * u, 0.25 - 0.15 * u, a], np.float32)
+def _turbo(x):
+    """Google's Turbo colour map (polynomial fit, x in 0..1): dark blue -> cyan -> green -> yellow -> red -> dark red."""
+    x = min(max(float(x), 0.0), 1.0)
+    r = 0.13572138 + x * (4.61539260 + x * (-42.66032258 + x * (132.13108234 + x * (-152.94239396 + x * 59.28637943))))
+    g = 0.09140261 + x * (2.19418839 + x * (4.84296658 + x * (-14.18503333 + x * (4.27729857 + x * 2.82956604))))
+    b = 0.10667330 + x * (12.64194608 + x * (-60.58204836 + x * (110.36276771 + x * (-89.90310912 + x * 27.34824973))))
+    return np.clip([r, g, b], 0.0, 1.0)
+
+
+def height_rgba(h, a=0.6):
+    """Height-map tile colour by height above the stance foot, Turbo scale (user, 2026-11-27, on the real-depth height plot: "i like
+    this color coding style ... instead of the green yellow tints"): -0.05 m and below dark blue, level ground blue, 0.08 m cyan,
+    0.15 m yellow-green, 0.22 m orange, 0.30 m and above dark red."""
+    return np.array([*_turbo((h + 0.05) / 0.35), a], np.float32)
 
 
 def _quat_mat(q):
@@ -77,6 +87,10 @@ def obstacle_classes(app):
     return cls
 
 
+GREY = np.array([0.30, 0.32, 0.38, 0.85], np.float32)      # a remembered height-map cell (outside the depth camera's view); dark slate,
+#                                                            mostly opaque, so it stands out on light floors (user, 2026-11-27: "a bit of contrast would help")
+
+
 class ACPOverlay:
     legend_text = ("height map: planner's 17 x 11 scan as tiles (green level, orange high, blue below the stance foot) | black dots: "
                    "tracker's 9 x 7 scan | red: side obstacle, pink: 0.10 m margin | ring: planner's next foot landing, square: "
@@ -85,6 +99,7 @@ class ACPOverlay:
     def __init__(self, extra_path):
         self.e = dict(np.load(extra_path))
         self.cls = None
+        self.seen = None        # optional: points (n, 3) -> bool (n,), True where the depth camera sees the point in this frame
 
     def _i(self, t):
         return int(np.clip(np.searchsorted(self.e["t"], t - 0.021), 0, len(self.e["t"]) - 1))
@@ -111,24 +126,67 @@ class ACPOverlay:
                 _add(scn, BOX, [OBST_RES * 0.45] * 2 + [OBST_CAP / 2], [x_, y_, ref_z + OBST_CAP / 2], [0.95, 0.1, 0.1, 0.45])
             elif cc == 1:
                 _add(scn, BOX, [OBST_RES * 0.45] * 2 + [0.003], [x_, y_, ref_z + 0.008], [0.9, 0.2, 0.9, 0.35])
-        # the planner's map: tiles at the scanned heights
-        for (x_, y_), h in zip(e["plan_xy"][i], e["plan_h"][i]):
-            _add(scn, BOX, [0.045, 0.045, 0.003], [x_, y_, h + 0.006], height_rgba(h - ref_z))
-        # the tracker's scan: dots
-        for (x_, y_), h in zip(e["scan_xy"][i], e["scan_h"][i]):
-            _add(scn, SPH, [0.011, 0, 0], [x_, y_, h + 0.012], [0.08, 0.08, 0.1, 1])
+        # the planner's map: tiles at the scanned heights. With a depth camera in the loop (student runs), cells the camera does not
+        # see in this frame are the student's memory of earlier frames: drawn grey (user, 2026-11-27: "Seen versus remembered -
+        # make remembered cells greyed out"). No comparison with the true terrain is drawn (privileged, not on the robot).
+        P = np.c_[e["plan_xy"][i], e["plan_h"][i]]
+        vis = self.seen(P) if self.seen is not None else np.ones(len(P), bool)
+        for (x_, y_, h), v in zip(P, vis):
+            _add(scn, BOX, [0.045, 0.045, 0.003], [x_, y_, h + 0.006], height_rgba(h - ref_z) if v else GREY)
+        # the tracker's scan: dots (grey where remembered)
+        S = np.c_[e["scan_xy"][i], e["scan_h"][i]]
+        vis = self.seen(S) if self.seen is not None else np.ones(len(S), bool)
+        for (x_, y_, h), v in zip(S, vis):
+            _add(scn, SPH, [0.011, 0, 0], [x_, y_, h + 0.012], [0.08, 0.08, 0.1, 1] if v else [0.75, 0.76, 0.8, 0.9])
         # contacts: planned next landing (ring) and physics stance (square)
         for f in range(2):
-            if e["occ"][i][f] > 0.5:
-                px, py, pz = e["tgt_w"][i][f]
-                for a in np.linspace(0, 2 * np.pi, 14, endpoint=False):
-                    _add(scn, SPH, [0.012, 0, 0], [px + 0.07 * math.cos(a), py + 0.07 * math.sin(a), pz + 0.02], FOOT[f])
+            if e["occ"][i][f] > 0.5:                              # the planned landing: a filled disc with a black border (user,
+                px, py, pz = e["tgt_w"][i][f]                     # 2026-11-27: "full circles instead of those circular line of small dots")
+                _add(scn, CYL, [0.075, 0.003, 0], [px, py, pz + 0.020], [0.0, 0.0, 0.0, 1.0])     # black border (opaque, under)
+                _add(scn, CYL, [0.062, 0.003, 0], [px, py, pz + 0.026], FOOT[f])
             if load[f] > 20.0:
                 q = feet[f]
                 _add(scn, BOX, [0.025, 0.025, 0.012], [q[0], q[1], float(app.height(q[0], q[1])) + 0.03], FOOT[f] * np.array([0.5, 0.5, 0.5, 1], np.float32))
 
     def image(self, im, dr, t, top, bottom, font):
         pass
+
+
+def depth_height_rgb(dep, near=0.3, far_valid=6.0, hfov=87.0, vfov=58.0, rng=np.random.default_rng(0)):
+    """A depth image (z, metres) -> RGB uint8 coloured by height above the floor plane fitted in it (RANSAC on the upper part of
+    the view), Turbo from -0.03 m (dark blue) through the floor (blue) to 0.30 m (dark red); no return black (user, 2026-11-27:
+    the depth inset in the same style as the real-depth height plots). None if no floor is found."""
+    H, W = dep.shape
+    fx, fy = W / 2 / np.tan(np.radians(hfov / 2)), H / 2 / np.tan(np.radians(vfov / 2))
+    u, v = np.meshgrid(np.arange(W) + 0.5, np.arange(H) + 0.5)
+    P = np.stack([dep, -(u - W / 2) / fx * dep, -(v - H / 2) / fy * dep], -1)
+    ok = (dep > near) & (dep < 3.5) & (v < 0.65 * H)
+    cand = P[ok][:: max(1, int(ok.sum() // 3000))]
+    if len(cand) < 50:
+        return None
+    best, bn = 0, None
+    for _ in range(60):
+        a, b, c = cand[rng.choice(len(cand), 3, replace=False)]
+        n = np.cross(b - a, c - a); L = np.linalg.norm(n)
+        if L < 1e-9: continue
+        n = n / L; d0 = -n @ a
+        k = int((np.abs(cand @ n + d0) < 0.02).sum())
+        if k > best: best, bn = k, (n, d0)
+    if bn is None or best < 0.3 * len(cand):
+        return None
+    n, d0 = bn
+    if d0 < 0: n, d0 = -n, -d0
+    rgb = (_turbo_arr((P @ n + d0 + 0.03) / 0.33) * 255).astype(np.uint8)
+    rgb[(dep < near) | (dep > far_valid)] = 0
+    return rgb
+
+
+def _turbo_arr(x):
+    x = np.clip(x, 0.0, 1.0)
+    r = 0.13572138 + x * (4.61539260 + x * (-42.66032258 + x * (132.13108234 + x * (-152.94239396 + x * 59.28637943))))
+    g = 0.09140261 + x * (2.19418839 + x * (4.84296658 + x * (-14.18503333 + x * (4.27729857 + x * 2.82956604))))
+    b = 0.10667330 + x * (12.64194608 + x * (-60.58204836 + x * (110.36276771 + x * (-89.90310912 + x * 27.34824973))))
+    return np.clip(np.stack([r, g, b], -1), 0.0, 1.0)
 
 
 def _cmap(u):
@@ -175,8 +233,11 @@ class DepthOverlay:
         from PIL import Image
         dep = self.depth
         valid = (dep >= self.NEAR) & (dep <= 6.0)
-        rgb = _cmap((dep - self.NEAR) / (self.FAR - self.NEAR))
-        rgb[~valid] = 0
+        rgb = depth_height_rgb(dep, self.NEAR) if os.environ.get("RENDER_DEPTH_STYLE", "height") == "height" else None
+        hstyle = rgb is not None                                # height above the floor (Turbo), else the old distance colours
+        if not hstyle:
+            rgb = _cmap((dep - self.NEAR) / (self.FAR - self.NEAR))
+            rgb[~valid] = 0
         W, H = im.size
         sw = int(round(W * 0.31))
         sh = int(round(sw * self.RH / self.RW))
@@ -188,8 +249,15 @@ class DepthOverlay:
         if getattr(self, "minimal", False):                    # RENDER_MINIMAL (render.py): the depth view, a tiny label, the bar
             y0 = bottom - 8 - 22 - sh
             dr.rectangle((x0 - 4, y0 - 18, W - 4, bottom - 4), fill=(15, 18, 24))
-            dr.text((x0, y0 - 17), "depth", fill=(230, 230, 230), font=font)
+            dr.text((x0, y0 - 17), "depth: height above floor" if hstyle else "depth", fill=(230, 230, 230), font=font)
             im.paste(big, (x0, y0))
+            if hstyle:
+                ramp = (_turbo_arr(np.linspace(0, 1, sw)) * 255).astype(np.uint8)[None].repeat(6, 0)
+                im.paste(Image.fromarray(ramp), (x0, y0 + sh + 2))
+                for cm in (0, 10, 20, 30):
+                    xx = x0 + int((cm / 100 + 0.03) / 0.33 * (sw - 1))
+                    dr.text((xx - 10, y0 + sh + 8), "%d cm" % cm, fill=(230, 230, 230), font=font)
+                return
             ramp = _cmap(np.linspace(0, 1, sw))[None].repeat(6, 0)
             im.paste(Image.fromarray(ramp), (x0, y0 + sh + 2))
             for mtr in (0.5, 1, 2, 3):
@@ -207,7 +275,7 @@ class DepthOverlay:
         dr.text((x0 + tw + 8, ty + 18), "%d x %d px, as fed" % (pin.shape[1], pin.shape[0]), fill=(200, 210, 220), font=font)
         dr.text((x0 + tw + 8, ty + 36), "white near, black far", fill=(200, 210, 220), font=font)
         # the RealSense-style view
-        dr.text((x0, y0 - 38), "simulated RealSense depth, chest, 87x58 deg", fill=(240, 240, 240), font=font)
+        dr.text((x0, y0 - 38), "simulated RealSense depth, %s, 87x58 deg" % os.environ.get("ACPD_CAM_MOUNT", "chest"), fill=(240, 240, 240), font=font)
         dr.text((x0, y0 - 20), "black: no return (< 0.3 m or > 6 m)", fill=(200, 210, 220), font=font)
         im.paste(big, (x0, y0))
         ramp = _cmap(np.linspace(0, 1, sw))[None].repeat(8, 0)

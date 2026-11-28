@@ -71,8 +71,9 @@ def main():
                 S = env.state()
                 if mode == "planner":
                     scan17 = env._scan(S[0], S[1], env.gx_c, env.gy_c)
-                    tgt, occ = pl.decode(ao[:, :H], ao[:, -3:], scan17)
-                    ao = torch.cat((ao[:, :H + 63], tgt.flatten(1), ao[:, -3:]), -1)
+                    G0 = H + 63 + 27                                    # goal at G0..G0+3; the arm command (acp/arms.py, 28) after it
+                    tgt, occ = pl.decode(ao[:, :H], ao[:, G0:G0 + 3], scan17)
+                    ao = torch.cat((ao[:, :H + 63], tgt.flatten(1), ao[:, G0:]), -1)
                 else:
                     tgt = ao[:, H + 63:H + 63 + 27].reshape(N, 9, 3); occ = (tgt.norm(dim=-1) > 0).float()
                 # foot targets (bodies 0, 1) to the world: p + Hyaw @ t

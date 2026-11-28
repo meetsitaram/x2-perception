@@ -34,6 +34,12 @@ list every place the implementation still differs from the paper, with the reaso
 
 **Report what goes wrong (user, 2026-11-12).** Every report to the coordinator says what went wrong since the last one, the evidence, and how you are addressing it, as well as what is running; the coordinator logs findings in `docs/FINDINGS.md`. Write the same into your state file, since only one hand-back per turn reaches the coordinator.
 
+## Switches: every environment variable you add goes into `models/acp/SWITCHES.md` in the same change (user, 2026-11-28)
+User: "make sure to list all these kind of switches in some common config file so we don't forget to clean them up later". Each row: default, what the run sets, why, since when, keep / experiment / temporary and when to clean it up.
+
+## Simulator bugs: read `docs/TROUBLESHOOTING_SIM.md` before any terrain, import or env change (user, 2026-11-28)
+User: "fix these weird sim bugs and add to our troubleshooting docs so we don't repeat again". Height-field edges, non-colliding per-world geoms, stale label caches, spawns on narrow footing and generator gaps each stalled training silently for hours to days. Every terrain/data change goes through that file's checklist (per-family `fault_by_family` near 0 % faults, one replay per changed family) before a restart; a level that stops rising is a simulator suspect first. Anything a foot can touch with a vertical edge is a real geom, never only height-field cells.
+
 ## Token efficiency: read `agentic/docs/TOKEN_EFFICIENCY.md` first (user, 2026-11-12)
 Before anything else in a session, read `agentic/docs/TOKEN_EFFICIENCY.md` (about 50 lines) and follow it. In one line: cost is your
 context size times your number of turns, so read narrowly, keep command output out of your context, never wait in a loop of

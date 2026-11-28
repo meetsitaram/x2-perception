@@ -110,7 +110,7 @@ def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, bac
     t, z = _tile(ttype, tile_id)
     i = t["index"]
     labels = [str(s) for s in z["labels"]]
-    boxes, beam_lines, stair_pts = [], [], []
+    boxes, beam_lines, stair_pts, box_zones = [], [], [], []
     for k in range(int(z["box_start"][i]), int(z["box_start"][i + 1])):
         lab = labels[int(z["box_label"][k])]
         c, h, q = z["box_center"][k].astype(float), z["box_half"][k].astype(float), z["box_quat"][k].astype(float)
@@ -120,11 +120,17 @@ def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, bac
             a, b = c + R[:, ax] * h[ax], c - R[:, ax] * h[ax]
             beam_lines.append(dict(name="beam %d" % len(beam_lines), a=[float(a[0]), float(a[1])], b=[float(b[0]), float(b[1])],
                                    slanted=not bool(z["box_in_raster"][k]), top=float(c[2] + abs(R[2]) @ h)))
-        if lab == "stair_step":
+        if bool(z["box_in_raster"][k]) and lab in ("block", "stone"):   # blocks and stepping stones in the raster: their faces count as
+            e = np.abs(R) @ h                                          # side hits too (user, 2026-11-27: "with minimal stumbles")
+            box_zones.append(dict(cls=lab, rect=[float(c[0] - e[0] - 0.03), float(c[1] - e[1] - 0.03), float(c[0] + e[0] + 0.03), float(c[1] + e[1] + 0.03)]))
+        if lab in ("stair_step", "stair_zone"):          # stair_zone: a marker of where a flight is (terrain-park real_stairs, gauntlet)
             e = np.abs(R) @ h
             stair_pts += [c - e, c + e]
-        if not bool(z["box_in_raster"][k]) and int(z["box_role"][k]) > 0:
-            boxes.append(dict(center=c.tolist(), half=h.tolist(), quat=q.tolist(), geom=k, label=lab, cls="4x4" if lab == "beam" else None))
+        if not bool(z["box_in_raster"][k]) and int(z["box_role"][k]) > 0 and lab != "stair_zone":     # stair_zone: a marker, never geometry
+            boxes.append(dict(center=c.tolist(), half=h.tolist(), quat=q.tolist(), geom=k, label=lab, cls="4x4" if lab == "beam" else ("stair" if lab == "stair_step" else ("bush" if lab == "bush" else None))))   # stair_step boxes: overhanging boards (nosed_stairs)
+            if "box_mass" in z.files and float(z["box_mass"][k]) > 0:      # a loose object: its own body with this mass (eval/x2.py)
+                boxes[-1].update(mass=float(z["box_mass"][k]), friction=float(z["box_friction"][k]), cls="loose",
+                                 shape="cylinder" if int(z["box_shape"][k]) == 1 else "box")
     wedge_pts = []
     mlab = [labels[int(v)] for v in z["mesh_label"]]
     for mth in range(int(z["mesh_start"][i]), int(z["mesh_start"][i + 1])):
@@ -138,6 +144,7 @@ def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, bac
         if pts:
             P = np.array(pts)
             zones.append(dict(cls=cls, rect=[float(P[:, 0].min() - 0.05), float(P[:, 1].min() - 0.05), float(P[:, 0].max() + 0.05), float(P[:, 1].max() + 0.05)]))
+    zones += box_zones
     r = t["routes"][route]
     rw = [list(w[:2]) if isinstance(w, (list, tuple)) else [w["x"], w["y"]] for w in r["waypoints"]]
     if via:
@@ -172,15 +179,35 @@ def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, bac
         P = np.vstack((P, P[-2::-1]))
     # waypoints at most 1.2 m apart, so progress is seen and a stall is caught on long legs
     way, far_wp = [], None
+    # turns in place (terrain-park add_turns_in_place.py; user, 2026-11-26): after route waypoint k, stand 1 s facing face_deg
+    turn_at = {}
+    if not (reverse or skip is not None or upto is not None or back or via):
+        # each turn spot `at` lies on the leg P[k+1] -> P[k+2] (k = after_waypoint, P[0] = the start): insert it into the polyline
+        ins = sorted(((int(q["after_waypoint"]) + 1, q) for q in r.get("turns_in_place", [])), key=lambda e: (e[0], np.linalg.norm(np.subtract(e[1].get("at", P[e[0]]), P[e[0]]))))
+        PP, off = [list(p_) for p_ in P], 0
+        for (j0, q) in ins:
+            if "at" in q:
+                PP.insert(j0 + 1 + off, [float(q["at"][0]), float(q["at"][1])]); off += 1
+                turn_at[j0 + off] = float(q["face_deg"])
+            else:
+                turn_at[j0 + off] = float(q["face_deg"])
+        P = np.array(PP, float)
+    turn_wp = {}
     for k, (a, b) in enumerate(zip(P[:-1], P[1:])):
         n = max(1, int(math.ceil(np.linalg.norm(b - a) / 1.2)))
         way += [a + (b - a) * (j + 1) / n for j in range(n)]
         if far is not None and k + 1 == far:
             far_wp = len(way) - 1
+        if k + 1 in turn_at:
+            way.append(b.copy()); turn_wp[len(way) - 1] = turn_at[k + 1]
     from harness import _seg_cross
     need = [dict(name=b["name"], a=b["a"], b=b["b"]) for b in beam_lines
             if any(_seg_cross(p, q, b["a"], b["b"]) is not None for p, q in zip(P[:-1], P[1:]))]
+    if t.get("cross_rule") is False:                         # a pile (terrain-park beam_pile): stepping onto beams is allowed, no "went round"
+        need = []
     extra = dict(beams=need, beam_lines=beam_lines, zones=zones, tile=tile_id, tile_route=route, level=t["level"], realised=t["realised"])
+    if float(t.get("pit_depth_m") or 0) >= 0.6:               # stepping stones over a deep pit: a foot on the pit floor ends the walk (harness)
+        extra["pit_depth"] = float(t["pit_depth_m"])
     g = z["height"][i].astype(float)
     c0 = z["cell0_center"] if "cell0_center" in z.files else np.array([-3.99, -3.99])
     if scan_boxes:
@@ -189,10 +216,22 @@ def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, bac
         extra["scan"] = "walk raster only"
     course = Course("ladder:" + name, g, float(c0[0]), float(c0[1]), float(z["resolution"]) if "resolution" in z.files else 0.02, boxes,
                   [float(P[0, 0]), float(P[0, 1]), math.degrees(yaw)],
-                  [wp(float(p[0]), float(p[1]), hold=(1.0 if k in (len(way) - 1, far_wp) else 0.0),
+                  [wp(float(p[0]), float(p[1]), hold=1.0, heading=turn_wp[k], tol=20, name="turn in place to %.0f deg, stand 1 s" % turn_wp[k])
+                   if k in turn_wp else
+                   wp(float(p[0]), float(p[1]), hold=(1.0 if k in (len(way) - 1, far_wp) else 0.0),
                       name=("far end: stand 1 s, then turn back" if k == far_wp else None)) for k, p in enumerate(way)], name, extra)   # ends at a station
     if scan_boxes:
         add_scan_raster(course)
+    if t.get("scan_top") and "height_top" in z.files:          # boards over the stair body (terrain-park nosed_stairs): the scan reads their tops
+        sg = z["height_top"][i].astype(float)
+        if course.padded_m > 0:                                  # the same flat pad as the walk grid
+            n_ = (course.nx - sg.shape[0]) // 2
+            sg = np.pad(sg, n_, mode="constant", constant_values=float(course.grid[0, 0]))
+        if scan_boxes:
+            sg = np.maximum(sg, course.scan_grid)
+        course.scan_grid = sg
+        course.scan_height = lambda x, y: sg[course.cell(x, y)]
+        extra["scan"] += "; tops from height_top (overhanging boards)"
     return course
 
 

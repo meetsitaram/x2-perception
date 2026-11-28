@@ -114,7 +114,15 @@ class Dataset:
         self.motion = m = MotionLib(clips, self.kin, dev)
         hmap = os.path.join(cfg["dir"], cfg["hmap"]) if cfg.get("hmap") else ""
         self.terrain = Terrain(m.names, props, dev, hmap)
-        self.x2 = build_x2(plant, prop_slots=self.terrain.slot_half or None, raster=self.terrain.raster, foot_terrain=True)
+        # physics raster (cfg "hmap_phys", 2026-11-27): the floor and what is low; tall things (walls, rails, posts ...) are
+        # per-world boxes (cfg "wall_slots", goal tiles' "tile_walls"). The scan raster (cfg "hmap": everything) stays what
+        # the height scans read, so walls and rails are seen as before.
+        raster_phys = self.terrain.raster
+        if cfg.get("hmap_phys"):
+            zp = np.load(os.path.join(cfg["dir"], cfg["hmap_phys"]))
+            raster_phys = dict(x0=float(zp["x0"]), y0=float(zp["y0"]), res=float(zp["res"]), grid=np.nan_to_num(np.maximum(zp["grid"], 0.0)).astype(np.float32))
+        self.wall_slots = int(cfg.get("wall_slots", 0)) if cfg.get("hmap_phys") else 0
+        self.x2 = build_x2(plant, prop_slots=self.terrain.slot_half or None, raster=raster_phys, foot_terrain=True, wall_slots=self.wall_slots)
         self.link_idx = self.kin.body_index(list(LINKS))
         self.point = torch.tensor(POINT, device=dev)
         self.corners = torch.tensor(SOLE_CORNERS, device=dev)
@@ -125,7 +133,11 @@ class Dataset:
         for si, s in enumerate(cfg["sets"]):
             mask = sid == si
             ln = m.clip_len.float() * mask
-            w += float(s["weight"]) * ln / ln.sum().clamp(min=1)
+            mult = 1.0                                              # focus: ACP_SET_W_MULT="name part:factor,.." (the forked focus run)
+            for kv in [x for x in os.environ.get("ACP_SET_W_MULT", "").split(",") if x]:
+                if kv.split(":")[0] in s["pkl"]:
+                    mult = float(kv.split(":")[1])
+            w += mult * float(s["weight"]) * ln / ln.sum().clamp(min=1)
         self.clip_w = w / w.sum()
         self.clip_set = sid
         self.set_names = [s["pkl"].replace(".pkl", "") for s in cfg["sets"]]
@@ -165,11 +177,23 @@ class Dataset:
         K = max(len(t["route"]) for t in gt["tiles"])
         self.goal_wp = torch.zeros(C, K, 5, device=dev)
         self.goal_n = torch.zeros(C, dtype=torch.long, device=dev)
+        tw = gt.get("tile_walls") or {}
+        self.wall_slots = getattr(self, "wall_slots", 0) if tw else 0
+        park = torch.tensor([0.0, 0.0, -50.0, 0.01, 0.01, 0.01, 1.0, 0.0, 0.0, 0.0], device=dev)       # an unused slot: a 2 cm box 50 m down
+        self.goal_walls = park.repeat(C, max(self.wall_slots, 1), 1)
         self.goal_vmax = torch.full((C,), 2.0, device=dev)
         self.goal_level = torch.full((C,), -1, dtype=torch.long, device=dev)
         self.goal_family = torch.full((C,), -1, dtype=torch.long, device=dev)
         self.stand_root_h = float(gt["stand_root_h"])
-        pools = [[[] for _ in range(10)] for _ in self.goal_families]
+        # levels per family: 10, stepping stones 20 (user, 2026-11-28: "For these like 20 levels of difficulty"); the curriculum
+        # clamps each family at its own top level (env goal_nlev)
+        nlev = {f: 10 for f in self.goal_families}
+        for t in gt["tiles"]:
+            if t["family"] in nlev:
+                nlev[t["family"]] = max(nlev[t["family"]], int(t["level"]) + 1)
+        LM = max(nlev.values())
+        self.goal_nlev = torch.tensor([nlev[f] for f in self.goal_families], dtype=torch.long, device=dev)
+        pools = [[[] for _ in range(LM)] for _ in self.goal_families]
         for c, n in enumerate(m.names):
             t = by.get(n)
             if t is None:
@@ -181,14 +205,27 @@ class Dataset:
             self.goal_n[c] = len(r)
             self.goal_vmax[c] = float(t["v_max"])
             self.goal_level[c] = int(t["level"])
+            W = tw.get((t.get("info") or {}).get("tile_id"), []) if self.wall_slots else []
+            if W:                                                         # the tile's tall boxes; if more than the slots, those nearest the route
+                W = torch.tensor(W, device=dev, dtype=torch.float32)
+                if len(W) > self.wall_slots:
+                    dmin = (W[:, None, :2] - torch.cat((torch.tensor([t["spawn"][:2]], device=dev), r[:, :2]))[None]).norm(dim=-1).amin(1)
+                    W = W[dmin.argsort()[: self.wall_slots]]
+                self.goal_walls[c, :len(W)] = W
             f = self.goal_families.index(t["family"])
             self.goal_family[c] = f
-            pools[f][int(t["level"])].append(c)
+            # focus: ACP_GOAL_TURN_REPEAT=n puts a route with a turn in place (two consecutive waypoints at one spot, the second a
+            # station with another heading) n times into its level's pool, so it is drawn n times as often
+            rt_ = t["route"]
+            is_turn = any(abs(a_[0] - b_[0]) < 1e-3 and abs(a_[1] - b_[1]) < 1e-3 and b_[4] > 0.5 for a_, b_ in zip(rt_[:-1], rt_[1:]))
+            pools[f][int(t["level"])] += [c] * (int(os.environ.get("ACP_GOAL_TURN_REPEAT", "1")) if is_turn else 1)
         P = max(len(p) for fam in pools for p in fam)
-        self.goal_pool = torch.zeros(len(pools), 10, P, dtype=torch.long, device=dev)
-        self.goal_pool_n = torch.zeros(len(pools), 10, dtype=torch.long, device=dev)
+        self.goal_pool = torch.zeros(len(pools), LM, P, dtype=torch.long, device=dev)
+        self.goal_pool_n = torch.zeros(len(pools), LM, dtype=torch.long, device=dev)
         for f, fam in enumerate(pools):
             for l, p in enumerate(fam):
+                if l >= int(self.goal_nlev[f]):
+                    continue
                 assert p, f"no goal tile for family {self.goal_families[f]} level {l}"
                 self.goal_pool[f, l, :len(p)] = torch.tensor(p, device=dev)
                 self.goal_pool_n[f, l] = len(p)

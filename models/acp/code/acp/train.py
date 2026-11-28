@@ -18,6 +18,7 @@ import torch.nn as nn
 
 from acp.data import Dataset
 from acp import planner as P
+from acp import arms as ARMS
 from acp.env import DT, AcpEnv, G, W
 
 # Table S6
@@ -141,7 +142,17 @@ def main():
         latest_src = latest
     if (args.resume or args.init) and os.path.exists(latest_src):
         ck = torch.load(latest_src, map_location=dev)
-        ac.load_state_dict(ck["model"]); opt.load_state_dict(ck["opt"])
+        st = ck["model"]; wide = False
+        for key, nm, dim in (("actor", "an", env.actor_dim), ("critic", "cn", env.critic_dim)):   # arm command: wider inputs
+            pad = ARMS.widen(st, key, dim)
+            if pad:
+                wide = True
+                st[nm + ".mean"] = torch.cat((st[nm + ".mean"], torch.zeros(pad, device=dev))); st[nm + ".var"] = torch.cat((st[nm + ".var"], torch.ones(pad, device=dev)))
+        ac.load_state_dict(st)
+        if wide:
+            print(f"[resume] inputs widened to actor {env.actor_dim} / critic {env.critic_dim} (arm command, new columns zero); fresh Adam state", flush=True)
+        else:
+            opt.load_state_dict(ck["opt"])
         lr, it0 = ck["lr"], ck["it"]
         env.phase.copy_(ck["phase"]) if ck["phase"].shape == env.phase.shape else env.phase.fill_(float(ck["phase"].mean()))
         print(f"[resume] {latest_src} at iteration {it0}, lr {lr:.2e}, mean phase {float(env.phase.mean()):.3f}", flush=True)
@@ -209,10 +220,36 @@ def main():
         vfs, vfs_n = mlp(env.goal_critic_dim, 1).to(dev), Norm(env.goal_critic_dim).to(dev)
         vopt = torch.optim.Adam(vfs.parameters(), lr=1e-3)
         if ck is not None and ck.get("vfs") is not None:
-            vfs.load_state_dict(ck["vfs"]); vfs_n.load_state_dict(ck["vfs_norm"]); vopt.load_state_dict(ck["vopt"])
+            vs, vn = dict(ck["vfs"]), dict(ck["vfs_norm"])
+            pad = 0
+            if vs["0.weight"].shape[1] < env.goal_critic_dim:            # arm command: wider V_fs input
+                pad = env.goal_critic_dim - vs["0.weight"].shape[1]
+                vs["0.weight"] = torch.cat((vs["0.weight"], torch.zeros(vs["0.weight"].shape[0], pad, device=dev)), 1)
+                vn["mean"] = torch.cat((vn["mean"], torch.zeros(pad, device=dev))); vn["var"] = torch.cat((vn["var"], torch.ones(pad, device=dev)))
+            vfs.load_state_dict(vs); vfs_n.load_state_dict(vn)
+            if not pad:
+                vopt.load_state_dict(ck["vopt"])
             s3_start = ck.get("s3_start", it0)
             if ck.get("g_level") is not None and ck["g_level"].shape[0] == N:
-                env.g_level.copy_(ck["g_level"]); env.g_ema.copy_(ck["g_ema"])
+                fams = list(env.data.goal_families)
+                old = ck.get("goal_families") or [f for f in fams if f not in ARMS.NEW_V5_FAMILIES]
+                k = torch.cumsum(gm.long(), 0) - 1               # the checkpoint's env -> family layout: saved (g_fam), else round-robin
+                gf_old = ck["g_fam"].to(dev) if ck.get("g_fam") is not None else torch.where(gm, k % len(old), torch.zeros_like(k))
+                if old == fams and bool((gf_old == env.g_fam).all()):
+                    env.g_level.copy_(ck["g_level"]); env.g_ema.copy_(ck["g_ema"])
+                else:                                             # families changed (2026-11-27: extended_v5 added 8): per family by
+                    # or the layout changed (ACP_GOAL_FAM_W): per family by name; new families start at level 0.
+                    # Levels are spread as in the checkpoint (sampled from the family's old envs), not set to the mean.
+                    lv0, em0 = ck["g_level"].to(dev).float(), ck["g_ema"].to(dev)
+                    env.g_level.zero_(); env.g_ema.zero_()
+                    for fi, fname in enumerate(fams):
+                        if fname in old:
+                            sel_o = gm & (gf_old == old.index(fname)); sel_n = gm & (env.g_fam == fi)
+                            io, in_ = sel_o.nonzero().flatten(), sel_n.nonzero().flatten()
+                            if len(io) and len(in_):
+                                pick = io[torch.arange(len(in_), device=dev) % len(io)]
+                                env.g_level[in_] = lv0[pick].long(); env.g_ema[in_] = em0[pick]
+                    print(f"[stage 3] goal families changed ({len(old)} -> {len(fams)}): levels carried by name, new start at 0", flush=True)
         print(f"[stage 3] goal envs {int(gm.sum())} of {N}, families {env.data.goal_families}, stage-3 start iteration {s3_start}, "
               f"warm-up {args.s3_warmup}, V_fs input {env.goal_critic_dim}", flush=True)
     pstat = dict(aff=0.0, occ=0.0, new=0, updates=0)
@@ -315,6 +352,9 @@ def main():
                     it_p_done.index_add_(0, info["set"], (info["done_mask"] & env.probe).float()); it_p_fin.index_add_(0, info["set"], (info["finished_mask"] & env.probe).float())
                 if args.stage == 3:
                     for k in ("goal_done", "goal_success", "goal_fall", "goal_wp"):
+                        it_acc[k] = it_acc.get(k, 0.0) + info[k]
+                for k in ("hs_adm", "hs_clean"):                          # clean hindsight (ACP_CLEAN_HINDSIGHT): admitted vs successful
+                    if k in info:
                         it_acc[k] = it_acc.get(k, 0.0) + info[k]
                 ep["done"] += float(info["done"]); ep["term"] += float(info["term"]); ep["fin"] += float(info["finished"]); ep["bad"] += float(info["bad"])
                 set_done.index_add_(0, info["set"], info["done_mask"].float()); set_fin.index_add_(0, info["set"], info["finished_mask"].float())
@@ -438,11 +478,17 @@ def main():
             lv = env.g_level[gm].float()
             mrow.update({"stage3/iteration": n - s3_start, "stage3/warmup": int(warm), "goal/episodes": int(fa["goal_done"]),
                          "goal/success": round(fa["goal_success"] / gd, 4), "goal/fall": round(fa["goal_fall"] / gd, 4),
+                         **({"hindsight/clean_share": round(fa["hs_clean"] / max(fa["hs_adm"], 1.0), 4), "hindsight/clean_episodes": int(fa["hs_clean"])} if "hs_adm" in fa else {}),
                          "goal/waypoint_index_mean": round(fa["goal_wp"] / STEPS, 3), "goal/level_mean": round(float(lv.mean()), 3),
                          "ppo/value_loss_goal": round(float(torch.stack(vgl).mean()), 5) if vgl else None})
+            if getattr(env.rec, "fam_of", None) is None and hasattr(env.data, "goal_family"):
+                env.rec.fam_of = env.data.goal_family                     # clip -> goal family (-1 = not a goal tile)
+            fe, fs = getattr(env.rec, "fam_ep", None), getattr(env.rec, "fam_succ", None)
             for fi, fname in enumerate(env.data.goal_families):
                 sel = gm & (env.g_fam == fi)
                 mrow["goal/level/" + fname] = round(float(env.g_level[sel].float().mean()), 3)
+                if fe is not None and fi < len(fe):                       # successes handed to the planner's buffer (cumulative since start)
+                    mrow["planner/recorded_successes/" + fname] = int(fs[fi]); mrow["planner/recorded_episodes/" + fname] = int(fe[fi])
             for k in G:
                 mrow["raw/goal/" + k] = round(fa.get("goal/" + k, 0.0) / STEPS, 6)
                 mrow["weighted/goal/" + k] = round(DT * G[k] * fa.get("goal/" + k, 0.0) / STEPS, 6)
@@ -518,7 +564,7 @@ def main():
                       planner_arch=args.planner_arch if pl is not None else None, s2_start=s2_start, x2_exclude_pairs=os.environ.get("X2_EXCLUDE_PAIRS", ""), eta_hold=eta_hold, gate_base=gate_base, gate_signal=args.gate_signal,
                       vfs=vfs.state_dict() if vfs is not None else None, vfs_norm=vfs_n.state_dict() if vfs_n is not None else None,
                       vopt=vopt.state_dict() if vopt is not None else None, s3_start=s3_start,
-                      g_level=env.g_level.clone() if args.stage == 3 else None, g_ema=env.g_ema.clone() if args.stage == 3 else None,
+                      g_level=env.g_level.clone() if args.stage == 3 else None, g_fam=env.g_fam.clone() if args.stage == 3 else None, g_ema=env.g_ema.clone() if args.stage == 3 else None, goal_families=list(env.data.goal_families) if args.stage == 3 else None,
                       goal_share=args.goal_share if args.stage == 3 else None)
             if save_num:
                 path = os.path.join(args.run, f"ckpt_{n:06d}.pt")

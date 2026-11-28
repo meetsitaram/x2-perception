@@ -77,11 +77,12 @@ def main():
                 if mode.startswith("planner_contacts"):
                     S = env.state()
                     scan17 = env._scan(S[0], S[1], env.gx_c, env.gy_c)
-                    tgt, occ = pl.decode(ao[:, :H], ao[:, -3:], scan17)
-                    ao = torch.cat((ao[:, :H + 63], tgt.flatten(1), ao[:, -3:]), -1)
+                    G0 = H + 63 + 27                                    # goal at G0..G0+3; the arm command (acp/arms.py, 28) after it
+                    tgt, occ = pl.decode(ao[:, :H], ao[:, G0:G0 + 3], scan17)
+                    ao = torch.cat((ao[:, :H + 63], tgt.flatten(1), ao[:, G0:]), -1)
                     if step < 50 and not fall:
                         rec["qpos"].append(env.qpos[0].clone().numpy()); rec["qvel"].append(env.qvel[0].clone().numpy())
-                        rec["planner_proprio_history"].append(ao[0, :H].numpy()); rec["planner_goal"].append(ao[0, -3:].numpy())
+                        rec["planner_proprio_history"].append(ao[0, :H].numpy()); rec["planner_goal"].append(ao[0, G0:G0 + 3].numpy())
                         rec["planner_scan_17x11"].append(scan17[0].numpy()); rec["planner_targets"].append(tgt[0].numpy())
                         rec["planner_occupancy"].append(occ[0].numpy()); rec["actor_input"].append(ao[0].numpy())
                 a = ac.actor(ac.an(ao))

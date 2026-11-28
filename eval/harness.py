@@ -74,7 +74,7 @@ HIT_BASE, HIT_J_W, HIT_J_REF = 0.1, 0.4, 10.0      # penalty of a hit: base + J_
 HIT_D_W, HIT_DV_REF, HIT_TILT_REF = 0.5, 0.30, 10.0  # ... + D_W * min(1, max(pelvis speed change / DV_REF, tilt change / TILT_REF))
 HIT_WINDOW = 0.3         # s after the contact starts: the impact. Peak force, impulse and pelvis disturbance are taken in it
 BEAM_NEAR = 0.12         # m: a face this close to a 4x4's centre line is the 4x4's
-CLASSES = ("4x4", "wedge", "stair")
+CLASSES = ("4x4", "wedge", "stair", "block", "stone", "loose", "bush")   # block / stone / loose / bush added 2026-11-27 (user: "with minimal stumbles"): the extended map's blocks, stepping stones, loose pieces and bushes
 TRAP_DEPTH, TRAP_MIN = 0.01, 0.1      # m, s: a foot "trapped" = a contact deeper than this held at least this long (audit class a/b)
 CLAMP_DEPTH = 0.005                    # m: a head / trunk / limb contact deeper than this in a wall box, held TRAP_MIN, is a clamp
 JLIM_EXCESS = 0.15                     # rad: a joint this far past its limit (MuJoCo's limits are soft); 0.05 until 2026-11-12 21:10 UTC (fired in ~every trial)
@@ -133,12 +133,15 @@ class Trial:
         self.d = mujoco.MjData(self.m)
         self.view = View(x, self.d, app)
         self.pelvis = self.m.body("pelvis").id
+        self.head = self.m.body("head_pitch_link").id   # head-level disturbance (user, 2026-11-26: farther above the floor, shows more)
+        self._hv = np.zeros(6); self.quiet = []; self._qprobe = None
         self.torso = self.m.body("torso_link").id
         self.mass0, self.inertia0 = nominal_mass, nominal_inertia
         self.sub = max(1, int(round(adapter.control_dt / X.SIM_DT)))
         self.path = app.path() if app is not None else np.zeros((1, 2))
         self.beams = app.route.get("beams", []) if app is not None else []      # 4x4 stepovers: every one must be crossed
         self.zones = app.route.get("zones", []) if app is not None else []
+        self.pit = float(app.route.get("pit_depth", 0.0)) if app is not None else 0.0
         self.beam_lines = app.route.get("beam_lines", self.beams) if app is not None else []   # every 4x4, for the side-hit class
         self.wps = app.waypoints if app is not None else []
         self._f6 = np.zeros(6)
@@ -185,7 +188,7 @@ class Trial:
         self.disc_reason, self.strict_fail, self.stations, self.win, self.end_win = None, None, [], [], []
         self.end_breaks, self.end_ok_t = 0, None
         self.short_run = 0.0                                # s of continuous strict stand within SHORT_R of the final station
-        self.weight = float(m.body_mass.sum() * 9.81)
+        self.weight = float(sum(m.body_mass[b] for b in range(m.nbody) if b not in x.loose_bodies) * 9.81)   # the robot's own weight (loose objects are environment)
         self.push_done = []
         self.beam_cross = {b["name"]: [] for b in self.beams}      # times the pelvis path crossed each beam's centre line
         self.prev_xy = d.qpos[:2].copy()
@@ -379,10 +382,15 @@ class Trial:
         d = self.d
         e = dict(kind=kind, side=side, t=round(t, 3), t1=t, force=force, peak_h=fh, impulse=fh * X.SIM_DT,
                  xy=[round(float(pos[0]), 3), round(float(pos[1]), 3)], z=round(float(pos[2]), 3), wp=self.wp,
-                 _v0=d.qvel[:2].copy(), _tilt0=self._tilt(), dv=0.0, dtilt=0.0, pushed=False)
+                 _v0=d.qvel[:2].copy(), _tilt0=self._tilt(), _hv0=self._head_v(), dv=0.0, dtilt=0.0, head_dv=0.0, pushed=False)
         e.update(extra or {})
         self.last_event[key] = e
         self.events.append(e)
+
+    def _head_v(self):
+        """Horizontal linear velocity of the head (world frame, m/s)."""
+        mujoco.mj_objectVelocity(self.m, self.d, mujoco.mjtObj.mjOBJ_BODY, self.head, self._hv, 0)
+        return self._hv[3:5].copy()
 
     def _tilt(self):
         return math.degrees(math.acos(max(-1.0, min(1.0, self.d.xmat[self.pelvis][8]))))
@@ -392,6 +400,17 @@ class Trial:
         since the contact began. A push of the randomised protocol inside the window voids the measurement."""
         d = self.d
         tilt = None
+        hv = self._head_v()
+        # reference: the same head measure over hit-free 0.3 s windows of the walk, one probe started every 1 s
+        q = self._qprobe
+        if q is None and (not self.quiet or d.time - self.quiet[-1][0] >= 1.0) and not any(d.time - e["t"] < HIT_WINDOW + 0.05 for e in self.events[-3:]):
+            self._qprobe = q = [float(d.time), hv.copy(), 0.0]
+        if q is not None:
+            if self.events and self.events[-1]["t"] >= q[0] or any(q[0] - 0.02 <= pt <= q[0] + HIT_WINDOW for pt in self.push_done):
+                self._qprobe = None; self.quiet.append((q[0], None))
+            else:
+                q[2] = max(q[2], float(np.linalg.norm(hv - q[1])))
+                if d.time - q[0] >= HIT_WINDOW: self.quiet.append((q[0], q[2])); self._qprobe = None
         for e in reversed(self.events):
             if d.time - e["t"] > HIT_WINDOW + 0.05:
                 break
@@ -399,6 +418,7 @@ class Trial:
                 tilt = self._tilt() if tilt is None else tilt
                 e["dv"] = max(e["dv"], float(np.linalg.norm(d.qvel[:2] - e["_v0"])))
                 e["dtilt"] = max(e["dtilt"], tilt - e["_tilt0"])
+                e["head_dv"] = max(e["head_dv"], float(np.linalg.norm(hv - e["_hv0"])))
                 if any(e["t"] - 0.02 <= pt <= e["t"] + HIT_WINDOW for pt in self.push_done):
                     e["pushed"] = True
 
@@ -452,13 +472,14 @@ class Trial:
         for k in range(d.ncon):
             c = d.contact[k]
             b1, b2 = m.geom_bodyid[c.geom1], m.geom_bodyid[c.geom2]
-            if (b1 == 0) == (b2 == 0):                      # robot against itself (or nothing of the robot)
+            e1, e2 = b1 == 0 or b1 in x.loose_bodies, b2 == 0 or b2 in x.loose_bodies   # environment: the world and loose objects (terrain-park loose_debris)
+            if e1 == e2:                                    # robot against itself, or two things of the environment
                 continue
-            env_geom, body = (c.geom1, b2) if b1 == 0 else (c.geom2, b1)
+            env_geom, body = (c.geom1, b2) if e1 else (c.geom2, b1)
             mujoco.mj_contactForce(m, d, k, self._f6)
             fn = float(self._f6[0])
             fw = c.frame.reshape(3, 3).T @ self._f6[:3]       # the contact force in the world frame (on geom2)
-            if b1 != 0:
+            if not e1:
                 fw = -fw                                      # the force on the robot
             fh = float(math.hypot(fw[0], fw[1]))
             nz = abs(float(c.frame[2]))
@@ -588,6 +609,13 @@ class Trial:
                 fall = "fall: pelvis tilted %.0f deg" % tilt
             elif trunk:
                 fall = "fall: trunk or head on the ground"
+            elif self.pit and any(self.load[b] > 20.0 and self.ground(f[0], f[1]) < 0.15 and f[2] < 0.15 + 0.1 for b, f in zip(x.foot_ids, feet)):
+                # 2026-11-27 fix: the foot itself must be down at the pit floor (ankle within 25 cm of z = 0); the first version tested only
+                # the ground under the ankle, so a loaded foot on a stone's edge with its ankle over a gap (0.6 m up) counted as a fall
+                # stepping stones (user, 2026-11-27): the walks scored as passes went along the pit floor beside the stones. A loaded
+                # foot on the pit floor is a fall. Only on tiles with a pit of 0.6 m or more ("make sure pit floor is deep so robot
+                # doesn't learn to only step on stones even on normal terrain with stones less than 1ft high").
+                fall = "fall: a foot on the pit floor"
             if self.disc_reason is not None:                   # after the end stand: only the strict rule's "still upright"
                 if fall and self.strict_fail is None:
                     self.strict_fail = "%s %.1f s after the end stand" % (fall, d.time - self.end_ok_t)
@@ -662,7 +690,7 @@ class Trial:
         for e in self.events:
             e["dur"] = round(e.pop("t1") - e["t"], 3)
             e["force"] = round(e["force"], 1)
-            e.pop("_v0"); e.pop("_tilt0")
+            e.pop("_v0"); e.pop("_tilt0"); e.pop("_hv0", None); e["head_dv"] = round(e.get("head_dv", 0.0), 3)
             e["peak_h"], e["impulse"], e["dv"], e["dtilt"] = round(e["peak_h"], 1), round(e["impulse"], 3), round(e["dv"], 3), round(max(e["dtilt"], 0.0), 2)
             if e["kind"] in ("foot_side", "shin", "knee") and e.get("cls") in CLASSES:
                 h = hits[e["cls"]]
@@ -705,6 +733,7 @@ class Trial:
                           foot_side_contacts=len(stubs), foot_side_in_swing=sum(e["swing"] for e in stubs),
                           shin=kinds.get("shin", 0), knee=kinds.get("knee", 0), thigh=kinds.get("thigh", 0), arm=kinds.get("arm", 0),
                           trunk=kinds.get("trunk", 0), head=kinds.get("head", 0)),
+            head_dv_quiet=[round(v, 3) for _, v in self.quiet if v is not None],
             events=self.events[:2000], events_dropped=max(0, len(self.events) - 2000), edge_steps=[s for s in steps if s["edge"]][:500],
             final=dict(xy=[round(float(d.qpos[0]), 3), round(float(d.qpos[1]), 3)], pelvis_z=round(float(d.qpos[2]), 3)),
             stop=(self._stop_context() if reason != "success" else None),
@@ -847,7 +876,7 @@ def summarise(results, meta):
 
 
 TRIAL_COLS = ["seed", "outcome", "strict_success", "strict_fail", "success", "clean", "time_s", "sim_time_s", "waypoints", "of", "last_waypoint", "stopped_heading_to",
-              "stopped_section", "sections_completed", "beams_crossed", "side_hits", "side_hits_4x4", "side_hits_wedge", "side_hits_stair",
+              "stopped_section", "sections_completed", "beams_crossed", "side_hits"] + ["side_hits_" + c for c in CLASSES] + [
               "scuffs", "stumble_penalty", "summed_impulse_Ns", "peak_impulse_Ns", "peak_force_N", "landings", "edge_landings",
               "foot_side_all", "shin", "knee", "thigh", "arm", "trunk", "head", "start_dx", "start_dy", "start_dyaw_deg", "friction",
               "mass_scale", "torso_payload_kg", "final_x", "final_y", "final_pelvis_z", "station_travel_1s_m",

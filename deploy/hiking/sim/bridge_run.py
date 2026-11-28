@@ -33,6 +33,7 @@ def _xbody_local(m, d, objtype, objid, res, flg_local):
 
 mujoco.mj_objectVelocity = _xbody_local
 _reset_requested = threading.Event()
+_release_requested = threading.Event()             # "release": drop the gantry band (the deploy node sends it once its policy runs)
 _spawn = [tuple(float(v) for v in os.environ["BRIDGE_SPAWN"].split(","))] if os.environ.get("BRIDGE_SPAWN") else []
 if _spawn:
     _reset_requested.set()
@@ -42,8 +43,19 @@ def _listen():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.bind(("127.0.0.1", RESET_PORT))
     while True:
-        if s.recv(64).strip() == b"reset":
+        msg = s.recv(128).strip()
+        if msg == b"reset":
             _reset_requested.set()
+        elif msg == b"release":
+            _release_requested.set()
+        elif msg == b"spawn clear":                     # forget a chosen place: resets happen where the robot is again
+            _spawn.clear()
+        elif msg.startswith(b"spawn "):                 # "spawn x,y,yaw_deg" (spawn_page.py): where the NEXT reset puts the robot
+            try:
+                _spawn[:] = [tuple(float(v) for v in msg[6:].decode().split(","))]
+                print("[bridge_run] next reset goes to (%.2f, %.2f), yaw %.0f deg" % _spawn[0], flush=True)
+            except Exception as e:
+                print("[bridge_run] bad spawn message %r: %s" % (msg, e), flush=True)
 
 
 def _floor(m, d, x, y, groups):
@@ -111,11 +123,27 @@ def _clearance_test(m, d, q0, quat, margin=0.15):
     return clear
 
 
+def _band_advance(band, pose, yaw):
+    """The bridge's ElasticBand.Advance, holding heading `yaw` instead of 0 (a robot spawned facing elsewhere was twisted back)."""
+    from scipy.spatial.transform import Rotation as R
+    pos, quat, lin_vel, ang_vel = pose[0:3], pose[3:7], pose[7:10], pose[10:13]
+    f = band.kp_pos * (band.point - pos + np.array([0.0, 0.0, band.length])) + band.kd_pos * (0.0 - lin_vel)
+    rot = R.from_euler("z", -yaw) * R.from_quat([quat[1], quat[2], quat[3], quat[0]])
+    rv = R.from_euler("z", yaw).apply(rot.as_rotvec())          # the error, back in the world frame
+    return np.concatenate([f, -band.kp_ang * rv - band.kd_ang * ang_vel])
+
+
 def _patch(cls):
     drain = cls._drain_pending_scene_reset
 
     def drain_and_reset(self):
         # runs on the sim thread once per cycle, frozen or stepping: the one safe place to write mj_data
+        if _release_requested.is_set():
+            _release_requested.clear()
+            band = getattr(self, "elastic_band", None)
+            if band is not None and band.enable:
+                band.enable = False
+                print("[bridge_run] gantry band released (the policy is running)", flush=True)
         if _reset_requested.is_set():
             _reset_requested.clear()
             x0, y0 = float(self.mj_data.qpos[0]), float(self.mj_data.qpos[1])
@@ -126,6 +154,9 @@ def _patch(cls):
                 _spawn.clear()
             mujoco.mj_resetData(self.mj_model, self.mj_data)
             pose = str(getattr(self.args, "init_pose", "default")).replace("-", "_")
+            band = getattr(self, "elastic_band", None)
+            if band is not None and pose.startswith("gantry"):    # hung up again, as at the start (the node starts limp after a reset)
+                band.enable = True
             if pose == "default":
                 self._reset_to_default_pose()
             else:
@@ -138,6 +169,9 @@ def _patch(cls):
             self.mj_data.qpos[0], self.mj_data.qpos[1] = spot[0], spot[1]
             self.mj_data.qpos[2] += spot[2]
             self.mj_data.qpos[3:7] = quat
+            if band is not None:                              # the gantry hangs over the new place and holds the new heading
+                band.point = np.array([spot[0], spot[1], 1.0 + spot[2]])
+                band.Advance = lambda pose, _b=band, _yaw=yaw: _band_advance(_b, pose, _yaw)
             self.mj_data.ctrl[:] = 0.0
             mujoco.mj_forward(self.mj_model, self.mj_data)
             self._first_command_received = False        # frozen until the deploy commands again

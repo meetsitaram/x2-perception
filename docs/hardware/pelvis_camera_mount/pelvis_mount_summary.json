@@ -1,0 +1,65 @@
+{
+ "pitch_deg": 60.0,
+ "depth_origin_pelvis_mm": [
+  91.33,
+  17.5,
+  -28.76
+ ],
+ "camera_back_centre_mm": [
+  80.93,
+  0.0,
+  -10.75
+ ],
+ "screw_holes_on_seat_mm": [
+  [
+   80.93,
+   -22.5,
+   -10.75
+  ],
+  [
+   80.93,
+   22.5,
+   -10.75
+  ]
+ ],
+ "screw": "2 x M3 x 8 socket head from the top face; 5.5 mm of plastic under the head",
+ "volume_cm3": 42.7,
+ "mass_g_pla_100pct": 53.0,
+ "size_robot_frame_mm": [
+  43.0,
+  104.0,
+  38.0
+ ],
+ "print_size_mm": [
+  43.0,
+  104.0,
+  38.0
+ ],
+ "bed_contact_cm2": 31.5,
+ "overhang_needing_support_cm2": 0.5,
+ "tape_area_cm2": 31.1,
+ "block_z_range_mm": [
+  -40.0,
+  -2.0
+ ],
+ "block_y_range_mm": [
+  -52.0,
+  52.0
+ ],
+ "feet_y_mm": [
+  [
+   -47.0,
+   -25.0
+  ],
+  [
+   -9.0,
+   9.0
+  ],
+  [
+   25.0,
+   47.0
+  ]
+ ],
+ "seat_lower_edge_x_mm": 70.1,
+ "tape_mm": 1.1
+}

@@ -157,6 +157,12 @@ stumbles." The success rate is unchanged by this; two numbers are added beside i
 - **Stumble penalty of a trial** = the sum over its events (no cap). **Mean stumble penalty** = its mean over all trials of
   the checkpoint, failed ones included; also given per section (events are booked to the section of the waypoint the robot
   was heading to) and per class.
+- **Head-level disturbance (user, 2026-11-26: "can we do that at head level ? That is farther above the floor and is more
+  disturbance"):** per event also `head_dv`, the largest change of the head's (`head_pitch_link`) horizontal velocity within
+  0.3 s of the contact starting; per trial `head_dv_quiet`, the same measure over hit-free, push-free 0.3 s windows of the walk
+  (one every 1 s), the reference for ordinary gait sway (one perfect-map trial: median 0.36 m/s, 90th percentile 0.63 m/s).
+  A hit is reported as a **jolt** when its `head_dv` is above the 90th percentile of the same run's quiet windows. The pelvis
+  dv / tilt terms above stay as they were (the penalty is unchanged).
 - **Clean success** = a success with no side hit (foot, shin or knee; scuffs allowed) on any 4x4, wedge or stair. **Clean
   success rate** = clean successes / trials, with its 95 % Wilson interval.
 - Also reported: side hits per class (foot, of which in swing; shin or knee; scuffs), per trial and per section.
@@ -455,3 +461,31 @@ Implementation (eval monitor, 2026-11-13, live in the scorer from 16:43 UTC):
   bounded at goal_r toward the waypoint) already command until the 0.20 m disc: unchanged.
 - Thread count: the eval runs single-threaded maths (OMP / MKL / OPENBLAS_NUM_THREADS = 1). A multi-threaded regression run
   changed 3 of the 10 trials (all baseline-adapter); harness.py and regression.py now default these to 1 before numpy loads.
+
+## Extended-map routes as a pass mark (user, 2026-11-27)
+From the ACP extended_v5 fine-tune on, a checkpoint is judged on our apparatus and on the routes of terrain-park extended_v5
+(17 sections: the original nine, stepping stones, nosed stairs, wedge field, 4x4 pile, real-place stairs, loose debris, obstacle
+course, slopes; straight, curved and turn-in-place routes). Target 98-99 % on both. Quick check per checkpoint: 306 routes, 18 per
+section, seed 5 (`models/acp_depth/probe_routes_perfect.py`, table by `route_table.py`); confirmation: at least 100 routes per
+section. A route counts as passed on the same rule as a ladder course (`eval/ladder.py`: every waypoint within 0.2 m, stations
+held 1 s, no fall). Perfect-map baseline before the fine-tune (s3_v2): 511 / 612 (83 %) with the hold-heading fix of 2026-11-27 (470 without it).
+Stepping-stone routes changed on 2026-11-28 (user: "apply both fixes to the eval tile as well - yes please. Remove all in place turns
+on stepping stones. We are no where near that level and don't have compute to train those"): (1) the footprints kind's waypoints are
+the pad centres, left and right in turn (they were at y = 0, in the slot between the two pad rows at pit height, so no walk could
+count them: 0 / 12 at level 0 while the other four kinds passed 72 / 72); (2) no turn-in-place routes on stepping stones at any
+level (140 removed; 140 plain crossings remain, 20 of them the fixed footprints routes). The tile geometry is unchanged. Stepping-stone
+scores from exports scored after this change are NOT comparable with earlier ones (earlier: 6-8 / 18 with routes that could not
+pass); the quick check still draws 18 routes for the section (seed 5), now all crossings. Old file: node
+tracks/acp/_trash/pre_ss_turnfix_20261128/eval_set/.
+Stumbles on the routes (user, 2026-11-27: "And with minimal stumbles - we haven't added an evaluation criteria for that"): each
+route's clean flag and stumble penalty (definitions above) are reported per section beside the pass count (`route_table.py`:
+"passed / walked (clean %, mean penalty)"). Target with the 98-99 %: clean on at least 90 % of the routes of every section and a
+mean stumble penalty of at most 0.5 per route. Turn in place (user, 2026-11-28: "Stumbles at turn in place are acceptable as
+there is not much we can know about height map behind without camera"): side hits while turning in place at a station do not
+count against the clean target or the penalty target; the pass (no fall, waypoints, station held) still counts in full. Until
+the scorer tags hits by phase, read the turn-in-place row's clean % and penalty as information only. Baseline s3_v2 on perfect maps: clean 38 % overall, mean penalty 3.38; 4x4
+sections, wedge field and nosed stairs 0 % clean with penalties 6-8. Side-hit classes (2026-11-27): besides 4x4, wedge and stair, the faces of blocks and
+stepping stones in the raster (`block`, `stone`), loose pieces (`loose`) and bushes (`bush`) count, so every section's stumbles
+are scored (renders: orange, purple, pink, green). Clean means no side hit of any of these classes. s3_v2 on perfect maps with
+them (36 routes each): blocks 33 passed, 3 % clean, penalty 3.51; stepping stones 8, 6 %, 5.09; loose debris 31, 17 %, 9.62;
+slopes 33, 89 %, 0.04; homes 29, 31 %, 4.12.

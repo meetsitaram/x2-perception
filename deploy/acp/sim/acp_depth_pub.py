@@ -1,6 +1,6 @@
-"""Sim stand-in for the chest RealSense as ACP's student was trained on it: ray-casts the 80 x 45 z-depth (87 x 58 deg, on
-torso_link at the bracket pose, the robot's own body + terrain + walls, 0 = no return; as eval/adapters/acp_depth.ChestCam)
-from the bridge's state and publishes /x2_acp/chest_depth (sensor_msgs/Image 32FC1) at 25 Hz.
+"""Sim stand-in for the RealSense (waist mount; ACPD_CAM_MOUNT) as ACP's student was trained on it: ray-casts the 80 x 45 z-depth (87 x 58 deg, on
+the selected mount (X2P_CAM_MOUNT), the robot's own body + terrain + walls, 0 = no return; as eval/adapters/acp_depth.ChestCam)
+from the bridge's state and publishes /x2_acp/depth (sensor_msgs/Image 32FC1) at 25 Hz.
 
     python3 acp_depth_pub.py --scene DIR/scene.xml [--hz 25] [--cam-pitch 0 --cam-roll 0] [--latency-ms 0]
 
@@ -30,7 +30,7 @@ from std_msgs.msg import Float32MultiArray
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "hiking", "sim"))
-from acp_deploy.core import CAM_DOWN, CAM_POS, _rot_x, _rot_y  # noqa: E402
+from acp_deploy.core import CAM_BODY, CAM_DOWN, CAM_POS, _rot_x, _rot_y  # noqa: E402  (X2P_CAM_MOUNT: waist by default)
 from depth_pub import Mirror  # noqa: E402  (Hiking's: the bridge's pose + joints in a local MjData)
 
 W, H, HFOV, VFOV = 80, 45, 87.0, 58.0
@@ -75,7 +75,7 @@ class ChestCam:
         r = np.stack([np.ones_like(u), -(u - W / 2) / fx, -(v - H / 2) / fy], -1).reshape(-1, 3)
         self.rays = r / np.linalg.norm(r, axis=1, keepdims=True)
         self.xcos = self.rays[:, 0]
-        self.body = m.body("torso_link").id
+        self.body = m.body(CAM_BODY).id                   # the mount's body (waist_yaw_link or torso_link)
         self.gg = np.zeros(6, np.uint8)
         self.gg[[1, 2, 4, 5]] = 1
         self.gid, self.dist = np.zeros(len(self.rays), np.int32), np.zeros(len(self.rays))
@@ -117,7 +117,7 @@ class DepthPub(Node):
             _, z = self.delay.popleft()
             img = Image(height=H, width=W, encoding="32FC1", is_bigendian=0, step=4 * W, data=z.tobytes())
             img.header.stamp = self.get_clock().now().to_msg()
-            img.header.frame_id = "chest_depth"
+            img.header.frame_id = "depth_cam"
             self.pub.publish(img)
             self.n += 1
         if t0 - self.t_last > 5.0:
@@ -133,7 +133,7 @@ def main():
     ap.add_argument("--cam-roll", type=float, default=0.0)
     ap.add_argument("--latency-ms", type=float, default=0.0)
     ap.add_argument("--pose-port", type=int, default=5570)
-    ap.add_argument("--topic", default="/x2_acp/chest_depth")
+    ap.add_argument("--topic", default="/x2_acp/depth")
     ap.add_argument("--truth-scans", action="store_true", help="diagnostic: also publish the true scans (sim only)")
     a = ap.parse_args()
     rclpy.init()

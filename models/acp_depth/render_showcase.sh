@@ -27,6 +27,7 @@ export PA_ROBOT_DIR=$HOME/Projects/gwbc-x2/gear_sonic/data/assets/robot_descript
 ACP=$(cd ../../../release/ckpt/acp 2>/dev/null && pwd || echo "$HOME/projects/x2-perception/release/ckpt/acp")
 ENV="EVAL_REGRESSION=0 ACPD_MODE=student ACPD_STUDENT=$STUDENT ACP_HANDOVER_DIR=$ACP ACP_GOAL_R=0.2 ACP_LOOKAHEAD=0.3 X2_EXCLUDE_PAIRS=hip
      PA_ROBOT_DIR=$HOME/Projects/gwbc-x2/gear_sonic/data/assets/robot_description $EXTRA_ENV"
+# camera: ACPD_CAM_MOUNT (and ACPD_CAM_PITCH / ROLL) from the environment, for the run and the inset alike (2026-11-27: waist cam)
 # 1. the four episodes, recording the maps ACP was given (ACPD_EXTRA)
 ( ulimit -v 10000000; env $ENV ACPD_EXTRA=$V/extra_app $PY eval/harness.py --adapter acp_depth:ACPDepth --apparatus ours --trials 1 \
   --seed0 2007 --keep-traj all --out $V/app > $V/app.log 2>&1 ) &

@@ -27,6 +27,7 @@ pluggable `ContactSource`, called every control step:
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 import os
 
@@ -203,7 +204,10 @@ class ACPAdapter(Adapter):
         self.actor = NpMLP(z, "actor")
         self.norm = Normaliser(z["norm_mean"], z["norm_var"])
         self.nj = int(self.actor.out_dim)
-        assert self.actor.in_dim == HIST * (6 + 3 * self.nj) + 63 + 9 * self.contact_feat + 3, "actor input %d does not match the stage-1 layout" % self.actor.in_dim
+        base = HIST * (6 + 3 * self.nj) + 63 + 9 * self.contact_feat + 3
+        # arm command (models/acp/code/acp/arms.py, 2026-11-27): 28 more inputs at the end; mode from ACP_ARM_MODE (default swing)
+        self.arm_cmd = self.actor.in_dim == base + 28
+        assert self.actor.in_dim == base or self.arm_cmd, "actor input %d does not match the stage-1 layout" % self.actor.in_dim
         self.scale, self.q0 = np.asarray(z["action_scale"], float), np.asarray(z["default_q"], float)
         self.joints = [str(n) for n in z["joint_names"]]
         if "goal_r" in z:
@@ -226,6 +230,25 @@ class ACPAdapter(Adapter):
             self.checkpoint += " | " + self.variant
         self.observes = self.observes.replace("contact targets from the planner (zeros if no planner is loaded)", "contact targets from: " + self.contacts.name)
 
+    ARM = [f"{s}_{j}_joint" for s in ("left", "right") for j in ("shoulder_pitch", "shoulder_roll", "shoulder_yaw", "elbow", "wrist_yaw", "wrist_pitch", "wrist_roll")]
+    ARM_POSE_L = dict(tucked=(-0.25, 0.12, 0.35, -1.45, 0.0, 0.0, 0.0), carry=(-0.55, 0.18, 0.15, -1.55, -0.3, 0.0, 0.0))   # as arms.py
+    ARM_MIRROR = (1, -1, -1, 1, -1, 1, -1)
+
+    def _arm_obs(self, view):
+        """The 28 arm-command inputs as arms.py builds them in a goal environment (no jitter): commanded offsets, masks."""
+        ai = [self.joints.index(n) for n in self.ARM]
+        if not hasattr(self, "_arm_rng"):
+            jr = np.array([view.m.joint(n).range for n in self.ARM]); self._arm_rng = (jr[:, 0], jr[:, 1])
+        d0 = self.q0[ai]; q = view.q(); mode = os.environ.get("ACP_ARM_MODE", "swing")
+        swing = d0.copy()
+        hl, hr = self.joints.index("left_hip_pitch_joint"), self.joints.index("right_hip_pitch_joint")
+        swing[0] = d0[0] + 0.7 * (q[hr] - self.q0[hr]); swing[7] = d0[7] + 0.7 * (q[hl] - self.q0[hl])
+        pose = lambda k: np.array(list(self.ARM_POSE_L[k]) + [v * m for v, m in zip(self.ARM_POSE_L[k], self.ARM_MIRROR)])
+        cmd = {"swing": swing, "tucked": pose("tucked"), "carry": pose("carry"),
+               "carry_l": np.r_[pose("carry")[:7], swing[7:]], "carry_r": np.r_[swing[:7], pose("carry")[7:]]}[mode]
+        cmd = np.clip(cmd, *self._arm_rng)
+        return np.r_[cmd - d0, np.ones(14)]
+
     def plant(self, joint_names):
         assert self.joints == list(joint_names), "the export's joint order differs from the eval model's"
         return dict(kp=np.asarray(self.z["kp"], float), kd=np.asarray(self.z["kd"], float), default_q=self.q0)
@@ -240,12 +263,23 @@ class ACPAdapter(Adapter):
         self.a_prev = np.zeros(self.nj)
         self.hist = History(HIST)
         self.hist.reset(self._proprio(view))
+        self.hold_yaw = None
         self.contacts.reset(view, rng)
         self.plan_log = []
 
     def act(self, view: View, cmd: Command) -> np.ndarray:
         p, _, R = view.body_pose("pelvis")
         yaw = heading_of(R)
+        # holding on a waypoint with no heading (a route's last stand): facing the bearing of the point swings wildly once the robot
+        # stands on it - ACP span 200-490 deg at the end of courses (FINDINGS B-acp1, 2026-11-16) and s3_v5 27,500 stalled on 5 of 6
+        # routes (2026-11-27). Within 0.15 m keep the arrival heading, as acp_depth.py has since 2026-11-16 (user approved for the
+        # shared adapter, 2026-11-27). ACP_HOLD_HEADING=0 restores the old behaviour.
+        if os.environ.get("ACP_HOLD_HEADING", "1") == "1" and cmd.hold and cmd.target_heading is None and cmd.dist < 0.15:
+            if getattr(self, "hold_yaw", None) is None:
+                self.hold_yaw = yaw
+            cmd = dataclasses.replace(cmd, target_heading=self.hold_yaw)
+        else:
+            self.hold_yaw = None
         self.hist.push(self._proprio(view))
         scan = np.clip(view.height_scan(to_world(SCAN, p[:2], yaw)) - p[2], -2.0, 2.0)
         txy = np.asarray(cmd.target_xy, float)
@@ -281,10 +315,16 @@ class ACPAdapter(Adapter):
         c_, s_ = math.cos(yaw), math.sin(yaw)
         self.plan_log.append([(p[0] + c_ * t[0] - s_ * t[1], p[1] + s_ * t[0] + c_ * t[1], p[2] + t[2], bool(v)) for t, v in zip(cs["target"][:2], cs["valid"][:2])])
         obs = np.concatenate((self.hist.flat(), scan, tgt.ravel(), goal))
+        if getattr(self, "arm_cmd", False):
+            obs = np.concatenate((obs, self._arm_obs(view)))
         a = np.clip(self.actor(self.norm(obs)), -20.0, 20.0)
         self.a_prev = a
         self.debug = dict(obs=obs, action=a, scan=scan, goal=goal)
-        return self.q0 + self.scale * a
+        q_tgt = self.q0 + self.scale * a
+        if getattr(self, "arm_cmd", False):                          # arm targets inside the joint range (the real robot got -105 deg)
+            ai = [self.joints.index(n) for n in self.ARM]
+            q_tgt[ai] = np.clip(q_tgt[ai], *self._arm_rng)
+        return q_tgt
 
 
 class ACPBaselinePlannerTest(ACPAdapter):

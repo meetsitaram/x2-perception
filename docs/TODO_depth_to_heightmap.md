@@ -56,6 +56,7 @@ robot's own hands (user's tests; neither X2 paper, SSR or CReF, uses it either).
    15 Nov; the SSR node is shut down).
 
 ## Status
+The recipe as it stands (terrain, rounds, eval criteria, the bar for a new camera mount): `models/acp_depth/RECIPE.md`.
 Parked by the user on 2026-11-15. The full literature review (deep-research run) was started and paused; partial notes
 folder research_notes/Depth camera terrain mapping review/ (empty).
 

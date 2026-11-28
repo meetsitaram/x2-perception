@@ -1,0 +1,80 @@
+{
+ "screw_access": [
+  {
+   "screw": "camera screw 1 (from behind the seat)",
+   "clear_mm": 25.7,
+   "first_hit": "waist_yaw_link"
+  },
+  {
+   "screw": "camera screw 2 (from behind the seat)",
+   "clear_mm": 85.8,
+   "first_hit": "torso_link"
+  },
+  {
+   "screw": "clamp screw (from the robot's right)",
+   "clear_mm": null,
+   "first_hit": null
+  }
+ ],
+ "frames": 0,
+ "share_of_frames_touching": {
+  "mount_body": 0.0,
+  "mount_jaw": 0.0,
+  "camera": 0.0,
+  "usb_plug_left": 0.0,
+  "usb_bend_left": 0.0,
+  "usb_plug_right": 0.0,
+  "usb_bend_right": 0.0,
+  "ra_plug_left": 0.0,
+  "ra_cable_left": 0.0,
+  "ra_plug_right": 0.0,
+  "ra_cable_right": 0.0
+ },
+ "min_clearance_mm": {
+  "mount_body": [
+   Infinity,
+   null
+  ],
+  "mount_jaw": [
+   Infinity,
+   null
+  ],
+  "camera": [
+   Infinity,
+   null
+  ],
+  "usb_plug_left": [
+   Infinity,
+   null
+  ],
+  "usb_bend_left": [
+   Infinity,
+   null
+  ],
+  "usb_plug_right": [
+   Infinity,
+   null
+  ],
+  "usb_bend_right": [
+   Infinity,
+   null
+  ],
+  "ra_plug_left": [
+   Infinity,
+   null
+  ],
+  "ra_cable_left": [
+   Infinity,
+   null
+  ],
+  "ra_plug_right": [
+   Infinity,
+   null
+  ],
+  "ra_cable_right": [
+   Infinity,
+   null
+  ]
+ },
+ "closest_limbs": {}
+}

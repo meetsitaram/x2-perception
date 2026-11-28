@@ -66,6 +66,7 @@ class X2:
     #                                                      (a slanted 4x4 cannot be in a height field): scored like the floor
     body_group: dict = field(default_factory=dict)       # body id -> "foot" | "shin" | "knee" | "thigh" | "trunk" | "arm" | "head"
     foot_ids: tuple = ()
+    loose_bodies: frozenset = frozenset()                # bodies of loose objects (free joints): environment, not robot
 
 
 def joint_names_of(mjcf: pathlib.Path):
@@ -210,7 +211,22 @@ def build(app=None, plant_override: dict | None = None, friction: float = 1.0, r
         g.contype, g.conaffinity = 0, 0
         _, plates = phys_floor.add_to_spec(spec, app, friction)
     spec.add_material(name="wall", rgba=[0.80, 0.66, 0.45, wall_alpha])
+    spec.add_material(name="loose", rgba=[0.62, 0.60, 0.56, 1.0])
     for i, b in enumerate(app.boxes if app is not None else []):
+        if b.get("mass"):
+            # a loose object (terrain-park loose_debris; user, 2026-11-26: "lose parts that can roll or move around - add real
+            # weights"): its own body on a free joint, the given mass, uniform density; a cylinder lies along the box's own x
+            lb = spec.worldbody.add_body(name="loose_%d" % i, pos=list(b["center"]), quat=list(b["quat"]))
+            lb.add_freejoint()
+            if b.get("shape") == "cylinder":
+                w = lb.add_geom(name="wall_%d" % i, type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[float(b["half"][1]), float(b["half"][0]), 0],
+                                quat=[0.7071068, 0, 0.7071068, 0], material="loose")
+            else:
+                w = lb.add_geom(name="wall_%d" % i, type=mujoco.mjtGeom.mjGEOM_BOX, size=list(b["half"]), material="loose")
+            w.mass = float(b["mass"])
+            w.group, w.contype, w.conaffinity = GROUP_WALL, 1, 1
+            w.friction = [float(b.get("friction", friction)), 0.005, 0.0001]
+            continue
         w = spec.worldbody.add_geom(name="wall_%d" % i, type=mujoco.mjtGeom.mjGEOM_BOX, size=list(b["half"]), pos=list(b["center"]),
                                     quat=list(b["quat"]), material="wall")
         w.group, w.contype, w.conaffinity = GROUP_WALL, 1, 1
@@ -243,6 +259,7 @@ def build(app=None, plant_override: dict | None = None, friction: float = 1.0, r
     for b in range(1, m.nbody):
         x.body_group[b] = _group_of(m.body(b).name)
     x.foot_ids = tuple(m.body(n).id for n in FOOT_BODIES)
+    x.loose_bodies = frozenset(b for b in range(1, m.nbody) if m.body(b).name.startswith("loose_"))
     x.dress = dress_info.finish(m) if dress_info is not None and hasattr(dress_info, "finish") else dress_info
     return x
 

@@ -1229,3 +1229,26 @@ HOW TO RESUME (2026-11-15, batch 2)
   Hiking 22000's policy is no longer on the desktop (nodes down): the Hiking clip uses x2_parkour_v4_26500 (jobs.py hik26500; all
   8 L/U stair courses strict successes, one trial each). SSR 26000 batch 3 (same 8 courses): runs/ssr26000_ext_x_stairs__*.
 - GIFs are larger than before: 5.4-6.1 MB for four, 8.7-9.0 MB for the two 13-15 s staircase clips.
+
+- 2026-11-28 stair review renders (ACP s3_v6 029500, perfect map, extended_v5): grand_flare real_stairs_L5_v1 r0, stairwell real_stairs_L5_v0 r0, stairs U stairs_L6_v4 r0, 3/3 success each (seeds 5-7) but 12 / 22 / 7-10 riser side hits per walk; renders + scripts in $HOME/acp_s3_v6/renders/stairs_029500 (default MuJoCo look via render_default.py wrapper, eval/ unchanged).
+
+## 2026-11-28: ACP 031000 stepping-stone failure review (user: "how can we fall on 5 cm gap stones")
+- Ran every extended_v5 stepping_stones route at level 0 and level 1, 3 seeds each (seeds 1000-1002), ACP pair 031000 with perfect maps
+  (acp_depth:ACPDepth in mode "truth" = ACPHandover plus overlay recording). Desktop CPU only. Level 0: 72/84; level 1: 68/84.
+- Level 0: all 12 failures on ONE tile, stepping_stones_L0_v3 ("footprints"); the real 5 cm-gap tiles pass 72/72 (pillar_grid 24, planks 24,
+  scattered 12, winding_climb 12).
+- What went wrong: footprints is not a 5 cm-gap tile. It has two staggered rows of 0.50 x 0.42 m pads at y = +-0.27 m: a 0.12 m slot between the
+  rows, 0.23 m gaps along each row and a 0.38 m hole in front of the first right-hand pad. Its routes put all 13 stone waypoints at y = 0, in the
+  slot, at pit height (route z = 0.0, against 0.6 on the other kinds). The harness's Z_TOL rule means such a waypoint counts as reached only if
+  the pelvis drops 0.6 m. So the robot stands within 3 cm of the waypoint, the bearing to it swings, the command saturates at +-1 rad/s
+  turn-in-place, and the robot steps into the slot or the hole. In 4 of 6 falls the heading swung 80-90 deg in the second before the fall;
+  the planner gave no valid landing in 31-67 % of the frames in that second (it was 100 % earlier in the walk).
+- Footprints r3 repeats r1 step for step: it is a turn route that falls before reaching its turn. r2 stalls: a turn in place to -60 deg at the
+  platform edge stops at -31 deg, then the robot stands for 45 s.
+- Planner grid: a 5 cm gap appears in the 17x11, 0.1 m scan in only 64-69 % of the frames (as one row or column of samples; it blinks in and
+  out). Gaps of 0.10 m or more show in every frame.
+- Address: flag the footprints export (waypoints in the slot) to terrain-park / the coordinator. Until it is fixed, footprints scores
+  measure the route bug, not the policy.
+- Output: ~/acp_s3_v6/renders/stones_L0_031000/ (table.txt, failures.json, first_off_stone.json, targets_at.txt, clips/*.mp4 + *_sheet.jpg).
+HOW TO RESUME: nothing is running. Scripts are in that folder: run_walks.sh / walk_stones.py (walks), analyse.py, firstgap.py, targets_at.py,
+gapvis.py, render_stones.py + R.sh + queue_renders.sh (renders).

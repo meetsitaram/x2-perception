@@ -117,7 +117,7 @@ def main():
                     dump["root"].append(torch.cat((S0[0], torch.atan2(S0[1][:, 1, 0], S0[1][:, 0, 0]).unsqueeze(-1)), -1))
                     dump["alive"].append(alive.clone())
                     if step_i % 2 == 0:
-                        dump["hist"].append(env.hist.flatten(1).half()); dump["goal"].append(ao[:, -3:].clone())
+                        dump["hist"].append(env.hist.flatten(1).half()); dump["goal"].append(ao[:, 5 * env.PROP + 90:5 * env.PROP + 93].clone())   # goal after history, scan (63) and targets (27); arm command may follow
                         dump["scan"].append(env._scan(S0[0], S0[1], env.gx_c, env.gy_c).half())
                 a = ac.actor(ac.an(ao))
                 bad_out = ~torch.isfinite(a).all(-1)

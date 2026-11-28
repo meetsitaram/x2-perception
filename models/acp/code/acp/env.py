@@ -20,6 +20,7 @@ from gear_sonic.supermimic.assets import DECIMATION, MJCF_PATH
 from gear_sonic.supermimic.kinematics import mtv3, mv3, quat_wxyz_to_mat
 
 from acp.data import Dataset
+from acp import arms as ARMS
 
 import sys as _sys
 _sys.path.insert(0, "/mnt/filesystem-g4/tools")
@@ -45,6 +46,44 @@ FORCE_MIN = 1.0                   # N: measured contact
 G = dict(move2goal=40.0, standatgoal=20.0, track_planned_contact=1.5, flat_orientation=-10.0, stumbling=-10.0, slippage=-10.0,
          ang_vel_xy=-0.1, action_rate=-0.1, action_rate_2nd=-5e-2, joint_torque=-1e-5, torque_limits=-1e-3, dof_pos_limits=-10.0,
          dof_vel_limits=-1.0, contact_acc=-0.01)
+if ARMS.ON:                                     # arm command (acp/arms.py): goal environments track the commanded arm pose
+    G["track_arm"] = ARMS.ARM_W
+# Side hits (user, 2026-11-27: "with minimal stumbles", "we train tough"), on with ACP_SIDEHIT=1, goal environments: the eval's
+# side hits in training terms - a foot pushed sideways by the terrain beyond what standing on it explains (horizontal force over
+# 0.5 x vertical + 20 N, scaled to 1 at 120 N more), and any terrain contact on a knee / shin link (over 5 N). Per step, summed
+# over the two feet and two knees, weight -10 (as stumbling).
+SIDEHIT = os.environ.get("ACP_SIDEHIT", "0") == "1"
+# Turn in place with a look and an inner step (user, 2026-11-28: "For in place turns we need to introduce a slight torso turn for
+# the camera to get a better view of the terrain before taking a in place turn step"; "Training reward but encourage the inner step
+# towards the turn before the other steps goes outward into blind terrain exactly in place without any displacement"). On with
+# ACP_TURN_LOOK=1, goal environments, only while turning at a station (inside the station disc, heading error over TURN_ON rad):
+#   turn_lead   the waist yaw leads the pelvis toward the new heading: exp(-((q_waist_yaw - clip(err, +-LEAD)) / 0.15)^2); the waist
+#               camera sits on the waist-yaw link, so this points it at the ground the feet turn onto
+#   turn_inner  the first foot to lift after the turn starts: +1 the inner one (left for a left turn), -1 the outer one (event)
+#   turn_drift  planar pelvis speed (m/s): the turn stays in place (as Hiking's turn_drift and SSR v14's drift)
+#   turn_alt    each later lift-off by the other foot than the last one (event): steps left, right, left ... (user, 2026-11-28:
+#               "Basically the robot is spinning around with one foot at fixed place"; pivoting on one planted foot earns nothing)
+# Reference contacts for new reference sets (2026-11-28, decided without the user overnight, logged in STATUS): the Pico stepping-stone
+# sets finished 1-2 % of their episodes while the turn sets finished 75-89 %. ref_set_diag.py: 91 % of the stone episodes end by
+# tracking error midway, at the same point of each clip; renders show the robot stepping into the gaps or staying on the deck while
+# the reference moves on. In stage 3 every environment takes the PLANNER's contacts (eta_obs = 1), and the planner learns only from
+# the tracker's successes - it has none on stones yet, so it proposes the wrong footholds (chicken and egg). For clips whose name
+# contains one of ACP_REF_CONTACT_SETS, the reference's own contacts are used with probability ACP_REF_CONTACT_P (default 0.7):
+# the tracker can succeed, the successes go to the planner's buffer, the planner learns the stones. Off when the variable is empty.
+REF_CONTACT_SETS = [x for x in os.environ.get("ACP_REF_CONTACT_SETS", "").split(",") if x]
+REF_CONTACT_P = float(os.environ.get("ACP_REF_CONTACT_P", "0.7"))
+TURN_LOOK = os.environ.get("ACP_TURN_LOOK", "0") == "1"
+TURN_ON, LEAD = 0.3, float(os.environ.get("ACP_TURN_LEAD_RAD", "0.5"))
+if TURN_LOOK:
+    G.update(turn_lead=float(os.environ.get("ACP_TURN_LEAD_W", "5.0")), turn_inner=float(os.environ.get("ACP_TURN_INNER_W", "50.0")),
+             turn_drift=-float(os.environ.get("ACP_TURN_DRIFT_W", "10.0")), turn_alt=float(os.environ.get("ACP_TURN_ALT_W", "25.0")))
+# Clean hindsight (user, 2026-11-27: "This penalizes the tracker but it's the contact planner that should learn to give better contact
+# points"), on with ACP_CLEAN_HINDSIGHT=1: the planner's hindsight buffer admits a successful episode only if no side hit happened
+# in it (the same per-step test as above: a foot pushed sideways by the terrain beyond 0.5 x vertical + 20 N, or a knee / shin
+# terrain contact over 5 N). The tracker's reward is untouched; the planner learns its contact points from clean runs only.
+CLEAN_HINDSIGHT = os.environ.get("ACP_CLEAN_HINDSIGHT", "0") == "1"
+if SIDEHIT:
+    G["side_hit"] = -10.0
 GOAL_R3, GOAL_T, STATION_STEPS = 0.2, 750, 50     # m; 15 s episodes; a station = 1 s inside the arrival disc
 H_TOL, PSI_TOL, V_MIN = 0.2, 0.5, 0.1
 # Stage-3 paper rules (env.paper_s3 = True, set by the trainer with --s3-paper; state/acp.md 17k):
@@ -88,7 +127,16 @@ def _grid(nx, ny, x0, dev):
     return gx.flatten(), gy.flatten()
 
 
-PAPER_DR = os.environ.get("ACP_PAPER_DR", "0") == "1"   # data 2h: Table S2 items (state/acp.md 17d)
+PAPER_DR = os.environ.get("ACP_PAPER_DR", "0") == "1"
+# Sim-to-real randomisation round 2 (docs/TODO_next_training.md items 1, 3-6; real-X2 findings X7-X14), on with ACP_DR2=1:
+# balance-input noise at SONIC's level (gravity +-0.05, angular velocity +-0.2 rad/s) plus a per-episode IMU tilt bias of up to
+# 2.5 deg; kp x0.75-1.15 and kd x0.6-1.4 around the deployed gain set (the set itself unchanged); 5 % of control steps repeat the
+# previous target (relay gaps; with the 0-20 ms delay up to 40 ms late); a horizontal velocity kick of 0.2-0.6 m/s every 5-10 s.
+DR2 = os.environ.get("ACP_DR2", "0") == "1"
+# Reset joint noise of goal environments, rad (default 0.2 = Table S2, as the reference environments). ACP_GOAL_RESET_Q=0.05 for the
+# next run (user, 2026-11-27, on a robot that fell within 1.5 s of spawning on a stepping-stone deck: "avoid this if you can or
+# fix it - we dont want those falls").
+GOAL_RESET_Q = float(os.environ.get("ACP_GOAL_RESET_Q", "0.2"))   # data 2h: Table S2 items (state/acp.md 17d)
 
 
 class AcpEnv:
@@ -123,11 +171,22 @@ class AcpEnv:
         mujoco.mj_forward(m, d)
         batch = {k: N for k in ("geom_friction", "body_ipos", "actuator_gainprm", "actuator_biasprm", "body_mass",
                                 "body_inertia", "dof_armature")}
+        self.wall_g = None
+        if getattr(data, "wall_slots", 0):                                # per-world wall boxes (tall things of the env's own tile)
+            batch.update({k: N for k in ("geom_pos", "geom_quat", "geom_size", "geom_rbound", "geom_aabb")})
         with wp.ScopedDevice(str(dev)):
             self.mm = mjw.put_model(m, batch_sizes=batch)
             self.dd = mjw.put_data(m, d, nworld=N, njmax=njmax, nconmax=nconmax)
         self.qpos, self.qvel, self.ctrl = wp.to_torch(self.dd.qpos), wp.to_torch(self.dd.qvel), wp.to_torch(self.dd.ctrl)
         self.friction = wp.to_torch(self.mm.geom_friction)
+        if getattr(data, "wall_slots", 0):
+            self.wall_g = torch.tensor([mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, f"wslot_{i}") for i in range(data.wall_slots)], device=dev)
+            self.geom_pos, self.geom_quat, self.geom_size = wp.to_torch(self.mm.geom_pos), wp.to_torch(self.mm.geom_quat), wp.to_torch(self.mm.geom_size)
+            # MuJoCo Warp (3.17) computes the world pose of world-body geoms once: a moved slot keeps colliding at its old place
+            # (2026-11-28: a ball fell through a slot moved under it; the robot fell through stepping stones and, since 2026-11-27,
+            # through every wall slot). The reset writes geom_xpos / geom_xmat of the slots as well.
+            self.geom_xpos, self.geom_xmat = wp.to_torch(self.dd.geom_xpos), wp.to_torch(self.dd.geom_xmat)
+            self.geom_rbound, self.geom_aabb = wp.to_torch(self.mm.geom_rbound), wp.to_torch(self.mm.geom_aabb)
         self.body_ipos = wp.to_torch(self.mm.body_ipos)
         self.gainprm, self.biasprm = wp.to_torch(self.mm.actuator_gainprm), wp.to_torch(self.mm.actuator_biasprm)
         self.body_mass, self.body_inertia = wp.to_torch(self.mm.body_mass), wp.to_torch(self.mm.body_inertia)
@@ -190,6 +249,8 @@ class AcpEnv:
             self.calib = u(N, NJ) * torch.where(ankle, 0.03, 0.01)
             self.dof_arm[:, 6:] = self.dof_arm[:, 6:] * u(N, NJ, lo=0.9, hi=1.1)
             kp, kd = self.kp0 * u(N, NJ, lo=0.9, hi=1.1), self.kd0 * u(N, NJ, lo=0.9, hi=1.1)
+            if DR2:
+                kp, kd = self.kp0 * u(N, NJ, lo=0.75, hi=1.15), self.kd0 * u(N, NJ, lo=0.6, hi=1.4)
             self.gainprm[:, :, 0] = kp
             self.biasprm[:, :, 1] = -kp
             self.biasprm[:, :, 2] = -kd
@@ -208,6 +269,9 @@ class AcpEnv:
         self.tgt_prev = torch.zeros(N, 9, 3, device=dev)                 # commanded contact target (world) at the previous step
         self.occ_prev = torch.zeros(N, 9, dtype=torch.bool, device=dev)
         self.scan_off = torch.zeros(N, 1, device=dev)
+        self.imu_bias = torch.zeros(N, 3, device=dev)                    # DR2: per-episode tilt bias added to the gravity input
+        self.push_t = torch.full((N,), 10 ** 9, dtype=torch.long, device=dev)   # DR2: control steps until the next kick
+        self.ep_hits = torch.zeros(N, dtype=torch.long, device=dev)      # clean hindsight: side-hit steps in the episode so far
         self.odo_off = torch.zeros(N, 3, device=dev)
         self.phase = torch.full((N,), CSI_INIT, device=dev)       # Curriculum State Initialization, per environment
         self.PROP = 6 + 3 * NJ
@@ -235,6 +299,11 @@ class AcpEnv:
         self.g_ema = torch.zeros(N, device=dev)
         self.g_wp = torch.zeros(N, dtype=torch.long, device=dev)
         self.g_stand = torch.zeros(N, dtype=torch.long, device=dev)
+        self.turn_lifted = torch.zeros(N, dtype=torch.bool, device=dev)       # TURN_LOOK: a foot has lifted since this turn began
+        self.ref_contact_clip = (torch.tensor([any(k in n for k in REF_CONTACT_SETS) for n in self.motion.names], device=dev)
+                                 if REF_CONTACT_SETS else None)
+        self.turn_last = torch.full((N,), -1, dtype=torch.long, device=dev)    # TURN_LOOK: the foot that lifted last in this turn (-1 none)
+        self.i_wy = list(x2.joint_names).index("waist_yaw_joint") if "waist_yaw_joint" in x2.joint_names else -1
         self.g_reached = torch.zeros(N, dtype=torch.bool, device=dev)
         self.g_best = torch.full((N,), 1e3, device=dev)
         self.g_ptgt = torch.zeros(N, 9, 3, device=dev)
@@ -243,6 +312,11 @@ class AcpEnv:
         self.paper_s3 = False                                         # stage-3 paper rules (S3_* above); off = previous behaviour
         self.g_succ = torch.zeros(N, dtype=torch.bool, device=dev)    # paper success latch (0.5 m / 0.1 m)
         self.c_steps = torch.zeros(N, 9, dtype=torch.long, device=dev)  # consecutive measured-contact steps per body (slippage)
+        self.arm = None
+        if ARMS.ON:                                                   # arm command: 28 more inputs for the actor and both critics
+            self.arm = ARMS.ArmCommand(list(x2.joint_names), self.default_q, q_lo, q_hi, N, self.gen, dev, self.body_mass,
+                                       [bid("left_wrist_yaw_link"), bid("right_wrist_yaw_link")], eval_mode)
+            self.actor_dim += ARMS.DIM; self.critic_dim += ARMS.DIM; self.goal_critic_dim += ARMS.DIM
 
     def setup_goals(self, share):
         """Stage 3: a share of the environments (spread evenly over the ids, so the recorder's first ids hold both kinds)
@@ -251,7 +325,14 @@ class AcpEnv:
         i = torch.arange(self.N, device=self.dev, dtype=torch.float64)
         self.goal_env = torch.floor((i + 1) * share) > torch.floor(i * share)
         k = torch.cumsum(self.goal_env.long(), 0) - 1
-        self.g_fam = torch.where(self.goal_env, k % len(self.data.goal_families), torch.zeros_like(k))
+        # Focus (ACP_GOAL_FAM_W="family:weight,..", integers, default 1 each; user, 2026-11-28, the forked focus run): a family with
+        # weight w gets w turns in the repeating family pattern (interleaved, so the recorder's first envs still hold every family)
+        fams = list(self.data.goal_families); wts = {f: 1 for f in fams}
+        for kv in [x for x in os.environ.get("ACP_GOAL_FAM_W", "").split(",") if x]:
+            f_, w_ = kv.split(":"); assert f_ in wts, f"ACP_GOAL_FAM_W: no family {f_}"; wts[f_] = int(w_)
+        pat = [fi for r in range(max(wts.values())) for fi, f_ in enumerate(fams) if wts[f_] > r]
+        pat_t = torch.tensor(pat, device=self.dev)
+        self.g_fam = torch.where(self.goal_env, pat_t[k.clamp(min=0) % len(pat)], torch.zeros_like(k))
 
     # ------------------------------------------------------------ helpers
     def _u(self, *shape, lo=-1.0, hi=1.0):
@@ -344,7 +425,10 @@ class AcpEnv:
             Rz = torch.stack((torch.stack((cz, -sz, z), -1), torch.stack((sz, cz, z), -1), torch.stack((z, z, o), -1)), -2)
             R, v, w = Rz @ R, (Rz @ v.unsqueeze(-1)).squeeze(-1), (Rz @ w.unsqueeze(-1)).squeeze(-1)
         if not self.eval_mode:
-            q = q + self._u(n, self.NJ) * 0.2                      # Table S2: reset joint position
+            qn = self._u(n, self.NJ) * 0.2                         # Table S2: reset joint position
+            if GOAL_RESET_Q < 0.2:                                 # goal envs spawn standing on small decks and stones: +-0.2 rad on
+                qn = torch.where(gsel.unsqueeze(-1), qn * (GOAL_RESET_Q / 0.2), qn)   # every joint tipped some over at once (2026-11-27)
+            q = q + qn
             p[:, 2] += self._u(n, lo=0.0, hi=0.05)                 # reset base height
         q = torch.maximum(torch.minimum(q, self.q_hi), self.q_lo)
         self._reset_mask_t.zero_()
@@ -358,6 +442,21 @@ class AcpEnv:
             pos, quat = self.terrain.mocap(clip)
             self.mocap_pos[ids.unsqueeze(-1), self.slot_mocap] = pos
             self.mocap_quat[ids.unsqueeze(-1), self.slot_mocap] = quat
+        if self.wall_g is not None:                                   # this world's tall boxes: the walls, rails, posts of its tile
+            Wb = self.data.goal_walls[clip]                           # (n, K, 10): centre, half extents, quaternion wxyz
+            ix = ids.unsqueeze(-1)
+            self.geom_pos[ix, self.wall_g] = Wb[..., :3]
+            self.geom_size[ix, self.wall_g] = Wb[..., 3:6]
+            self.geom_quat[ix, self.wall_g] = Wb[..., 6:10]
+            self.geom_rbound[ix, self.wall_g] = Wb[..., 3:6].norm(dim=-1)
+            self.geom_aabb[ix, self.wall_g, 0] = 0.0
+            self.geom_aabb[ix, self.wall_g, 1] = Wb[..., 3:6]
+            qw, qx, qy, qz = Wb[..., 6], Wb[..., 7], Wb[..., 8], Wb[..., 9]          # wxyz -> rotation matrix, world pose of the slots
+            Rw = torch.stack((torch.stack((1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qz * qw), 2 * (qx * qz + qy * qw)), -1),
+                              torch.stack((2 * (qx * qy + qz * qw), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qx * qw)), -1),
+                              torch.stack((2 * (qx * qz - qy * qw), 2 * (qy * qz + qx * qw), 1 - 2 * (qx * qx + qy * qy)), -1)), -2)
+            self.geom_xpos[ix, self.wall_g] = Wb[..., :3]
+            self.geom_xmat[ix, self.wall_g] = Rw.to(self.geom_xmat.dtype)
         self.ctrl[ids] = q + self.calib[ids]
         self.ctrl_prev[ids] = self.ctrl[ids]
         self.f[ids], self.ep_step[ids] = frames, 0
@@ -365,6 +464,10 @@ class AcpEnv:
         self.goal_f[ids] = look                                     # per-episode lookahead (frames)
         self.a_prev[ids], self.a_prev2[ids] = 0.0, 0.0
         self.scan_off[ids] = 0.0 if self.eval_mode else self._u(n, 1) * 0.1
+        if DR2 and not self.eval_mode:
+            tilt = math.radians(2.5) * self._u(n, 2)                    # small-angle roll / pitch bias of the IMU
+            self.imu_bias[ids] = torch.cat((tilt, torch.zeros(n, 1, device=self.dev)), -1)
+            self.push_t[ids] = torch.randint(250, 501, (n,), device=self.dev, generator=self.gen)
         if PAPER_DR and not self.eval_mode:
             rr = 0.05 * ((self._u(n, 1) + 1.0) * 0.5).sqrt(); th = self._u(n, 1) * math.pi
             self.odo_off[ids] = torch.cat((rr * th.cos(), rr * th.sin(), self._u(n, 1) * 0.05), -1)
@@ -375,6 +478,7 @@ class AcpEnv:
         self.air[ids] = 0
         self.g_wp[ids], self.g_stand[ids], self.g_reached[ids], self.g_best[ids] = 0, 0, False, 1e3
         self.g_succ[ids], self.c_steps[ids] = False, 0
+        self.ep_hits[ids] = 0
         if self.rec is not None:
             cl = self.motion.clip_id[self.f[ids]]
             d0 = None
@@ -384,6 +488,8 @@ class AcpEnv:
                 d0 = torch.where(gsel, (fin[:, :2] - p[:, :2]).norm(dim=-1), (m.root_p[m.clip_end[cl]][:, :2] - p[:, :2]).norm(dim=-1))
             self.rec.start(ids, cl, d0)                               # source clip, for balanced replay sampling
         self.hist[ids] = self._proprio(S, self.a_prev[ids], ids, noise=not self.eval_mode).unsqueeze(1).expand(-1, HIST, -1)
+        if self.arm is not None:
+            self.arm.reset(ids, gsel)
         if hasattr(self, "fault_det"):                                # every reset clears the simcheck detector (tools reset envs
             self.fault_det.reset(ids)                                   # directly; the trainer also does it after its own reset)
 
@@ -397,7 +503,13 @@ class AcpEnv:
         wb = mtv3(R, w)
         grav = -R[..., 2, :]                                         # R^T (0, 0, -1)
         dq = q - self.default_q + calib
-        if noise:
+        if noise and DR2:
+            n = q.shape[0]
+            wb = wb + self._u(n, 3) * 0.2
+            grav = grav + self._u(n, 3) * 0.05 + (self.imu_bias if ids is None else self.imu_bias[ids])
+            dq = dq + self._u(n, self.NJ) * 0.01
+            qd = qd + self._u(n, self.NJ) * 1.5
+        elif noise:
             n = q.shape[0]
             wb = wb + self._u(n, 3) * 0.05
             grav = grav + self._u(n, 3) * 0.0125
@@ -456,6 +568,9 @@ class AcpEnv:
             use = torch.rand(self.N, device=self.dev, generator=self.gen) < self.eta_obs
             if getattr(self, "probe", None) is not None:              # probe envs: planner contacts always (2026-11-12)
                 use = use | self.probe
+            if self.ref_contact_clip is not None:                      # REF_CONTACT: listed reference sets keep their own contacts
+                rc = self.ref_contact_clip[self.motion.clip_id[self.f]] & (torch.rand(self.N, device=self.dev, generator=self.gen) < REF_CONTACT_P)
+                use = use & ~rc
             use = use | gm                                            # stage 3 goal envs: planner contacts only (none in stage 2)
             ptgt_o = ptgt + self._u(self.N, 9, 3) * 0.1 * pm.unsqueeze(-1).float() if (noise and PAPER_DR) else ptgt
             tgt = torch.where(use[:, None, None], ptgt_o, tgt)     # the complete command is switched, not interpolated
@@ -478,11 +593,17 @@ class AcpEnv:
         scan17c = self._scan(p, R, self.gx_c, self.gy_c)
         critic = torch.cat((self._proprio(S, self.a_prev, noise=False), scan17c, mtv3(R, v),
                             mtv3(H, rv), mtv3(H, rw), rq - self.default_q, rqd, ref_rel.flatten(1), d.contact[f].float()), -1)
+        ao = None
+        if self.arm is not None:                                     # arm command, appended at the end of each input
+            ao = self.arm.update(q, rq, gm)
+            actor, critic = torch.cat((actor, ao), -1), torch.cat((critic, ao), -1)
         if bool(gm.any()):                                           # V_fs (stage 3): no reference; goal, distance, height, time, plan
             wpt, dist, _ = self._waypoint(p)
             dz = p[:, 2] - (wpt[:, 2] + d.stand_root_h)
             self.critic_goal = torch.cat((self._proprio(S, self.a_prev, noise=False), mtv3(R, v), scan17c, goal_clean,
                                           torch.stack((dist, dz, self.ep_step.float() / GOAL_T), -1), self.g_ptgt.flatten(1)), -1)
+            if ao is not None:
+                self.critic_goal = torch.cat((self.critic_goal, ao), -1)
         return actor, critic
 
     def _waypoint(self, p):
@@ -497,6 +618,15 @@ class AcpEnv:
         N, m, d = self.N, self.motion, self.data
         a = a.clamp(-20.0, 20.0)
         q_tgt = self.default_q + self.calib + self.alpha * a
+        if DR2 and not self.eval_mode:
+            hold = torch.rand(N, device=self.dev, generator=self.gen) < 0.05     # a relay gap: the previous target again
+            q_tgt = torch.where(hold.unsqueeze(-1), self.ctrl_prev, q_tgt)
+            self.push_t -= 1
+            kick = self.push_t <= 0
+            if bool(kick.any()):
+                ki = kick.nonzero().squeeze(-1); th = self._u(len(ki)) * math.pi; sp = self._u(len(ki), lo=0.2, hi=0.6)
+                self.qvel[ki, 0] += sp * th.cos(); self.qvel[ki, 1] += sp * th.sin()
+                self.push_t[ki] = torch.randint(250, 501, (len(ki),), device=self.dev, generator=self.gen)
         self._physics(q_tgt)
         bad, why = self.fault_det.update(self.qpos, self.qvel, wp.to_torch(self.dd.xpos)[:, self.robot_b],
                                          contact_depth_per_world(self.dd, N))     # was: NaN or |qvel| > 200 only
@@ -520,6 +650,9 @@ class AcpEnv:
         th = rot_angle(R, rR)
         Fz, Fxy = self.contact_forces()
         c_meas = (Fz > FORCE_MIN).float()
+        if CLEAN_HINDSIGHT:
+            hit_now = ((Fxy[:, :2] - 0.5 * Fz[:, :2] - 20.0) > 0).any(-1) | ((Fxy[:, 2:4] + Fz[:, 2:4]) > 5.0).any(-1)
+            self.ep_hits += hit_now.long()
         c_ref = d.contact[f].float()
         pb = mtv3(H.unsqueeze(1), pts - p.unsqueeze(1))
         rpb = mtv3(rH.unsqueeze(1), rpts - rp.unsqueeze(1))
@@ -586,6 +719,29 @@ class AcpEnv:
                       ang_vel_xy=(mtv3(R, w)[:, :2] ** 2).sum(-1),
                       **{k: t[k] for k in ("action_rate", "action_rate_2nd", "joint_torque", "torque_limits", "dof_pos_limits",
                                            "dof_vel_limits", "contact_acc")})
+            if self.arm is not None:
+                tg["track_arm"] = self.arm.reward(q)
+            if TURN_LOOK:
+                err = torch.remainder(wpt[:, 3] - psi + math.pi, 2 * math.pi) - math.pi
+                turning = gm & station & (dist < GOAL_R3) & (err.abs() > TURN_ON)
+                lead_t = err.clamp(-LEAD, LEAD)
+                q_wy = q[:, self.i_wy] if self.i_wy >= 0 else torch.zeros_like(err)
+                tg["turn_lead"] = torch.exp(-((q_wy - lead_t) / 0.15) ** 2) * turning.float()
+                lift = self.c_prev[:, :2] & ~(c_meas[:, :2] > 0.5)                # (N, 2) left, right: lift-off this step
+                inner = torch.where(err > 0, 0, 1)                                  # left turn (err > 0): the left foot is inner
+                first = turning & ~self.turn_lifted & lift.any(-1)
+                inner_up = lift.gather(1, inner.unsqueeze(-1)).squeeze(-1)
+                tg["turn_inner"] = torch.where(first, torch.where(inner_up, 1.0, -1.0), 0.0)
+                which = torch.where(lift[:, 0], 0, torch.where(lift[:, 1], 1, -1))   # the foot lifting now (left first if both)
+                alt = turning & self.turn_lifted & (which >= 0) & (self.turn_last >= 0) & (which != self.turn_last)
+                tg["turn_alt"] = alt.float()
+                self.turn_last = torch.where(turning, torch.where(which >= 0, which, self.turn_last), torch.full_like(self.turn_last, -1))
+                self.turn_lifted = torch.where(turning, self.turn_lifted | lift.any(-1), torch.zeros_like(self.turn_lifted))
+                tg["turn_drift"] = v[:, :2].norm(dim=-1) * turning.float()
+            if SIDEHIT:
+                foot = ((Fxy[:, :2] - 0.5 * Fz[:, :2] - 20.0) / 100.0).clamp(0.0, 1.0).sum(-1)
+                knee = ((Fxy[:, 2:4] + Fz[:, 2:4]) > 5.0).float().sum(-1)
+                tg["side_hit"] = foot + knee
             r = torch.where(gm, DT * sum(G[k] * x for k, x in tg.items()), r)
             # waypoints: a pass-through point is reached on entering the disc; a station after 1 s inside; the last one is
             # the goal (success latched once it has been held for a station's time)
@@ -638,7 +794,7 @@ class AcpEnv:
             ok = g_ok & ~term
             self.g_ema = torch.where(gd, 0.8 * self.g_ema + 0.2 * ok.float(), self.g_ema)
             up, down = gd & ok & (self.g_ema > 0.5), gd & ~ok & (self.g_best > S3_DEMOTE)
-            self.g_level = (self.g_level + up.long() - down.long()).clamp(0, 9)
+            self.g_level = torch.minimum((self.g_level + up.long() - down.long()).clamp(min=0), self.data.goal_nlev[self.g_fam] - 1)   # 0-9, stepping stones 0-19
         if self.csi and not self.eval_mode:                           # Table S4: -0.05 after reaching phase 0.99, +0.05 otherwise
             self.phase = torch.where(done & ~bad, (self.phase + torch.where(finished, -CSI_STEP, CSI_STEP)).clamp(0.0, CSI_MAX), self.phase)
         self.a_prev2, self.a_prev = self.a_prev, a.clone()
@@ -663,6 +819,10 @@ class AcpEnv:
         ids = done.nonzero().squeeze(-1)
         if self.rec is not None:                                      # hindsight buffer admission: reached 90 % of the clip
             adm = done & ~term & torch.where(gm, g_ok, ph >= 0.9)
+            if CLEAN_HINDSIGHT:
+                info["hs_adm"] = adm.float().sum()                    # successful episodes, and the clean ones among them
+                adm = adm & (self.ep_hits == 0)
+                info["hs_clean"] = adm.float().sum()
             self.rec.end(done, adm & ~bad if self.paper_s3 else adm)   # stage 3: a simulator fault never enters the buffer
         if not self.eval_mode:
             self.reset(ids)

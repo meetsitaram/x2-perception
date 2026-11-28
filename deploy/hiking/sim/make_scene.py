@@ -44,10 +44,24 @@ SURFACE = [("hik_slope", "grass"), ("hik_stairs", "concrete"), ("hik_platform", 
            ("ext_wedges", "grass"), ("ext_stairs", "concrete"), ("ext_log_corridor", "grass"), ("apparatus", "concrete"),
            ("tp:single_beams", "grass"), ("tp:beam_fields", "grass"), ("tp:blocks", "concrete"), ("tp:wedges", "grass"),
            ("tp:tight_spots", "concrete"), ("tp:log_corridors", "grass"), ("tp:homes", "floor"), ("tp:street_front", "asphalt"),
-           ("tp:stairs", "concrete")]
+           ("tp:stairs", "concrete"), ("tp:wedge_field", "grass"), ("tp:beam_pile", "grass"), ("tp:loose_debris", "dirt"),
+           ("tp:nosed_stairs", "concrete"), ("tp:stepping_stones", "concrete"), ("tp:slopes", "grass"), ("tp:gauntlet", "grass")]
+# Tiles whose one height field holds two surfaces (user, 2026-11-27: "add proper texture for the stairs - wooden, concrete, brick
+# etc, as well as concrete for drive way style ramps, green grass for the meadow style hilly areas"): by course-name part ->
+# (ground, built part). Their field is cut into 1 m pieces (0.5 m on the driveway) and a piece takes the built material when
+# more than a third of it stands 3 cm above the tile's floor (the driveway: when it lies on the 3 m slab).
+FINE = [("tp:real_stairs", "stairwell", ("concrete", "concrete")), ("tp:real_stairs", "grand_flare", ("paving", "stone")),
+        ("tp:real_stairs", "curved_base", ("paving", "brick")), ("tp:real_stairs", "rough_concrete", ("dirt", "concrete")),
+        ("tp:real_stairs", "bleachers", ("concrete", "wood")), ("tp:real_stairs", "trail_timber", ("grass", "dirt")),
+        ("tp:real_stairs", "roof_seams", ("concrete", "metal")), ("tp:real_stairs", "code_good", ("floor", "wood")),
+        ("tp:real_stairs", "steep_bad", ("concrete", "wood")), ("tp:real_stairs", "open_riser_deck", ("grass", "wood")),
+        ("tp:real_stairs", "patio_wide", ("grass", "brick")), ("tp:real_stairs", "spiral", ("concrete", "metal")),
+        ("tp:real_stairs", "winder", ("floor", "wood")), ("tp:real_stairs", "home_nosed", ("floor", "wood")),
+        ("tp:slopes", "driveway", ("grass", "concrete")), ("tp:gauntlet", "", ("grass", "wood")), ("tp:stairs", "", ("concrete", "wood"))]
 PROP_TILES = {"ext_wedges": "wood"}              # tiles whose raised height-field cells are props, drawn in this material
 BEAMS = []                                        # 4x4 centre lines (world xy) of the pasted courses, for their wood overlay
 CHUNK = 100                                       # height-field piece, cells (2 m at 2 cm)
+PARK_LEVEL = int(os.environ.get("PARK_LEVEL", "4"))
 TP_TYPES = ("single_beams", "beam_fields", "blocks", "wedges", "tight_spots", "log_corridors", "homes", "street_front", "stairs")
 PARKS = {
     # the terrain park (default): terrain-park's extended map (extended_v4k, what the policies trained on), all nine types along
@@ -57,6 +71,35 @@ PARKS = {
              (2 * TILE, ["tp:%s:8%s" % (t, ":U" if t == "stairs" else "") for t in TP_TYPES]),
              (-TILE, ["hik_slope_up_L2", "hik_stairs_up_L2", "hik_platform_up_L2", "hik_gap_L2", "hik_boxes_L2", "hik_rough_L2",
                       "hik_stairs_down_L2", "apparatus:eval"])],
+    # the park as it was, with every section added on 2026-11-26 in three more lanes behind it (user: "i dont see any of the newly
+    # added section in there"): the old lanes keep their places. Needs PA_TERRAIN_V4K = terrain-park extended_v5 (run_sim.sh sets it).
+    "park_all": [(0.0, ["tp:%s:2%s" % (t, ":straight" if t == "stairs" else "") for t in TP_TYPES]),
+                 (TILE, ["tp:%s:5%s" % (t, ":L" if t == "stairs" else "") for t in TP_TYPES]),
+                 (2 * TILE, ["tp:%s:8%s" % (t, ":U" if t == "stairs" else "") for t in TP_TYPES]),
+                 (-TILE, ["hik_slope_up_L2", "hik_stairs_up_L2", "hik_platform_up_L2", "hik_gap_L2", "hik_boxes_L2", "hik_rough_L2", "hik_stairs_down_L2", "apparatus:eval"]),
+                 (3 * TILE, ["tp:stepping_stones:%d:%s" % (PARK_LEVEL, k) for k in ("pillar_grid", "scattered", "planks", "footprints", "winding_climb")]
+                            + ["tp:nosed_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("over_and_down", "up_to_deck", "open_side")] + ["tp:wedge_field:%d" % PARK_LEVEL, "tp:beam_pile:%d" % PARK_LEVEL]),
+                 (4 * TILE, ["tp:real_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("stairwell", "grand_flare", "curved_base", "rough_concrete", "bleachers", "trail_timber", "roof_seams", "code_good", "steep_bad", "open_riser_deck")]),
+                 (5 * TILE, ["tp:real_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("home_nosed", "patio_wide", "spiral", "winder")]
+                            + ["tp:loose_debris:%d:%s" % (PARK_LEVEL, k) for k in ("tile_yard", "paver_yard", "timber_yard", "mixed")] + ["tp:gauntlet:%d" % PARK_LEVEL]),
+                 # ordinary sloping ground (user, 2026-11-27): driveway, hillside, lawn humps, a hill, berms - at the park level and two harder
+                 (6 * TILE, ["tp:slopes:%d:%s" % (PARK_LEVEL, k) for k in ("driveway", "cross_slope", "rolling_hills", "mound", "berms")] + ["tp:slopes:%d:%s" % (min(9, PARK_LEVEL + 4), k) for k in ("driveway", "cross_slope", "rolling_hills", "mound", "berms")])],
+    # the whole extended map to drive around in (user, 2026-11-26: "show me the full extended terrain map with x2 launched with our
+    # model. i will use the xbox controller"): one tile of every section and kind of terrain-park extended_v5 at level PARK_LEVEL
+    # (default 4) in four lanes, a lane with our apparatus and Hiking's paper types, and the nine original sections again at
+    # levels 2 and 8: seven lanes walked along +x from the flat spawn tile. Needs PA_TERRAIN_V4K=<terrain-park>/terrains/extended_v5.
+    "full_v5": [(0.0, ["tp:%s:%d" % (t, PARK_LEVEL) for t in ("single_beams", "beam_fields", "beam_pile", "log_corridors", "blocks", "wedges", "wedge_field", "tight_spots", "homes", "street_front")]),
+                (TILE, ["tp:stairs:%d:%s" % (PARK_LEVEL, k) for k in ("straight", "L", "U", "amphitheatre")] + ["tp:nosed_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("over_and_down", "up_to_deck", "open_side")]
+                       + ["tp:stepping_stones:%d:%s" % (PARK_LEVEL, k) for k in ("pillar_grid", "scattered", "planks")]),
+                (2 * TILE, ["tp:stepping_stones:%d:%s" % (PARK_LEVEL, k) for k in ("footprints", "winding_climb")]
+                           + ["tp:real_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("stairwell", "grand_flare", "curved_base", "rough_concrete", "bleachers", "trail_timber", "roof_seams", "code_good")]),
+                (-TILE, ["tp:real_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("steep_bad", "open_riser_deck", "patio_wide", "spiral", "winder")]
+                        + ["tp:loose_debris:%d:%s" % (PARK_LEVEL, k) for k in ("tile_yard", "paver_yard", "timber_yard", "mixed")] + ["tp:gauntlet:%d" % PARK_LEVEL]),
+                # as the first park: our apparatus and Hiking's paper types (user, 2026-11-26: "we are missing a ton. where is the aparatus?")
+                (-2 * TILE, ["apparatus:eval", "hik_slope_up_L2", "hik_stairs_up_L2", "hik_platform_up_L2", "hik_gap_L2", "hik_boxes_L2", "hik_rough_L2", "hik_stairs_down_L2"]),
+                # the nine original sections again at an easier and a harder level
+                (3 * TILE, ["tp:%s:2%s" % (t, ":straight" if t == "stairs" else "") for t in TP_TYPES]),
+                (4 * TILE, ["tp:%s:8%s" % (t, ":U" if t == "stairs" else "") for t in TP_TYPES])],
     # the render showcase (models/acp_depth/render_park.py): one level-4 tile per feature, the stairs, and our apparatus
     "showcase": [(0.0, ["tp:single_beams:4", "tp:beam_fields:4", "tp:blocks:4", "tp:wedges:4:long_ramp", "tp:wedges:4:pinwheel"]),
                  (TILE, ["tp:stairs:4:straight", "tp:stairs:4:L", "tp:stairs:4:U", "apparatus:eval"]),
@@ -100,9 +143,11 @@ class TPTile:
             lab = str(labels[Z["box_label"][k]])
             b = dict(center=Z["box_center"][k].tolist(), half=Z["box_half"][k].tolist(), quat=Z["box_quat"][k].tolist(),
                      mat=label_material(lab), label=lab)
+            if "box_mass" in Z.files and float(Z["box_mass"][k]) > 0 and os.environ.get("PARK_LOOSE", "0") == "1":
+                b.update(mass=float(Z["box_mass"][k]), friction=float(Z["box_friction"][k]), shape=int(Z["box_shape"][k]))   # a loose object (loose_debris)
             if not Z["box_in_raster"][k]:
                 self.boxes.append(b)
-            elif lab != "ground":
+            elif lab not in ("ground", "stair_zone"):        # stair_zone: a marker for the eval, not something to draw
                 self.vis.append(b)
         m0, m1 = Z["mesh_start"][i], Z["mesh_start"][i + 1]
         self.meshes = []
@@ -112,6 +157,10 @@ class TPTile:
                                     faces=Z["mesh_faces"][Z["mesh_face_start"][m]:Z["mesh_face_start"][m + 1]].astype(int),
                                     collide=not bool(Z["mesh_in_raster"][m]), mat=label_material(lab), label=lab))
         self.route = {}
+        if ttype == "stepping_stones":      # in a park the deck is the floor: run the start platform to the tile's -x edge (the pit lies below z = 0)
+            H = float(pick["realised"]["drop_m"]); j = np.abs(self.y0 + self.res * np.arange(self.grid.shape[1])) <= 0.8
+            i = (self.x0 + self.res * np.arange(self.grid.shape[0])) < -2.4
+            self.grid[np.ix_(i, j)] = H; self.grid[:8, :] = H
 
 
 def label_material(lab):
@@ -119,6 +168,7 @@ def label_material(lab):
                          "door_leaf", "table", "chair", "wedge", "box", "post")), "wood"),
                       (("wall", "door_header"), "plaster"), (("lawn",), "grass"), (("paving", "slab", "kerb", "ring_sector"), "paving"),
                       (("car",), "car"), (("tyre",), "rubber"), (("rock", "stone"), "stone"), (("plant", "bush"), "plant"),
+                      (("loose:timber", "loose:offcut", "loose:post"), "wood"), (("loose:tile", "loose:shard", "loose:plank"), "paving"), (("loose:pipe",), "metal"),
                       (("cylinder",), "metal"), (("block",), "concrete")):
         if any(lab.startswith(k) or (":" + k) in lab for k in keys):
             return mat
@@ -170,6 +220,10 @@ def terrain(scene):
     res = 0.02
     if scene == "flat":
         return None, 0.0, 0.0, res, [], {}
+    if scene.startswith("beam"):    # flat floor + one 4x4 (8.9 cm) across the path, 'beam' at x 0.8 m, 'beam:X' at x X m
+        bx = float(scene.split(":")[1]) if ":" in scene else 0.8
+        grid = np.zeros((int(4.0 / res) + 1, int(4.0 / res) + 1))
+        return grid, -1.0, -2.0, res, [dict(center=[bx, 0.0, 0.0445], half=[0.0445, 0.6, 0.0445], quat=[1, 0, 0, 0], mat="cedar")], {}
     if scene not in PARKS:
         crs = course(scene)
         return (np.asarray(crs.grid, float), crs.x0, crs.y0, crs.res, list(getattr(crs, "boxes", []) or []),
@@ -200,6 +254,17 @@ def terrain(scene):
 def in_apparatus(info, x, y):
     return any(t["course"].startswith("apparatus:") and t["x_from"] - 1.0 <= x < t["x_to"] + 6.0 and abs(y - t["lane_y"]) < TILE / 2
                for t in info.get("tiles", []))
+
+
+def fine_at(info, x, y):
+    """(tile, (ground, built)) if the tile at x, y holds two surfaces (FINE), else None."""
+    for t in info.get("tiles", []):
+        if t["x_from"] <= x < t["x_to"] and abs(y - t["lane_y"]) < TILE / 2:
+            for prefix, kind, mats in FINE:
+                if t["course"].startswith(prefix) and kind in t["course"]:
+                    return t, mats
+            return None
+    return None
 
 
 def surface_at(info, scene, x, y):
@@ -242,6 +307,24 @@ def make_texture(kind, path, n=512, seed=0):
         grain = np.repeat(grain[:, :n // 16], 16, axis=1)            # streaks along the board
         img = np.array([0.74, 0.58, 0.40]) * (0.80 + 0.30 * grain[..., None]) * (0.93 + 0.1 * c[..., None])
         img[np.broadcast_to((rows % (n // 4)) < 3, (n, n))] *= 0.55                            # plank joints
+    elif kind == "brick":     # red running bond, 21.5 x 6.5 cm bricks with 1 cm mortar (texture = 0.9 m: 4 bricks by 12 courses)
+        cw, ch = n // 4, n // 12
+        img = np.zeros((n, n, 3))
+        for r in range(12):
+            for q in range(-1, 4):
+                c0 = q * cw + (cw // 2 if r % 2 else 0); tone = np.array([0.62, 0.27, 0.20]) * rng.uniform(0.8, 1.15) + rng.uniform(-0.03, 0.03, 3)
+                img[r * ch:(r + 1) * ch, max(c0, 0):max(min(c0 + cw, n), 0)] = tone
+        img *= (0.9 + 0.2 * a[..., None]) * (0.93 + 0.1 * c[..., None])
+        rows, cols = np.arange(n)[:, None], np.arange(n)[None, :]
+        mortar = ((rows % ch) < 5) | (((cols + np.where((rows // ch) % 2 == 1, cw // 2, 0)) % cw) < 5)
+        img[mortar] = np.array([0.72, 0.70, 0.66]) * (0.92 + 0.1 * c[mortar][:, None])
+    elif kind == "stone":     # pale cut stone, soft veining, a joint every 0.75 m (texture = 1.5 m)
+        img = np.array([0.74, 0.71, 0.65]) * (0.86 + 0.2 * a[..., None]) * (0.96 + 0.06 * b[..., None]) * (0.97 + 0.04 * c[..., None])
+        for k in (0, n // 2):
+            img[k:k + 2] *= 0.72
+            img[:, k:k + 2] *= 0.72
+    elif kind == "plant":     # leaves: dark and light green blotches
+        img = np.array([0.16, 0.36, 0.12]) * (0.55 + 0.9 * b[..., None]) * (0.8 + 0.4 * c[..., None]) + np.array([0.10, 0.10, 0.0]) * (a[..., None] - 0.5)
     elif kind == "plaster":   # off-white painted wall
         img = np.full((n, n, 3), [0.88, 0.86, 0.80]) * (0.95 + 0.06 * a[..., None]) * (0.97 + 0.04 * c[..., None])
     elif kind == "asphalt":   # dark grey, fine aggregate
@@ -261,17 +344,17 @@ def make_texture(kind, path, n=512, seed=0):
 def add_surfaces(spec, out):
     tex = out / "textures"
     tex.mkdir(exist_ok=True)
-    for i, kind in enumerate(("grass", "concrete", "dirt", "wood", "plaster", "asphalt", "floor")):
+    for i, kind in enumerate(("grass", "concrete", "dirt", "wood", "plaster", "asphalt", "floor", "brick", "stone", "plant")):
         make_texture(kind, tex / (kind + ".png"), seed=i)
     src = pathlib.Path(os.environ.get("PA_APPARATUS_DIR", "")) / "cad" / "fusion" / "textures"
     spec.add_material(name="hidden", rgba=[0, 0, 0, 0])      # collision walls the apparatus CAD model draws
     for name, rgba in dict(paving=[0.70, 0.68, 0.64, 1], car=[0.62, 0.08, 0.08, 1], rubber=[0.08, 0.08, 0.08, 1],
-                           stone=[0.52, 0.50, 0.47, 1], plant=[0.20, 0.42, 0.15, 1], metal=[0.55, 0.57, 0.60, 1]).items():
+                           metal=[0.55, 0.57, 0.60, 1]).items():
         spec.add_material(name=name, rgba=rgba, specular=0.2)
     files = dict(grass=tex / "grass.png", concrete=tex / "concrete.png", dirt=tex / "dirt.png", plaster=tex / "plaster.png",
-                 asphalt=tex / "asphalt.png", floor=tex / "floor.png",
+                 asphalt=tex / "asphalt.png", floor=tex / "floor.png", brick=tex / "brick.png", stone=tex / "stone.png", plant=tex / "plant.png",
                  wood=tex / "wood.png", cedar=tex / "wood.png", plywood=src / "plywood.png")
-    size_m = dict(grass=2.0, concrete=1.0, dirt=1.5, wood=1.0, cedar=1.0, plywood=1.2, plaster=2.0, asphalt=2.0, floor=0.6)   # metres per texture repeat
+    size_m = dict(grass=2.0, concrete=1.0, dirt=1.5, wood=1.0, cedar=1.0, plywood=1.2, plaster=2.0, asphalt=2.0, floor=0.6, brick=0.9, stone=1.5, plant=0.8)   # metres per texture repeat
     for name, f in files.items():
         if not f.exists():          # no terrain-park textures: a plain wood colour
             spec.add_material(name=name, rgba=[0.72, 0.52, 0.32, 1])
@@ -387,25 +470,56 @@ def build(scene, out: pathlib.Path):
         add_surfaces(spec, out)
         nx, ny = grid.shape
         k = 0
+        pieces = []
         for i0 in range(0, nx - 1, CHUNK):
             for j0 in range(0, ny - 1, CHUNK):
-                sub = grid[i0:i0 + CHUNK + 1, j0:j0 + CHUNK + 1]
+                fa = fine_at(info, x0 + (i0 + CHUNK / 2) * res, y0 + (j0 + CHUNK / 2) * res)
+                n_ = CHUNK if fa is None else (CHUNK // 4 if "driveway" in fa[0]["course"] else CHUNK // 2)
+                pieces += [(i, j, n_, fa) for i in range(i0, min(i0 + CHUNK, nx - 1), n_) for j in range(j0, min(j0 + CHUNK, ny - 1), n_)]
+        for i0, j0, n_, fa in pieces:
+                sub = grid[i0:i0 + n_ + 1, j0:j0 + n_ + 1]
                 lo, hi = float(sub.min()), float(sub.max())
                 top = max(hi - lo, 1e-3)
                 write_hfield_bin(out / ("terrain_%03d.bin" % k), (sub - lo) / top)
                 sx, sy = sub.shape
+                cx_, cy_ = x0 + (i0 + (sx - 1) / 2) * res, y0 + (j0 + (sy - 1) / 2) * res
+                if fa is None:
+                    mat = surface_at(info, scene, cx_, cy_)
+                elif "driveway" in fa[0]["course"]:
+                    mat = fa[1][1] if abs(cy_ - fa[0]["lane_y"]) < 1.5 and float(sub.max()) > 0.01 else fa[1][0]
+                else:
+                    mat = fa[1][1] if float((sub > 0.03).mean()) > 0.34 else fa[1][0]
                 spec.add_hfield(name="terrain_%03d" % k, file=str(out / ("terrain_%03d.bin" % k)),
                                 size=[(sx - 1) * res / 2, (sy - 1) * res / 2, top, 0.05 + lo - zmin])
                 t = spec.worldbody.add_geom(name="terrain_%03d" % k, type=mujoco.mjtGeom.mjGEOM_HFIELD,
-                                            hfieldname="terrain_%03d" % k,
-                                            material=surface_at(info, scene, x0 + (i0 + (sx - 1) / 2) * res, y0 + (j0 + (sy - 1) / 2) * res),
-                                            pos=[x0 + (i0 + (sx - 1) / 2) * res, y0 + (j0 + (sy - 1) / 2) * res, lo])
+                                            hfieldname="terrain_%03d" % k, material=mat, pos=[cx_, cy_, lo])
                 t.group = X.GROUP_TERRAIN
                 k += 1
         info["hfield_chunks"] = k
         for i, b in enumerate(boxes):
             if APPARATUS_MODEL == "cad" and APPARATUS and "mat" not in b and in_apparatus(info, *b["center"][:2]):
                 continue                    # the apparatus CAD model is the physics there (add_apparatus_model)
+            if b.get("mass"):               # a loose object: its own free body with its real mass (boxes; cylinders lie along the box's x)
+                lb = spec.worldbody.add_body(name="loose_%d" % i, pos=list(b["center"]), quat=list(b["quat"]))
+                lb.add_freejoint()
+                if b.get("shape") == 1:
+                    w = lb.add_geom(name="wall_%d" % i, type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[b["half"][1], b["half"][0], 0], quat=[0.7071068, 0, 0.7071068, 0], material=b.get("mat") or "cedar")
+                else:
+                    w = lb.add_geom(name="wall_%d" % i, type=mujoco.mjtGeom.mjGEOM_BOX, size=list(b["half"]), material=b.get("mat") or "cedar")
+                w.mass = b["mass"]; w.friction = [b["friction"], 0.005, 0.0001]; w.group = X.GROUP_WALL
+                continue
+            if b.get("label") == "bush":    # a bush: a leafy ellipsoid the size of its box (the camera sees it, the robot bumps it) and
+                w = spec.worldbody.add_geom(name="wall_%d" % i, type=mujoco.mjtGeom.mjGEOM_ELLIPSOID, size=list(b["half"]),   # lumps for looks
+                                            pos=list(b["center"]), quat=list(b["quat"]), material="plant")
+                w.group = X.GROUP_WALL
+                rb = np.random.default_rng(i)
+                for q in range(5):
+                    f = rb.uniform(0.45, 0.7); off = rb.uniform(-0.55, 0.55, 3) * np.array(b["half"]); off[2] = abs(off[2])
+                    lump = spec.worldbody.add_geom(name="bush_%d_%d" % (i, q), type=mujoco.mjtGeom.mjGEOM_ELLIPSOID, size=[f * v for v in b["half"]],
+                                                   pos=[b["center"][0] + off[0], b["center"][1] + off[1], b["center"][2] + off[2]], quat=list(b["quat"]),
+                                                   material="plant", rgba=[rb.uniform(0.75, 1.1), rb.uniform(0.85, 1.15), rb.uniform(0.7, 1.0), 1])
+                    lump.contype, lump.conaffinity, lump.group = 0, 0, 0
+                continue
             w = spec.worldbody.add_geom(name="wall_%d" % i, type=mujoco.mjtGeom.mjGEOM_BOX, size=list(b["half"]),
                                         pos=list(b["center"]), quat=list(b["quat"]),
                                         material=b.get("mat") or ("hidden" if APPARATUS_MODEL == "cad" and APPARATUS and surface_at(info, scene, *b["center"][:2]) == "concrete"

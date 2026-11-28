@@ -33,6 +33,9 @@ when that track's supervisor has paused for it.
 - After every agent report: update `agentic/state/STATUS.md`, the dashboard data, and `agentic/docs/USER_RULES.md` if the user decided something.
 - Before any result goes to the user: the checks under "What is shown to the user" in `agentic/docs/USER_RULES.md`.
 
-## 4. Scoring a checkpoint
+## 4. Simulator troubleshooting
+Training that stalls without crashing, terrain or import changes: `docs/TROUBLESHOOTING_SIM.md` (the known simulator bugs, how each showed up, the checks, the checklist before a restart).
+
+## 5. Scoring a checkpoint
 `docs/EVAL.md` is the definition; the harness is in `eval/` (`agentic/state/eval.md` says what it can do and which adapters exist). A
 number is a result only when the eval monitor produced it with the common eval, with its trial count.

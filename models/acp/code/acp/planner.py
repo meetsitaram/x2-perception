@@ -335,6 +335,17 @@ class Recorder:
     def end(self, done, success):
         d, s = done[: self.n] & (self.state == 1), success[: self.n]
         self.episodes += int(d.sum()); self.successes += int((d & s).sum())
+        # per goal family (user, 2026-11-28: "will we be able to track [how many] more success paths are being passed on from
+        # tracker to planner on the stepping stones?"): recorded episodes and successes by the family of the episode's tile
+        fo = getattr(self, "fam_of", None)
+        if fo is not None and bool(d.any()):
+            f = fo[self.clip.clamp(min=0)]
+            ok = d & (self.clip >= 0) & (f >= 0)
+            nf = int(fo.max()) + 1
+            if not hasattr(self, "fam_ep"):
+                self.fam_ep, self.fam_succ = torch.zeros(nf, dtype=torch.long, device=self.dev), torch.zeros(nf, dtype=torch.long, device=self.dev)
+            self.fam_ep += torch.bincount(f[ok], minlength=nf)[:nf]
+            self.fam_succ += torch.bincount(f[ok & s], minlength=nf)[:nf]
         self.state = torch.where(d, torch.where(s, 2, 0), self.state)
 
     def flush(self, replay):
