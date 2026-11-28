@@ -1,4 +1,4 @@
-"""Clean successful eval walks -> motion clips for gen_stonefit.py (STONEFIT_TERRAIN=1): the user, 2026-11-27, "we can use our
+"""Clean successful eval walks -> motion clips for terrain-park tools/pico/gen_stonefit.py (STONEFIT_TERRAIN=1): the user, 2026-11-27, "we can use our
 latest model to climb stair and get more new motions". Takes the ladder trajectories written by the eval harness
 (<routes>/ladder/<tp>/<course>/traj/<seed>.npz with results.json), keeps the trials that succeeded AND were clean (no stumble or
 side-hit penalty), and writes a joblib pkl: name -> root_trans_offset (T,3), root_rot (T,4) xyzw, dof (T,31) MuJoCo order, fps 50.

@@ -472,7 +472,7 @@ np.savez_compressed(f"{D}/clips/hmap_ext_v5_40mm.npz", grid=G, x0=np.float64(gx0
 np.savez_compressed(f"{D}/clips/hmap_ext_v5_phys_40mm.npz", grid=G_PHYS, x0=np.float64(gx0), y0=np.float64(gy0), res=np.float64(RES))
 c = json.load(open(f"{C}/stage3v2i_sets.json"))
 # Pico reference sets of 2026-11-28 (user: "using the reference motions for acp planner training - we need to master those apparatus
-# in place turns, as well as walking on stepping stones"): data_build/build_pico1128_sets.py, props solid (prop slots), with mirrors
+# in place turns, as well as walking on stepping stones"): terrain-park tools/pico/build_fitted_sets.py (sets in terrain-park data/train_sets/pico1128_fitted), props solid (prop slots), with mirrors
 PICO1128 = [("pico1128_stones", 0.04), ("pico1128_stones_wide", 0.04), ("pico1128_turns_4x4", 0.03), ("pico1128_turns_2x2", 0.03), ("pico1128_turns_flat", 0.02)]
 # the same takes retargeted with the feet as close as the person's (X2_FOOT_SPACING=human; user: "more data the better"), half weight
 # easier rungs for the stone crossings (2026-11-28: the stone sets finished 1-2 % whether the tracker took the planner's footholds or
