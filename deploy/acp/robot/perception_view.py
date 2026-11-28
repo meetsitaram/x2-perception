@@ -1,4 +1,4 @@
-"""PC2: what the deployed ACP stack perceives, without commanding anything. The live chest depth, torso IMU and joint states go
+"""PC2: what the deployed ACP stack perceives, without commanding anything. The live depth image, torso IMU and joint states go
 through the same ACPCore.step the deploy node runs (models/student.onnx -> fine map -> planner scan -> contact targets, goal 0),
 for --seconds; every camera frame's result is saved to an npz for render_perception.py on the desktop. Subscribes only.
 
@@ -50,7 +50,7 @@ def main():
         for j in m.joints:
             st["q"][j.name], st["qd"][j.name] = j.position, j.velocity
 
-    n.create_subscription(Image, "/x2_acp/chest_depth", on_depth, qos_profile_sensor_data)
+    n.create_subscription(Image, "/x2_acp/depth", on_depth, qos_profile_sensor_data)
     n.create_subscription(Imu, "/aima/hal/imu/torso/state", on_imu, qos_profile_sensor_data)
     for g in ("leg", "waist", "arm", "head"):
         n.create_subscription(JointStateArray, "/aima/hal/joint/%s/state" % g, on_js, qos_profile_sensor_data)

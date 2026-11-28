@@ -36,15 +36,20 @@ def _add(scn, kind, size, pos, rgba, mat=None):
     scn.ngeom += 1
 
 
+def _turbo(x):
+    """Google's Turbo colour map (polynomial fit, x in 0..1): dark blue -> cyan -> green -> yellow -> red -> dark red."""
+    x = min(max(float(x), 0.0), 1.0)
+    r = 0.13572138 + x * (4.61539260 + x * (-42.66032258 + x * (132.13108234 + x * (-152.94239396 + x * 59.28637943))))
+    g = 0.09140261 + x * (2.19418839 + x * (4.84296658 + x * (-14.18503333 + x * (4.27729857 + x * 2.82956604))))
+    b = 0.10667330 + x * (12.64194608 + x * (-60.58204836 + x * (110.36276771 + x * (-89.90310912 + x * 27.34824973))))
+    return np.clip([r, g, b], 0.0, 1.0)
+
+
 def height_rgba(h, a=0.6):
-    """Height-map tile colour by height above the stance foot: blue below, green level, amber up to 0.15 m, deep red at 0.3 m and
-    above. Darker and more opaque than before (user, 2026-11-27: "add more contrast - yellow is too bright on the height map")."""
-    if h < -0.03:
-        return np.array([0.12, 0.30, 0.85, a], np.float32)
-    u = min(max(h / 0.3, 0.0), 1.0)
-    lo, mid, hi = np.array([0.10, 0.55, 0.18]), np.array([0.85, 0.50, 0.02]), np.array([0.65, 0.08, 0.05])
-    c = lo + (mid - lo) * (u / 0.5) if u < 0.5 else mid + (hi - mid) * ((u - 0.5) / 0.5)
-    return np.array([*c, a], np.float32)
+    """Height-map tile colour by height above the stance foot, Turbo scale (user, 2026-11-27, on the real-depth height plot: "i like
+    this color coding style ... instead of the green yellow tints"): -0.05 m and below dark blue, level ground blue, 0.08 m cyan,
+    0.15 m yellow-green, 0.22 m orange, 0.30 m and above dark red."""
+    return np.array([*_turbo((h + 0.05) / 0.35), a], np.float32)
 
 
 def _quat_mat(q):
@@ -147,6 +152,43 @@ class ACPOverlay:
         pass
 
 
+def depth_height_rgb(dep, near=0.3, far_valid=6.0, hfov=87.0, vfov=58.0, rng=np.random.default_rng(0)):
+    """A depth image (z, metres) -> RGB uint8 coloured by height above the floor plane fitted in it (RANSAC on the upper part of
+    the view), Turbo from -0.03 m (dark blue) through the floor (blue) to 0.30 m (dark red); no return black (user, 2026-11-27:
+    the depth inset in the same style as the real-depth height plots). None if no floor is found."""
+    H, W = dep.shape
+    fx, fy = W / 2 / np.tan(np.radians(hfov / 2)), H / 2 / np.tan(np.radians(vfov / 2))
+    u, v = np.meshgrid(np.arange(W) + 0.5, np.arange(H) + 0.5)
+    P = np.stack([dep, -(u - W / 2) / fx * dep, -(v - H / 2) / fy * dep], -1)
+    ok = (dep > near) & (dep < 3.5) & (v < 0.65 * H)
+    cand = P[ok][:: max(1, int(ok.sum() // 3000))]
+    if len(cand) < 50:
+        return None
+    best, bn = 0, None
+    for _ in range(60):
+        a, b, c = cand[rng.choice(len(cand), 3, replace=False)]
+        n = np.cross(b - a, c - a); L = np.linalg.norm(n)
+        if L < 1e-9: continue
+        n = n / L; d0 = -n @ a
+        k = int((np.abs(cand @ n + d0) < 0.02).sum())
+        if k > best: best, bn = k, (n, d0)
+    if bn is None or best < 0.3 * len(cand):
+        return None
+    n, d0 = bn
+    if d0 < 0: n, d0 = -n, -d0
+    rgb = (_turbo_arr((P @ n + d0 + 0.03) / 0.33) * 255).astype(np.uint8)
+    rgb[(dep < near) | (dep > far_valid)] = 0
+    return rgb
+
+
+def _turbo_arr(x):
+    x = np.clip(x, 0.0, 1.0)
+    r = 0.13572138 + x * (4.61539260 + x * (-42.66032258 + x * (132.13108234 + x * (-152.94239396 + x * 59.28637943))))
+    g = 0.09140261 + x * (2.19418839 + x * (4.84296658 + x * (-14.18503333 + x * (4.27729857 + x * 2.82956604))))
+    b = 0.10667330 + x * (12.64194608 + x * (-60.58204836 + x * (110.36276771 + x * (-89.90310912 + x * 27.34824973))))
+    return np.clip(np.stack([r, g, b], -1), 0.0, 1.0)
+
+
 def _cmap(u):
     """u in [0, 1] (0 near) -> RGB, near warm (red / yellow) to far cool (cyan / blue), a jet reversed."""
     u = np.clip(u, 0, 1)
@@ -191,8 +233,11 @@ class DepthOverlay:
         from PIL import Image
         dep = self.depth
         valid = (dep >= self.NEAR) & (dep <= 6.0)
-        rgb = _cmap((dep - self.NEAR) / (self.FAR - self.NEAR))
-        rgb[~valid] = 0
+        rgb = depth_height_rgb(dep, self.NEAR) if os.environ.get("RENDER_DEPTH_STYLE", "height") == "height" else None
+        hstyle = rgb is not None                                # height above the floor (Turbo), else the old distance colours
+        if not hstyle:
+            rgb = _cmap((dep - self.NEAR) / (self.FAR - self.NEAR))
+            rgb[~valid] = 0
         W, H = im.size
         sw = int(round(W * 0.31))
         sh = int(round(sw * self.RH / self.RW))
@@ -204,8 +249,15 @@ class DepthOverlay:
         if getattr(self, "minimal", False):                    # RENDER_MINIMAL (render.py): the depth view, a tiny label, the bar
             y0 = bottom - 8 - 22 - sh
             dr.rectangle((x0 - 4, y0 - 18, W - 4, bottom - 4), fill=(15, 18, 24))
-            dr.text((x0, y0 - 17), "depth", fill=(230, 230, 230), font=font)
+            dr.text((x0, y0 - 17), "depth: height above floor" if hstyle else "depth", fill=(230, 230, 230), font=font)
             im.paste(big, (x0, y0))
+            if hstyle:
+                ramp = (_turbo_arr(np.linspace(0, 1, sw)) * 255).astype(np.uint8)[None].repeat(6, 0)
+                im.paste(Image.fromarray(ramp), (x0, y0 + sh + 2))
+                for cm in (0, 10, 20, 30):
+                    xx = x0 + int((cm / 100 + 0.03) / 0.33 * (sw - 1))
+                    dr.text((xx - 10, y0 + sh + 8), "%d cm" % cm, fill=(230, 230, 230), font=font)
+                return
             ramp = _cmap(np.linspace(0, 1, sw))[None].repeat(6, 0)
             im.paste(Image.fromarray(ramp), (x0, y0 + sh + 2))
             for mtr in (0.5, 1, 2, 3):

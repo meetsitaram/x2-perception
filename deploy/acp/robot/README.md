@@ -31,11 +31,11 @@ Python: SONIC's venv (`/home/run/gear-sonic/venv`) and the system ROS 2 Humble w
 | File | Role |
 |---|---|
 | `ritual_start_x2perception.sh`, `x2perception_stop.sh` | launch and stop |
-| `d435_pub.py` | chest D435 depth (V4L2 Z16) to `/x2_acp/chest_depth`, retries a hung capture |
+| `d435_pub.py` | D435 depth (V4L2 Z16; waist mount) to `/x2_acp/depth`, retries a hung capture |
 | `gate.py` | refuses to start unless joints, IMU and depth are fresh (and the bus is silent after the MC stop) |
 | `cmd_relay/` | C++ relay: the node's joint targets out at 500 Hz, limp after 0.2 s without fresh targets |
-| `face_depth_capture.py`, `face_depth_feed.sh` | chest depth and the student's map on the face screen (PC3) |
-| `cam_record.py` | head stereo and chest colour video with frame times on the black box's clock |
+| `face_depth_capture.py`, `face_depth_feed.sh` | depth image and the student's map on the face screen (PC3) |
+| `cam_record.py` | head stereo and D435 colour video with frame times on the black box's clock |
 | `perception_view.py`, `render_perception.py` | what the deployed stack perceives, subscribe-only, rendered on the desktop |
 | `bus_record.py`, `replay_blackbox.py` | bus recordings (e.g. SONIC baseline) and black-box replays |
 

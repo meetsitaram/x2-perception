@@ -1,8 +1,8 @@
-"""PC2: the chest D435's depth as ACP's depth student expects it, on /x2_acp/chest_depth (sensor_msgs/Image 32FC1, 80 x 45
+"""PC2: the D435's depth (waist mount since 2026-11-27, chest before) as ACP's depth student expects it, on /x2_acp/depth (sensor_msgs/Image 32FC1, 80 x 45
 z-depth in metres, 0 = no return). librealsense fails on PC2's kernel, so the depth comes straight from V4L2 (v4l2-ctl,
 Z16 in millimetres), the same way deploy/hiking/tools/d435_live.py streams it.
 
-    python3 d435_pub.py [--dev /dev/video11] [--size 480x270] [--fps 30] [--topic /x2_acp/chest_depth]
+    python3 d435_pub.py [--dev /dev/video11] [--size 480x270] [--fps 30] [--topic /x2_acp/depth]
 
 Resampling: the value at each of the 80 x 45 pixel centres (the student was trained on rays through pixel centres, with
 holes kept as holes; no filling). Exits if the stream stops, so the launch script's check sees it.
@@ -31,7 +31,7 @@ def main():
     ap.add_argument("--dev", default="/dev/video11")
     ap.add_argument("--size", default="480x270")
     ap.add_argument("--fps", type=int, default=30)
-    ap.add_argument("--topic", default="/x2_acp/chest_depth")
+    ap.add_argument("--topic", default="/x2_acp/depth")
     a = ap.parse_args()
     W, H = (int(v) for v in a.size.split("x"))
     iu = ((np.arange(W_OUT) + 0.5) * W / W_OUT).astype(int)
@@ -87,7 +87,7 @@ def main():
                 buf = bytearray()
                 img = Image(height=H_OUT, width=W_OUT, encoding="32FC1", is_bigendian=0, step=4 * W_OUT, data=z.tobytes())
                 img.header.stamp = node.get_clock().now().to_msg()
-                img.header.frame_id = "chest_depth"
+                img.header.frame_id = "depth_cam"
                 pub.publish(img)
                 n += 1
                 if time.monotonic() - t0 > 5.0:

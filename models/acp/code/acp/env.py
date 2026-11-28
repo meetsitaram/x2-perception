@@ -53,6 +53,30 @@ if ARMS.ON:                                     # arm command (acp/arms.py): goa
 # 0.5 x vertical + 20 N, scaled to 1 at 120 N more), and any terrain contact on a knee / shin link (over 5 N). Per step, summed
 # over the two feet and two knees, weight -10 (as stumbling).
 SIDEHIT = os.environ.get("ACP_SIDEHIT", "0") == "1"
+# Turn in place with a look and an inner step (user, 2026-11-28: "For in place turns we need to introduce a slight torso turn for
+# the camera to get a better view of the terrain before taking a in place turn step"; "Training reward but encourage the inner step
+# towards the turn before the other steps goes outward into blind terrain exactly in place without any displacement"). On with
+# ACP_TURN_LOOK=1, goal environments, only while turning at a station (inside the station disc, heading error over TURN_ON rad):
+#   turn_lead   the waist yaw leads the pelvis toward the new heading: exp(-((q_waist_yaw - clip(err, +-LEAD)) / 0.15)^2); the waist
+#               camera sits on the waist-yaw link, so this points it at the ground the feet turn onto
+#   turn_inner  the first foot to lift after the turn starts: +1 the inner one (left for a left turn), -1 the outer one (event)
+#   turn_drift  planar pelvis speed (m/s): the turn stays in place (as Hiking's turn_drift and SSR v14's drift)
+#   turn_alt    each later lift-off by the other foot than the last one (event): steps left, right, left ... (user, 2026-11-28:
+#               "Basically the robot is spinning around with one foot at fixed place"; pivoting on one planted foot earns nothing)
+# Reference contacts for new reference sets (2026-11-28, decided without the user overnight, logged in STATUS): the Pico stepping-stone
+# sets finished 1-2 % of their episodes while the turn sets finished 75-89 %. ref_set_diag.py: 91 % of the stone episodes end by
+# tracking error midway, at the same point of each clip; renders show the robot stepping into the gaps or staying on the deck while
+# the reference moves on. In stage 3 every environment takes the PLANNER's contacts (eta_obs = 1), and the planner learns only from
+# the tracker's successes - it has none on stones yet, so it proposes the wrong footholds (chicken and egg). For clips whose name
+# contains one of ACP_REF_CONTACT_SETS, the reference's own contacts are used with probability ACP_REF_CONTACT_P (default 0.7):
+# the tracker can succeed, the successes go to the planner's buffer, the planner learns the stones. Off when the variable is empty.
+REF_CONTACT_SETS = [x for x in os.environ.get("ACP_REF_CONTACT_SETS", "").split(",") if x]
+REF_CONTACT_P = float(os.environ.get("ACP_REF_CONTACT_P", "0.7"))
+TURN_LOOK = os.environ.get("ACP_TURN_LOOK", "0") == "1"
+TURN_ON, LEAD = 0.3, float(os.environ.get("ACP_TURN_LEAD_RAD", "0.5"))
+if TURN_LOOK:
+    G.update(turn_lead=float(os.environ.get("ACP_TURN_LEAD_W", "5.0")), turn_inner=float(os.environ.get("ACP_TURN_INNER_W", "50.0")),
+             turn_drift=-float(os.environ.get("ACP_TURN_DRIFT_W", "10.0")), turn_alt=float(os.environ.get("ACP_TURN_ALT_W", "25.0")))
 # Clean hindsight (user, 2026-11-27: "This penalizes the tracker but it's the contact planner that should learn to give better contact
 # points"), on with ACP_CLEAN_HINDSIGHT=1: the planner's hindsight buffer admits a successful episode only if no side hit happened
 # in it (the same per-step test as above: a foot pushed sideways by the terrain beyond 0.5 x vertical + 20 N, or a knee / shin
@@ -158,6 +182,10 @@ class AcpEnv:
         if getattr(data, "wall_slots", 0):
             self.wall_g = torch.tensor([mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, f"wslot_{i}") for i in range(data.wall_slots)], device=dev)
             self.geom_pos, self.geom_quat, self.geom_size = wp.to_torch(self.mm.geom_pos), wp.to_torch(self.mm.geom_quat), wp.to_torch(self.mm.geom_size)
+            # MuJoCo Warp (3.17) computes the world pose of world-body geoms once: a moved slot keeps colliding at its old place
+            # (2026-11-28: a ball fell through a slot moved under it; the robot fell through stepping stones and, since 2026-11-27,
+            # through every wall slot). The reset writes geom_xpos / geom_xmat of the slots as well.
+            self.geom_xpos, self.geom_xmat = wp.to_torch(self.dd.geom_xpos), wp.to_torch(self.dd.geom_xmat)
             self.geom_rbound, self.geom_aabb = wp.to_torch(self.mm.geom_rbound), wp.to_torch(self.mm.geom_aabb)
         self.body_ipos = wp.to_torch(self.mm.body_ipos)
         self.gainprm, self.biasprm = wp.to_torch(self.mm.actuator_gainprm), wp.to_torch(self.mm.actuator_biasprm)
@@ -271,6 +299,11 @@ class AcpEnv:
         self.g_ema = torch.zeros(N, device=dev)
         self.g_wp = torch.zeros(N, dtype=torch.long, device=dev)
         self.g_stand = torch.zeros(N, dtype=torch.long, device=dev)
+        self.turn_lifted = torch.zeros(N, dtype=torch.bool, device=dev)       # TURN_LOOK: a foot has lifted since this turn began
+        self.ref_contact_clip = (torch.tensor([any(k in n for k in REF_CONTACT_SETS) for n in self.motion.names], device=dev)
+                                 if REF_CONTACT_SETS else None)
+        self.turn_last = torch.full((N,), -1, dtype=torch.long, device=dev)    # TURN_LOOK: the foot that lifted last in this turn (-1 none)
+        self.i_wy = list(x2.joint_names).index("waist_yaw_joint") if "waist_yaw_joint" in x2.joint_names else -1
         self.g_reached = torch.zeros(N, dtype=torch.bool, device=dev)
         self.g_best = torch.full((N,), 1e3, device=dev)
         self.g_ptgt = torch.zeros(N, 9, 3, device=dev)
@@ -292,7 +325,14 @@ class AcpEnv:
         i = torch.arange(self.N, device=self.dev, dtype=torch.float64)
         self.goal_env = torch.floor((i + 1) * share) > torch.floor(i * share)
         k = torch.cumsum(self.goal_env.long(), 0) - 1
-        self.g_fam = torch.where(self.goal_env, k % len(self.data.goal_families), torch.zeros_like(k))
+        # Focus (ACP_GOAL_FAM_W="family:weight,..", integers, default 1 each; user, 2026-11-28, the forked focus run): a family with
+        # weight w gets w turns in the repeating family pattern (interleaved, so the recorder's first envs still hold every family)
+        fams = list(self.data.goal_families); wts = {f: 1 for f in fams}
+        for kv in [x for x in os.environ.get("ACP_GOAL_FAM_W", "").split(",") if x]:
+            f_, w_ = kv.split(":"); assert f_ in wts, f"ACP_GOAL_FAM_W: no family {f_}"; wts[f_] = int(w_)
+        pat = [fi for r in range(max(wts.values())) for fi, f_ in enumerate(fams) if wts[f_] > r]
+        pat_t = torch.tensor(pat, device=self.dev)
+        self.g_fam = torch.where(self.goal_env, pat_t[k.clamp(min=0) % len(pat)], torch.zeros_like(k))
 
     # ------------------------------------------------------------ helpers
     def _u(self, *shape, lo=-1.0, hi=1.0):
@@ -411,6 +451,12 @@ class AcpEnv:
             self.geom_rbound[ix, self.wall_g] = Wb[..., 3:6].norm(dim=-1)
             self.geom_aabb[ix, self.wall_g, 0] = 0.0
             self.geom_aabb[ix, self.wall_g, 1] = Wb[..., 3:6]
+            qw, qx, qy, qz = Wb[..., 6], Wb[..., 7], Wb[..., 8], Wb[..., 9]          # wxyz -> rotation matrix, world pose of the slots
+            Rw = torch.stack((torch.stack((1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qz * qw), 2 * (qx * qz + qy * qw)), -1),
+                              torch.stack((2 * (qx * qy + qz * qw), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qx * qw)), -1),
+                              torch.stack((2 * (qx * qz - qy * qw), 2 * (qy * qz + qx * qw), 1 - 2 * (qx * qx + qy * qy)), -1)), -2)
+            self.geom_xpos[ix, self.wall_g] = Wb[..., :3]
+            self.geom_xmat[ix, self.wall_g] = Rw.to(self.geom_xmat.dtype)
         self.ctrl[ids] = q + self.calib[ids]
         self.ctrl_prev[ids] = self.ctrl[ids]
         self.f[ids], self.ep_step[ids] = frames, 0
@@ -522,6 +568,9 @@ class AcpEnv:
             use = torch.rand(self.N, device=self.dev, generator=self.gen) < self.eta_obs
             if getattr(self, "probe", None) is not None:              # probe envs: planner contacts always (2026-11-12)
                 use = use | self.probe
+            if self.ref_contact_clip is not None:                      # REF_CONTACT: listed reference sets keep their own contacts
+                rc = self.ref_contact_clip[self.motion.clip_id[self.f]] & (torch.rand(self.N, device=self.dev, generator=self.gen) < REF_CONTACT_P)
+                use = use & ~rc
             use = use | gm                                            # stage 3 goal envs: planner contacts only (none in stage 2)
             ptgt_o = ptgt + self._u(self.N, 9, 3) * 0.1 * pm.unsqueeze(-1).float() if (noise and PAPER_DR) else ptgt
             tgt = torch.where(use[:, None, None], ptgt_o, tgt)     # the complete command is switched, not interpolated
@@ -672,6 +721,23 @@ class AcpEnv:
                                            "dof_vel_limits", "contact_acc")})
             if self.arm is not None:
                 tg["track_arm"] = self.arm.reward(q)
+            if TURN_LOOK:
+                err = torch.remainder(wpt[:, 3] - psi + math.pi, 2 * math.pi) - math.pi
+                turning = gm & station & (dist < GOAL_R3) & (err.abs() > TURN_ON)
+                lead_t = err.clamp(-LEAD, LEAD)
+                q_wy = q[:, self.i_wy] if self.i_wy >= 0 else torch.zeros_like(err)
+                tg["turn_lead"] = torch.exp(-((q_wy - lead_t) / 0.15) ** 2) * turning.float()
+                lift = self.c_prev[:, :2] & ~(c_meas[:, :2] > 0.5)                # (N, 2) left, right: lift-off this step
+                inner = torch.where(err > 0, 0, 1)                                  # left turn (err > 0): the left foot is inner
+                first = turning & ~self.turn_lifted & lift.any(-1)
+                inner_up = lift.gather(1, inner.unsqueeze(-1)).squeeze(-1)
+                tg["turn_inner"] = torch.where(first, torch.where(inner_up, 1.0, -1.0), 0.0)
+                which = torch.where(lift[:, 0], 0, torch.where(lift[:, 1], 1, -1))   # the foot lifting now (left first if both)
+                alt = turning & self.turn_lifted & (which >= 0) & (self.turn_last >= 0) & (which != self.turn_last)
+                tg["turn_alt"] = alt.float()
+                self.turn_last = torch.where(turning, torch.where(which >= 0, which, self.turn_last), torch.full_like(self.turn_last, -1))
+                self.turn_lifted = torch.where(turning, self.turn_lifted | lift.any(-1), torch.zeros_like(self.turn_lifted))
+                tg["turn_drift"] = v[:, :2].norm(dim=-1) * turning.float()
             if SIDEHIT:
                 foot = ((Fxy[:, :2] - 0.5 * Fz[:, :2] - 20.0) / 100.0).clamp(0.0, 1.0).sum(-1)
                 knee = ((Fxy[:, 2:4] + Fz[:, 2:4]) > 5.0).float().sum(-1)
@@ -728,7 +794,7 @@ class AcpEnv:
             ok = g_ok & ~term
             self.g_ema = torch.where(gd, 0.8 * self.g_ema + 0.2 * ok.float(), self.g_ema)
             up, down = gd & ok & (self.g_ema > 0.5), gd & ~ok & (self.g_best > S3_DEMOTE)
-            self.g_level = (self.g_level + up.long() - down.long()).clamp(0, 9)
+            self.g_level = torch.minimum((self.g_level + up.long() - down.long()).clamp(min=0), self.data.goal_nlev[self.g_fam] - 1)   # 0-9, stepping stones 0-19
         if self.csi and not self.eval_mode:                           # Table S4: -0.05 after reaching phase 0.99, +0.05 otherwise
             self.phase = torch.where(done & ~bad, (self.phase + torch.where(finished, -CSI_STEP, CSI_STEP)).clamp(0.0, CSI_MAX), self.phase)
         self.a_prev2, self.a_prev = self.a_prev, a.clone()

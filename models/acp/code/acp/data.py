@@ -133,7 +133,11 @@ class Dataset:
         for si, s in enumerate(cfg["sets"]):
             mask = sid == si
             ln = m.clip_len.float() * mask
-            w += float(s["weight"]) * ln / ln.sum().clamp(min=1)
+            mult = 1.0                                              # focus: ACP_SET_W_MULT="name part:factor,.." (the forked focus run)
+            for kv in [x for x in os.environ.get("ACP_SET_W_MULT", "").split(",") if x]:
+                if kv.split(":")[0] in s["pkl"]:
+                    mult = float(kv.split(":")[1])
+            w += mult * float(s["weight"]) * ln / ln.sum().clamp(min=1)
         self.clip_w = w / w.sum()
         self.clip_set = sid
         self.set_names = [s["pkl"].replace(".pkl", "") for s in cfg["sets"]]
@@ -181,7 +185,15 @@ class Dataset:
         self.goal_level = torch.full((C,), -1, dtype=torch.long, device=dev)
         self.goal_family = torch.full((C,), -1, dtype=torch.long, device=dev)
         self.stand_root_h = float(gt["stand_root_h"])
-        pools = [[[] for _ in range(10)] for _ in self.goal_families]
+        # levels per family: 10, stepping stones 20 (user, 2026-11-28: "For these like 20 levels of difficulty"); the curriculum
+        # clamps each family at its own top level (env goal_nlev)
+        nlev = {f: 10 for f in self.goal_families}
+        for t in gt["tiles"]:
+            if t["family"] in nlev:
+                nlev[t["family"]] = max(nlev[t["family"]], int(t["level"]) + 1)
+        LM = max(nlev.values())
+        self.goal_nlev = torch.tensor([nlev[f] for f in self.goal_families], dtype=torch.long, device=dev)
+        pools = [[[] for _ in range(LM)] for _ in self.goal_families]
         for c, n in enumerate(m.names):
             t = by.get(n)
             if t is None:
@@ -202,12 +214,18 @@ class Dataset:
                 self.goal_walls[c, :len(W)] = W
             f = self.goal_families.index(t["family"])
             self.goal_family[c] = f
-            pools[f][int(t["level"])].append(c)
+            # focus: ACP_GOAL_TURN_REPEAT=n puts a route with a turn in place (two consecutive waypoints at one spot, the second a
+            # station with another heading) n times into its level's pool, so it is drawn n times as often
+            rt_ = t["route"]
+            is_turn = any(abs(a_[0] - b_[0]) < 1e-3 and abs(a_[1] - b_[1]) < 1e-3 and b_[4] > 0.5 for a_, b_ in zip(rt_[:-1], rt_[1:]))
+            pools[f][int(t["level"])] += [c] * (int(os.environ.get("ACP_GOAL_TURN_REPEAT", "1")) if is_turn else 1)
         P = max(len(p) for fam in pools for p in fam)
-        self.goal_pool = torch.zeros(len(pools), 10, P, dtype=torch.long, device=dev)
-        self.goal_pool_n = torch.zeros(len(pools), 10, dtype=torch.long, device=dev)
+        self.goal_pool = torch.zeros(len(pools), LM, P, dtype=torch.long, device=dev)
+        self.goal_pool_n = torch.zeros(len(pools), LM, dtype=torch.long, device=dev)
         for f, fam in enumerate(pools):
             for l, p in enumerate(fam):
+                if l >= int(self.goal_nlev[f]):
+                    continue
                 assert p, f"no goal tile for family {self.goal_families[f]} level {l}"
                 self.goal_pool[f, l, :len(p)] = torch.tensor(p, device=dev)
                 self.goal_pool_n[f, l] = len(p)

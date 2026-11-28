@@ -2,44 +2,45 @@
  "frame": "waist_yaw_link (turns with the waist yaw joint); origin 67.1 mm above the pelvis origin",
  "pitch_deg": 65.0,
  "depth_origin_waist_yaw_mm": [
-  92.82,
-  17.5,
-  17.15
+  88.4,
+  22.0,
+  18.06
  ],
  "depth_origin_pelvis_mm_at_zero_yaw": [
-  92.82,
-  17.5,
-  84.25
+  88.4,
+  22.0,
+  85.16
  ],
  "camera_back_centre_mm": [
-  84.03,
-  0.0,
-  36.0
+  79.61,
+  4.5,
+  36.91
  ],
+ "seat_pocket_mm": 1.0,
  "screw_holes_on_seat_mm": [
   [
-   84.03,
-   -22.5,
-   36.0
+   79.61,
+   -18.0,
+   36.91
   ],
   [
-   84.03,
-   22.5,
-   36.0
+   79.61,
+   27.0,
+   36.91
   ]
  ],
  "screw": "2 x M3 x 8 socket head from behind the seat, fitted before the part goes on the ring; 5.5 mm of plastic under the head",
- "clamp": "1 x M3 x 16 self-tapping (or a heat-set insert) through the loose right jaw into the body, driven from the robot's right",
+ "clamp": "1 x M3 x 8 socket head through the loose right jaw into an M3 x 5.7 x 4.6 heat-set insert in the body (hole 4.0 x 6.5 mm), driven from the robot's right",
  "pocket_left_open": 0.85,
- "volume_cm3": 31.6,
- "mass_g_pla_100pct": 39.0,
+ "volume_cm3": 27.4,
+ "mass_g_pla_100pct": 34.0,
  "size_mm": [
-  51.8,
-  61.4,
-  24.5
+  47.8,
+  60.4,
+  26.0
  ],
  "z_range_mm": [
-  22.0,
+  20.5,
   46.5
  ],
  "land_half_angle_deg": 22.5,
@@ -56,16 +57,27 @@
   "a0": 24.0,
   "a1": 28.5,
   "z0": 31.3,
-  "z1": 41.2,
+  "z1": 40.0,
   "r_in": 53.0,
   "wall_gap": 0.25
  },
  "clamp_screw": {
-  "x": 67.5,
-  "z": 26.3,
-  "pilot_d": 2.6,
-  "clear_d": 3.4,
-  "head_d": 6.2,
+  "x": 66.0,
+  "z": 37.0,
+  "insert_d": 4.0,
+  "insert_depth": 6.5,
+  "clear_d": 3.5,
+  "head_d": 6.8,
+  "under_head": 3.0,
   "gap": 1.2
- }
+ },
+ "camera_axis": [
+  0.42262,
+  0.0,
+  -0.90631
+ ],
+ "screw_d": 3.4,
+ "head_d": 6.6,
+ "seat_floor_mm": 5.5,
+ "flank_y_mm": 24.38
 }

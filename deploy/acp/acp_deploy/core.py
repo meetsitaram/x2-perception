@@ -19,9 +19,16 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "hiking"))
 from hiking_deploy.core import WAIST, pelvis_from_torso  # noqa: E402  (waist FK, validated in Hiking's M1)
 
 HIST = 5
-CAM_POS = np.array([0.131, 0.0, 0.259])          # chest bracket on torso_link (docs/hardware/chest_camera_mount, variant H)
-CAM_DOWN = 61.6                                  # deg below the torso's x axis (the trained pose)
-WAIST_Z = 0.06706 + 0.0880106                    # pelvis -> waist_yaw_link -> waist_pitch_link (torso_link at the pitch link)
+# The camera mount the student was trained with (eval/adapters/acp_depth.py ACPD_CAM_MOUNT; X2P_CAM_MOUNT here, default waist since
+# 2026-11-27): body, depth origin in that body (m), tilt below the body's x axis (deg). chest = the bracket on torso_link
+# (docs/hardware/chest_camera_mount, variant H); waist = the clamp on the waist ring, rigid with waist_yaw_link
+# (docs/hardware/waist_camera_mount/waist_mount_summary.json: the camera seated in its 1 mm pocket).
+CAM_MOUNTS = {"chest": ("torso_link", np.array([0.131, 0.0, 0.259]), 61.6),
+              "waist": ("waist_yaw_link", np.array([0.0884, 0.0220, 0.0181]), 65.0)}
+CAM_MOUNT = os.environ.get("X2P_CAM_MOUNT", "waist")
+CAM_BODY, CAM_POS, CAM_DOWN = CAM_MOUNTS[CAM_MOUNT]
+WAIST_YAW_Z = 0.06706                            # pelvis -> waist_yaw_link
+WAIST_Z = WAIST_YAW_Z + 0.0880106                # -> waist_pitch_link (torso_link at the pitch link)
 
 
 def _rot_y(deg):
@@ -46,8 +53,12 @@ def cam_T(R_pelvis, q_waist, cam_pitch=0.0, cam_roll=0.0):
     ch, sh = math.cos(h), math.sin(h)
     Rh = np.array([[ch, sh, 0], [-sh, ch, 0], [0, 0, 1]])                               # world -> heading frame
     R_hp = Rh @ R_pelvis                                                                # pelvis -> heading frame
-    R_cam = R_hp @ R_pt @ _rot_y(CAM_DOWN + cam_pitch) @ _rot_x(cam_roll)
-    p_cam = R_hp @ (np.array([0.0, 0.0, WAIST_Z]) + R_pt @ CAM_POS)
+    if CAM_BODY == "waist_yaw_link":                                                    # the waist camera turns with waist yaw only
+        R_pb, z_b = Rz, WAIST_YAW_Z
+    else:                                                                               # the chest camera: yaw, pitch and roll
+        R_pb, z_b = R_pt, WAIST_Z
+    R_cam = R_hp @ R_pb @ _rot_y(CAM_DOWN + cam_pitch) @ _rot_x(cam_roll)
+    p_cam = R_hp @ (np.array([0.0, 0.0, z_b]) + R_pb @ CAM_POS)
     return np.concatenate((R_cam.ravel(), p_cam)).astype(np.float32)
 
 

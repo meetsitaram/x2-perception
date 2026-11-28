@@ -22,6 +22,7 @@ import numpy as np
 
 T = os.environ.get("ACP_TRACK_DIR", "/mnt/filesystem-g4/tracks/acp")
 E5 = os.environ.get("EXT5_DIR", "/mnt/filesystem-g4/data/terrains/extended_v5")
+E5_TRAIN = os.environ.get("EXT5_TRAIN_DIR", os.path.dirname(E5.rstrip("/")) + "/extended_v5_train")
 D, C = f"{T}/data", f"{T}/code/cfg"
 CAP = int(sys.argv[1]) if len(sys.argv) > 1 else 8
 CURVES = 3
@@ -50,6 +51,9 @@ ROWS += [("real_stairs", k) for k in ("stairwell", "grand_flare", "curved_base",
 ROWS += [("loose_debris", k) for k in ("tile_yard", "paver_yard", "timber_yard", "mixed")]
 ROWS += [("gauntlet", v) for v in (0, 1, 2)]                    # the chained obstacle course (2026-11-27)
 ROWS += [("slopes", k) for k in ("driveway", "cross_slope", "rolling_hills", "mound", "berms")]   # driveways, hillsides, rounded hills (2026-11-27)
+# stepping stones levels 10-19 (the training set has twenty rungs: user, 2026-11-28, "For these like 20 levels of difficulty"): five
+# more rows at the end (existing rows keep their places), level L at x of level L - 10; family ext_stepping_stones, level L
+ROWS += [("stepping_stones", (k, "hi")) for k in ("pillar_grid", "scattered", "planks", "footprints", "winding_climb")]
 y_base = gy0 + G0.shape[1] * RES + 4.0                          # first new row: 4 m above the existing raster's top edge
 ny_new = int(round((y_base - gy0 + len(ROWS) * TL) / RES)) + 1
 G = np.zeros((max(G0.shape[0], int(round((X0 + 10 * TL - gx0) / RES)) + 1), ny_new), np.float32)
@@ -69,18 +73,76 @@ cache = {}
 # TALL: not in the source raster, fixed (no mass), not a 4x4 or a stair nosing board, top 0.45 m or more above the floor under it
 # (walls, rails, posts, benches, bushes, door leaves, furniture, the homes' tall blocks).
 G_PHYS = G.copy()
+G_STAND = G.copy()                                              # spawn / waypoint heights: floor + low boxes (no walls)
 TILE_WALLS = {}
 KEEP_IN_RASTER = ("beam", "stair_step")
 
 
-def stamp_tile(z, i):
-    """(scan raster, physics raster) at 2 cm (400 x 400) and the tile's tall boxes [(centre, half, quat wxyz)] in tile coordinates."""
+# Stepping stones as solid boxes (user, 2026-11-28: "Go"): in the 4 cm physics raster a stone's edge and a 5 cm gap are one-cell
+# slopes; feet near them were pushed > 5 cm deep and 59 % of stepping-stone episodes ended in a simulator fault (fault_by_family,
+# 27,500). Their stones and platforms go to the per-world wall boxes with their real size and yaw; the physics raster of those tiles
+# is the pit floor; the scan raster (what the robot sees) keeps everything.
+STONES_AS_BOXES = os.environ.get("STONES_AS_BOXES", "1") == "1"
+# Every box as a solid box (user, 2026-11-28: "fix these weird sim bugs"): check 3 (fault_by_family 28,500, stones as boxes, walls
+# colliding) still ended 62-92 % of beam pile, nosed stairs, gauntlet, loose debris episodes in a "depth" fault (a contact > 5 cm
+# deep), all at height-field edges: in the 4 cm physics raster a 4x4, a tread or a block edge is a one-cell slope, and MuJoCo's
+# height-field collider pushes a sole sphere into it (and runs out of contacts: "height field collision overflow"). The original
+# families (props as real boxes) end 0 % in a fault. So every box of a tile - fixed or loose (fixed at its starting place, as the
+# raster had it), in the source raster or not - goes to the per-world boxes with its real shape; the physics raster keeps only the
+# ground and what is not a box (meshes, round pipes, raster-only shapes). Left out as before: ground, stair_zone, door_header.
+# docs/TROUBLESHOOTING_SIM.md has the rule and the checks.
+SOLID_BOXES = os.environ.get("SOLID_BOXES", "1") == "1"
+NOT_GEOMETRY = ("stair_zone", "door_header")
+
+
+def box_top(z, k):
+    """(footprint mask, top height per cell) of box k on the 2 cm tile grid; footprint grown 1 cm."""
+    c, hh, R = z["box_center"][k], z["box_half"][k], quat_R(z["box_quat"][k])
+    corners = np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]) * hh @ R.T + c
+    dx, dy = XX - c[0], YY - c[1]
+    u = R[0, 0] * dx + R[1, 0] * dy; v = R[0, 1] * dx + R[1, 1] * dy
+    if z["box_upright"][k]:
+        return (np.abs(u) <= hh[0] + 0.01) & (np.abs(v) <= hh[1] + 0.01), np.full(XX.shape, float(corners[:, 2].max()), np.float32)
+    ax = R[:, 0]; cosp = max(math.hypot(ax[0], ax[1]), 1e-6); sg = u / cosp
+    return ((np.abs(sg) <= hh[0] * cosp + 0.01) & (np.abs(v) <= hh[1] + 0.01),
+            (c[2] + abs(R[2, 2]) * hh[2] + abs(R[2, 1]) * hh[1] + sg * (ax[2] / cosp)).astype(np.float32))
+
+
+def stamp_tile(z, i, stones_as_boxes=False, solid=None):
+    """(scan raster, physics raster) at 2 cm (400 x 400), the tile's solid boxes [(centre, half, quat wxyz)] in tile coordinates,
+    the box count, and the stand raster (floor + every box that is not TALL: the heights of spawns and waypoints)."""
+    solid = SOLID_BOXES if solid is None else solid
     floor = z["height"][i]
-    h = floor.copy(); hp = floor.copy(); walls = []; n = 0
+    h = floor.copy(); hp = (np.zeros_like(floor) if stones_as_boxes else floor.copy()); hs = floor.copy(); walls = []; n = 0
+    lab_of = lambda k: str(z["labels"][z["box_label"][k]])
+    gk = [k for k in range(z["box_start"][i], z["box_start"][i + 1]) if lab_of(k) == "ground"]
+    g_top = float(z["box_center"][gk[0]][2] + z["box_half"][gk[0]][2]) if gk else 0.0
+    cyl = lambda k: "box_shape" in z.files and int(z["box_shape"][k]) == 1
+    if solid:                                           # in-raster boxes leave the physics raster: their cells go down to the ground
+        for k in range(z["box_start"][i], z["box_start"][i + 1]):
+            if z["box_in_raster"][k] and lab_of(k) not in ("ground",) + NOT_GEOMETRY and not cyl(k):
+                ins, top = box_top(z, k)
+                ins = ins & (np.abs(floor - top) <= 0.03)
+                hp[ins] = np.minimum(hp[ins], g_top)
     for k in range(z["box_start"][i], z["box_start"][i + 1]):
-        lab = str(z["labels"][z["box_label"][k]])
-        if z["box_in_raster"][k] or lab in ("stair_zone", "door_header"):
+        lab = lab_of(k)
+        if lab == "ground" or lab in NOT_GEOMETRY:
             continue                                    # door_header: left out as in import_extended.py (the doorway stays open); stair_zone: a marker of where a flight is, never geometry (it showed as a solid block in the deploy sim, 2026-11-27)
+        if (stones_as_boxes and lab in ("stone", "platform")) or (solid and not cyl(k)):
+            walls.append((z["box_center"][k].astype(float).tolist(), z["box_half"][k].astype(float).tolist(), [float(q) for q in z["box_quat"][k]]))
+            n += 1
+            if z["box_in_raster"][k]:
+                continue
+            ins, top = box_top(z, k)                   # not in the source raster: into the scan raster, and the stand raster if low
+            c = z["box_center"][k]; corners_top = float(top[ins].max()) if ins.any() else 0.0
+            if ins.any():
+                h[ins] = np.maximum(h[ins], top[ins])
+                loose = "box_mass" in z.files and float(z["box_mass"][k]) > 0
+                if loose or any(lab == q or lab.endswith(":" + q) for q in KEEP_IN_RASTER) or corners_top - float(floor[ins].min()) < 0.45:
+                    hs[ins] = np.maximum(hs[ins], top[ins])
+            continue
+        if z["box_in_raster"][k]:
+            continue
         c, hh, R = z["box_center"][k], z["box_half"][k], quat_R(z["box_quat"][k])
         corners = np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]) * hh @ R.T + c
         dx, dy = XX - c[0], YY - c[1]
@@ -103,33 +165,42 @@ def stamp_tile(z, i):
         if tall:
             walls.append((c.astype(float).tolist(), hh.astype(float).tolist(), [float(q) for q in z["box_quat"][k]]))
         else:
-            hp[ins] = np.maximum(hp[ins], top[ins])
+            hp[ins] = np.maximum(hp[ins], top[ins]); hs[ins] = np.maximum(hs[ins], top[ins])
         n += 1
     for k in range(z["mesh_start"][i], z["mesh_start"][i + 1]):
         if z["mesh_in_raster"][k]:
             continue
         c, hh = z["mesh_aabb_center"][k], z["mesh_aabb_half"][k]
         ins = (np.abs(XX - c[0]) <= hh[0]) & (np.abs(YY - c[1]) <= hh[1])
-        h[ins] = np.maximum(h[ins], c[2] + hh[2]); hp[ins] = np.maximum(hp[ins], c[2] + hh[2])
-    return h, hp, walls, n
+        h[ins] = np.maximum(h[ins], c[2] + hh[2]); hp[ins] = np.maximum(hp[ins], c[2] + hh[2]); hs[ins] = np.maximum(hs[ins], c[2] + hh[2])
+    return h, hp, walls, n, hs
 
 
 for row, (typ, pick) in enumerate(ROWS):
     if typ not in cache:
-        cache[typ] = (np.load(f"{E5}/{typ}.npz"), json.load(open(f"{E5}/{typ}.json")))
+        # training-only variants (terrain-park extended_v5_train; 2026-11-28 the gentler stepping-stone ladder the user chose) replace
+        # a type here; the route eval keeps reading extended_v5
+        src_dir = E5_TRAIN if os.path.exists(f"{E5_TRAIN}/{typ}.npz") else E5
+        cache[typ] = (np.load(f"{src_dir}/{typ}.npz"), json.load(open(f"{src_dir}/{typ}.json")))
+        report.setdefault("source folders", collections.Counter())[typ + " <- " + os.path.basename(src_dir.rstrip("/"))] += 1
     z, meta = cache[typ]
     rep = report.setdefault(typ, collections.Counter())
+    hi = isinstance(pick, tuple); pk = pick[0] if hi else pick
     for t in meta["tiles"]:
-        if (t.get("variant_kind") or t["variant"]) != pick and t["variant"] != pick:
+        if (t.get("variant_kind") or t["variant"]) != pk and t["variant"] != pk:
             continue
         L, i = int(t["level"]), t["index"]
-        h, hp, walls, nb = stamp_tile(z, i)
+        if (L >= 10) != hi:
+            continue
+        h, hp, walls, nb, hs = stamp_tile(z, i, stones_as_boxes=(STONES_AS_BOXES and typ == "stepping_stones"))
         rep["boxes"] += nb; rep["walls"] += len(walls)
+        rep["phys cells above ground (raster-only shapes left)"] += int((hp > float(np.median(hp[:20, :20])) + 0.03).sum())
         h4 = h.reshape(200, 2, 200, 2).max(axis=(1, 3))
-        cx, cy = X0 + TL * L + TL / 2, y_base + TL * row + TL / 2
+        cx, cy = X0 + TL * (L % 10) + TL / 2, y_base + TL * row + TL / 2
         ii, jj = int(round((cx - 4 + 0.02 - gx0) / RES)), int(round((cy - 4 + 0.02 - gy0) / RES))
         G[ii:ii + 200, jj:jj + 200] = np.maximum(G[ii:ii + 200, jj:jj + 200], h4)
         G_PHYS[ii:ii + 200, jj:jj + 200] = np.maximum(G_PHYS[ii:ii + 200, jj:jj + 200], hp.reshape(200, 2, 200, 2).max(axis=(1, 3)))
+        G_STAND[ii:ii + 200, jj:jj + 200] = np.maximum(G_STAND[ii:ii + 200, jj:jj + 200], hs.reshape(200, 2, 200, 2).max(axis=(1, 3)))
         TILE_WALLS[t["tile_id"]] = [[c[0] + cx, c[1] + cy, c[2]] + hh + q for c, hh, q in walls]
         rep["tiles"] += 1
         # at most CAP routes per tile, up to CURVES of them curved (kind curve_*: arcs, S, loops, U-turns, weaves, spirals)
@@ -138,6 +209,14 @@ for row, (typ, pick) in enumerate(ROWS):
         cv = cv if len(cv) <= CURVES else rng.choice(cv, CURVES, replace=False).tolist()
         ot = ot if len(ot) <= CAP - len(cv) else rng.choice(ot, CAP - len(cv), replace=False).tolist()
         keep = sorted(cv + ot)
+        # no turn in place on stepping stones below SS_TURN_MIN_LEVEL (user, 2026-11-28, on renders of level-0 failures: "Everything I
+        # have seen is inplace on stepping stones - the most difficult motions.. they cannot be on level 0 at all"): turning on a stone
+        # is the hardest thing on this course, so those routes exist only on the upper rungs (default 12 of 0-19)
+        # then: "Remove all in place turns on stepping stones. We are no where near that level and don't have compute to train those."
+        # -> default 99: none at any level (the eval set has none either since 2026-11-28)
+        if typ == "stepping_stones" and L < int(os.environ.get("SS_TURN_MIN_LEVEL", "99")):
+            n0 = len(keep); keep = [k_ for k_ in keep if not t["routes"][k_].get("turns_in_place")]
+            rep["turn routes left out (low level)"] += n0 - len(keep)
         for r_i in keep:
             r = t["routes"][r_i]
             pts = [r["start"][:2]] + r["waypoints"]
@@ -215,6 +294,73 @@ for g in gt["tiles"]:
         rt.insert(k + 1, [w[0], w[1], w[2], math.atan2(math.sin(w[3] + mag), math.cos(w[3] + mag)), 1.0])
     tiles.append(dict(g, name=g["name"] + "_tip", route=rt, info=dict(g.get("info", {}), kind="turn_in_place")))
     report.setdefault("ext_v2 turn copies", collections.Counter())["routes"] += 1
+# Turns in place next to 4x4s (user, 2026-11-28, after an apparatus fall turning at a station near the ramps and 4x4s: "Basically the
+# robot is spinning around with one foot at fixed place .. Add more training routes or in place turns near 4x4s"): for
+# BEAM_TURN_SHARE of the routes of the 4x4 families, a copy with a station on flat footing 0.2-0.5 m from a raised edge (a 4x4, a
+# log, a step: >= 7 cm above the footing in the scan raster), turning 90-180 deg there.
+BEAM_TURN_FAMS = ("logs", "ext_single_beams", "ext_beam_fields", "ext_beam_pile", "ext_log_corridors", "ext_gauntlet", "ext_wedges")
+BEAM_TURN_SHARE = float(os.environ.get("BEAM_TURN_SHARE", "1.0"))
+brep = report.setdefault("turns next to 4x4s", collections.Counter())
+off12 = np.stack(np.meshgrid(np.arange(-12, 13), np.arange(-12, 13), indexing="ij"), -1) * RES
+dgrid = np.linalg.norm(off12, axis=-1)
+for g in [t for t in gt["tiles"] + tiles if t["family"] in BEAM_TURN_FAMS and not t["name"].endswith(("_tip", "_bt"))]:
+    if len(g["route"]) < 1 or rng.random() >= BEAM_TURN_SHARE:
+        continue
+    pts = [g["spawn"][:2]] + [w[:2] for w in g["route"]]
+    best = None
+    for leg, (a_, b_) in enumerate(zip(pts[:-1], pts[1:])):
+        m_ = max(1, int(math.dist(a_, b_) / 0.08))
+        for j_ in range(m_):
+            u_ = j_ / m_; x_, y_ = a_[0] + u_ * (b_[0] - a_[0]), a_[1] + u_ * (b_[1] - a_[1])
+            i_, k_ = int(round((x_ - gx0) / RES)), int(round((y_ - gy0) / RES))
+            if not (12 <= i_ < G.shape[0] - 12 and 12 <= k_ < G.shape[1] - 12):
+                continue
+            ft = G[i_ - 2:i_ + 3, k_ - 2:k_ + 3]
+            if float(ft.max() - ft.min()) > 0.02:
+                continue                                  # flat footing for both feet
+            win = G[i_ - 12:i_ + 13, k_ - 12:k_ + 13]
+            raised = (win - float(G[i_, k_])) >= 0.07
+            if not raised.any():
+                continue
+            dmin = float(dgrid[raised].min())
+            if 0.2 <= dmin <= 0.5:
+                sc = -abs(dmin - 0.3) + rng.uniform(0, 0.05)
+                if best is None or sc > best[0]:
+                    best = (sc, leg, x_, y_, math.atan2(b_[1] - a_[1], b_[0] - a_[0]))
+    if best is None:
+        brep["no spot: " + g["family"]] += 1
+        continue
+    _, leg, x_, y_, hd = best
+    mag = math.radians(rng.uniform(90, 180)) * rng.choice((-1, 1))
+    rt = [list(v) for v in g["route"]]
+    rt[leg:leg] = [[x_, y_, 0.0, hd, 0.0], [x_, y_, 0.0, math.atan2(math.sin(hd + mag), math.cos(hd + mag)), 1.0]]
+    tiles.append(dict(g, name=g["name"] + "_bt", route=rt, info=dict(g.get("info", {}), kind="turn_next_to_4x4")))
+    brep[g["family"]] += 1
+# Turns in place in the middle of a flight and next to a log on the original families (user, 2026-11-28: "do we have in-place turn
+# routes on stairs - right in the middle?" -> none on stairs_up / stairs_down: "add them.."). Their steps / logs are prop boxes
+# (not in the raster), so the station comes from the tile's boxes: stairs - on the top of the middle step, turning 90-180 deg;
+# logs - 0.3 m before the log on the approach side. One copy per tile; waypoint heights kept (the stand raster has no props).
+srep = report.setdefault("turns on original stairs / logs", collections.Counter())
+for g in [t for t in gt["tiles"] if t["family"] in ("stairs_up", "stairs_down", "logs")]:
+    bx = g.get("boxes") or []
+    if not bx or not g["route"]:
+        continue
+    sp_, w0 = g["spawn"], g["route"][0]
+    hd = math.atan2(w0[1] - sp_[1], w0[0] - sp_[0])
+    if g["family"] == "logs":
+        b = bx[0]; c_ = np.array(b["center"][:2]); u = np.array([math.cos(hd), math.sin(hd)])
+        x_, y_ = (c_ - u * (0.3 + b["half"][1] + 0.1)).tolist(); z_ = float(sp_[2])
+    else:
+        z_lo, z_hi = min(sp_[2], g["route"][-1][2]), max(sp_[2], g["route"][-1][2])
+        steps_ = [q for q in bx if z_lo + 0.03 < q["center"][2] + q["half"][2] < z_hi - 0.03]   # treads only (stairs_down tiles also carry 2.8 m boxes)
+        if not steps_:
+            continue
+        st = sorted(steps_, key=lambda q: (q["center"][0] - sp_[0]) * math.cos(hd) + (q["center"][1] - sp_[1]) * math.sin(hd))
+        b = st[len(st) // 2]; x_, y_ = b["center"][0], b["center"][1]; z_ = float(b["center"][2] + b["half"][2])
+    mag = math.radians(rng.uniform(90, 180)) * rng.choice((-1, 1))
+    rt = [[x_, y_, z_, hd, 0.0], [x_, y_, z_, math.atan2(math.sin(hd + mag), math.cos(hd + mag)), 1.0]] + [list(v) for v in g["route"]]
+    tiles.append(dict(g, name=g["name"] + "_mt", route=rt, info=dict(g.get("info", {}), kind="turn_mid_flight" if g["family"] != "logs" else "turn_next_to_log", keep_z=True)))
+    srep[g["family"]] += 1
 # The rows the v2 import placed (homes, tight spots, stairs with side walls, street front ...): their walls are baked into the base
 # raster. Rebuild each tile from its source (extended_v1; stairs straight / L / U from the inset set) with the same split; it is
 # used only if the rebuilt scan raster equals the base raster's patch (so the source really is the tile that was placed).
@@ -235,19 +381,23 @@ for tid, (cx, cy) in placed.items():
     patch = G0[ii:ii + 200, jj:jj + 200]
     done = False
     for z_, m_ in old_tile(typ, tid):
-        h, hp, walls, _ = stamp_tile(z_, m_["index"])
+        h, hp, walls, _, hs = stamp_tile(z_, m_["index"])
         h4 = h.reshape(200, 2, 200, 2).max(axis=(1, 3))
         if patch.shape == h4.shape and float((np.abs(h4 - patch) <= 0.05).mean()) >= 0.985:
             if walls:
                 G_PHYS[ii:ii + 200, jj:jj + 200] = hp.reshape(200, 2, 200, 2).max(axis=(1, 3))
+                G_STAND[ii:ii + 200, jj:jj + 200] = hs.reshape(200, 2, 200, 2).max(axis=(1, 3))
                 TILE_WALLS[tid] = [[c[0] + cx, c[1] + cy, c[2]] + hh + q for c, hh, q in walls]
             orep["tiles rebuilt"] += 1; orep["walls"] += len(walls); done = True
             break
     if not done:
         orep["tiles left as they are (source does not match the placed raster): " + typ] += 1
 for t in tiles:
+    if (t.get("info") or {}).get("keep_z"):
+        continue                                      # original families: heights from their prop boxes, set above
+    src = G_STAND                                     # floor + low boxes: with solid boxes the physics raster has no box tops left
     for w in t["route"] + [t["spawn"]]:
-        w[2] = float(G_PHYS[int(round((w[0] - gx0) / RES)), int(round((w[1] - gy0) / RES))])
+        w[2] = float(src[int(round((w[0] - gx0) / RES)), int(round((w[1] - gy0) / RES))])
 # No route may have a wall on its line (user, 2026-11-27: "make sure our routes are not something that have no possible path
 # forward and be considered as failures"). On the finished raster: a leg is blocked when a point on it stands more than 0.6 m
 # above both of its ends behind an abrupt face of 0.45 m or more (a wall, a tall block, a rail; gaps and drops go down, a stair
@@ -275,8 +425,39 @@ for t in gt["tiles"] + tiles:
     else:
         feas["dropped: " + t["family"]] += 1
 report["routes with a wall on the line"] = feas
+# Long routes split into consecutive pieces (user, 2026-11-27: "the slopes routes ... run out the 15 s episode limit - then we have
+# to cut down"): measured on 28,000 the robot walks slopes at 0.40 m/s while moving (flat 0.49) and needs a median 21 s for a slopes
+# route, so a 15 s episode times out. A route of SPLIT_FAMILIES (slopes, gauntlet) longer than ROUTE_MAX_M (default 5 m: 12.5 s at 0.40 m/s plus
+# a stop) becomes pieces cut at its waypoints, each starting where the previous one ended, facing along its first leg.
+ROUTE_MAX_M = float(os.environ.get("ROUTE_MAX_M", "5.0"))
+# only the families whose routes outlast the episode (measured: slopes median 21 s, gauntlet 7.6 m routes); the others progress
+SPLIT_FAMILIES = set(os.environ.get("ROUTE_SPLIT_FAMILIES", "ext_slopes,ext_gauntlet,ext_loose_debris,ext_street_front,corridor").split(","))   # timeouts on 27,500: slopes 75 %, corridor 38 % (user: "sure"), loose debris 27 %, street front 18 %. Not stepping stones: a piece starts on a stone, and spawning on one tipped 377 of 382 episodes over within 0.4 s (fault_by_family 28,500, 2026-11-28)
+def route_len(t):
+    pts = [t["spawn"][:2]] + [w[:2] for w in t["route"]]
+    return sum(math.dist(a, b) for a, b in zip(pts[:-1], pts[1:]))
+def split_route(t):
+    pieces, start, cur, acc, prev = [], list(t["spawn"]), [], 0.0, t["spawn"][:2]
+    for w in t["route"]:
+        d_ = math.dist(prev, w[:2])
+        if cur and acc + d_ > ROUTE_MAX_M:
+            pieces.append((start, cur))
+            last = cur[-1]
+            hd = math.atan2(w[1] - last[1], w[0] - last[0]) if math.dist(last[:2], w[:2]) > 0.05 else last[3]
+            start, cur, acc = [last[0], last[1], last[2], hd], [], 0.0
+        cur.append(list(w)); acc += d_; prev = w[:2]
+    pieces.append((start, cur))
+    return [dict(t, name="%s_p%d" % (t["name"], k), spawn=sp, route=rt) for k, (sp, rt) in enumerate(pieces)] if len(pieces) > 1 else [t]
+split_rep, kept2 = collections.Counter(), []
+for t in kept:
+    if t["family"] in SPLIT_FAMILIES and route_len(t) > ROUTE_MAX_M:
+        ps = split_route(t); kept2 += ps; split_rep[t["family"]] += 1; split_rep["pieces"] += len(ps)
+    else:
+        kept2.append(t)
+kept = kept2
+report["routes split into pieces of at most %.1f m" % ROUTE_MAX_M] = split_rep
 lvl = collections.Counter((t["family"], t["level"]) for t in kept)
-missing = [(f, l) for f in sorted({t["family"] for t in kept}) for l in range(10) if lvl[(f, l)] == 0]
+nlev = {f: max(10, 1 + max(t["level"] for t in kept if t["family"] == f)) for f in {t["family"] for t in kept}}   # stepping stones: 20
+missing = [(f, l) for f in sorted(nlev) for l in range(nlev[f]) if lvl[(f, l)] == 0]
 assert not missing, "a family has a level with no route left: %s" % missing[:8]
 out = dict(gt)
 out["tiles"] = kept
@@ -290,6 +471,16 @@ json.dump(out, open(f"{D}/goals/goal_tiles_v5.json", "w"))
 np.savez_compressed(f"{D}/clips/hmap_ext_v5_40mm.npz", grid=G, x0=np.float64(gx0), y0=np.float64(gy0), res=np.float64(RES))
 np.savez_compressed(f"{D}/clips/hmap_ext_v5_phys_40mm.npz", grid=G_PHYS, x0=np.float64(gx0), y0=np.float64(gy0), res=np.float64(RES))
 c = json.load(open(f"{C}/stage3v2i_sets.json"))
+# Pico reference sets of 2026-11-28 (user: "using the reference motions for acp planner training - we need to master those apparatus
+# in place turns, as well as walking on stepping stones"): data_build/build_pico1128_sets.py, props solid (prop slots), with mirrors
+PICO1128 = [("pico1128_stones", 0.04), ("pico1128_stones_wide", 0.04), ("pico1128_turns_4x4", 0.03), ("pico1128_turns_2x2", 0.03), ("pico1128_turns_flat", 0.02)]
+# the same takes retargeted with the feet as close as the person's (X2_FOOT_SPACING=human; user: "more data the better"), half weight
+# easier rungs for the stone crossings (2026-11-28: the stone sets finished 1-2 % whether the tracker took the planner's footholds or
+# the reference's - the first step off the deck into the 0.6 m pit fails): the same crossings over a 0.2 m pit and on flat ground
+PICO1128 += [("pico1128s_stones", 0.02), ("pico1128cs_stones", 0.01), ("pico1128_cross_flat", 0.02), ("pico1128c_cross_flat", 0.01)]
+PICO1128 += [("pico1128c_stones", 0.02), ("pico1128c_stones_wide", 0.02), ("pico1128c_turns_4x4", 0.015), ("pico1128c_turns_2x2", 0.015), ("pico1128c_turns_flat", 0.01)]
+if os.environ.get("PICO1128", "1") == "1":
+    c["sets"] = c["sets"] + [dict(pkl=n + ".pkl", props=n + "_props.json", weight=w) for n, w in PICO1128 if os.path.exists(f"{c['dir']}/{n}.pkl")]
 c["hmap_phys"] = "hmap_ext_v5_phys_40mm.npz"                      # physics: floor and low things; "hmap" stays the scan raster (everything)
 c["wall_slots"] = int(min(96, max([len(v) for v in TILE_WALLS.values()] + [1])))
 c["hmap"] = "hmap_ext_v5_40mm.npz"; c["goal_tiles"] = dict(c["goal_tiles"], file=f"{D}/goals/goal_tiles_v5.json")
@@ -298,6 +489,11 @@ if c.get("armfix") and not os.path.isabs(c["armfix"]):           # data.py reads
     c["armfix"] = f"{C}/{c['armfix']}"
 os.makedirs(f"{D}/cfg", exist_ok=True)
 json.dump(c, open(f"{D}/cfg/stage3v5_sets.json", "w"), indent=1)
+# the trainer's contact-label cache is keyed to the clip and goal sets: a new goal-tile count makes it stale (2026-11-28: the
+# restart after the route split crash-looped on "label cache does not match the clip sets"); move it aside to be rebuilt
+_lab = f"{D}/cfg/labels_stage3v5_sets.json.pt"
+if os.path.exists(_lab):
+    os.replace(_lab, _lab + ".stale")
 print(f"raster {G0.shape} -> {G.shape}, new rows from y = {y_base:.1f} m; goal tiles {len(gt['tiles'])} + {len(tiles)}, kept {len(kept)}")
 for k, v in report.items():
     print(k, dict(v))

@@ -1,4 +1,4 @@
-"""PC2 pre-flight for ritual_start_x2perception.sh: exit 0 only when every joint group, the torso IMU and the chest depth are
+"""PC2 pre-flight for ritual_start_x2perception.sh: exit 0 only when every joint group, the torso IMU and the depth camera are
 publishing (each heard within the last 0.5 s, waited for up to X2P_GATE_WAIT_S, default 45 s). Subscribes only; commands nothing.
 
 --mc-silent [S]: exit 0 if nothing publishes leg joint commands for S s (default 1; MC is not driving the robot), else 1. The
@@ -17,7 +17,7 @@ from aimdk_msgs.msg import JointCommandArray, JointStateArray
 
 TOPICS = {"/aima/hal/joint/%s/state" % g: JointStateArray for g in ("leg", "waist", "arm", "head")}
 TOPICS["/aima/hal/imu/torso/state"] = Imu
-TOPICS["/x2_acp/chest_depth"] = Image
+TOPICS["/x2_acp/depth"] = Image
 
 
 def mc_silent(secs):

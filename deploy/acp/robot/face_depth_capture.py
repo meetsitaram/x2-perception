@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PC2: the chest depth (/x2_acp/chest_depth, 32FC1 metres) and, while the deploy node runs, the student's raw fine map (--fine,
+"""PC2: the depth camera image (/x2_acp/depth, 32FC1 metres) and, while the deploy node runs, the student's raw fine map (--fine,
 from acp_deploy.node --fine-shm) as a colour mp4 for the robot's face screen.
 
 The face UI on PC3 only plays video files (PlayVideo, looped), as gear-sonic/interact/face_camera_feed.sh uses for the head
@@ -34,7 +34,52 @@ H_LO, H_HI = -0.90, -0.30                               # m below the root: the 
 
 
 
+STYLE = os.environ.get("X2P_FACE_STYLE", "height")     # height: height above the floor, Turbo (user, 2026-11-27); distance: the old colours
+HF, VF = 87.0, 58.0
+
+
+def _turbo(x):
+    """Google's Turbo colour map (polynomial fit), x in 0..1 -> RGB 0..1 (as eval/overlays._turbo)."""
+    x = np.clip(x, 0.0, 1.0)
+    r = 0.13572138 + x * (4.61539260 + x * (-42.66032258 + x * (132.13108234 + x * (-152.94239396 + x * 59.28637943))))
+    g = 0.09140261 + x * (2.19418839 + x * (4.84296658 + x * (-14.18503333 + x * (4.27729857 + x * 2.82956604))))
+    b = 0.10667330 + x * (12.64194608 + x * (-60.58204836 + x * (110.36276771 + x * (-89.90310912 + x * 27.34824973))))
+    return np.clip(np.stack([r, g, b], -1), 0.0, 1.0)
+
+
+def colour_height(z, rng=np.random.default_rng(0)):
+    """Height above the floor plane fitted in this frame (RANSAC on the upper part of the view), Turbo from -0.03 m (dark blue)
+    through the floor (blue) to 0.30 m and above (dark red); no return black. None if no floor is found."""
+    H, W = z.shape
+    fx, fy = W / 2 / np.tan(np.radians(HF / 2)), H / 2 / np.tan(np.radians(VF / 2))
+    u, v = np.meshgrid(np.arange(W) + 0.5, np.arange(H) + 0.5)
+    P = np.stack([z, -(u - W / 2) / fx * z, -(v - H / 2) / fy * z], -1)
+    cand = P[(z > NEAR) & (z < FAR) & (v < 0.65 * H)]
+    if len(cand) < 50:
+        return None
+    best, bn = 0, None
+    for _ in range(60):
+        a, b, c = cand[rng.choice(len(cand), 3, replace=False)]
+        n = np.cross(b - a, c - a); L = np.linalg.norm(n)
+        if L < 1e-9: continue
+        n /= L; d0 = -n @ a
+        k = int((np.abs(cand @ n + d0) < 0.02).sum())
+        if k > best: best, bn = k, (n, d0)
+    if bn is None or best < 0.3 * len(cand):
+        return None
+    n, d0 = bn
+    if d0 < 0: n, d0 = -n, -d0                         # the camera (origin) above the floor: positive height
+    hgt = P @ n + d0
+    rgb = _turbo((hgt + 0.03) / 0.33)
+    rgb[(z < NEAR * 0.5) | (z > 6.0) | (z <= 0)] = 0
+    return (rgb[..., ::-1] * 255).astype(np.uint8)
+
+
 def colour(z):
+    if STYLE == "height" and z.ndim == 2:
+        c = colour_height(z)
+        if c is not None:
+            return c
     u = np.clip((z - NEAR) / (FAR - NEAR), 0, 1)
     v = 1.0 - u                                          # near warm, far cool (jet reversed), as eval/overlays._cmap
     rgb = np.stack([np.clip(1.5 - np.abs(4 * v - k), 0, 1) for k in (3, 2, 1)], -1)
@@ -83,7 +128,7 @@ def _bar(img, x, y0, y1, colours, top, bottom, unit):
 
 
 def compose(z, fine, W, H, show="depth"):
-    """One full-screen panel: the chest depth (distance from the camera) or the student's raw fine map (height relative to the
+    """One full-screen panel: the depth camera image (distance from the camera) or the student's raw fine map (height relative to the
     root), each with its own colour bar. The two use different quantities and scales; colours are for the screen only."""
     img = np.zeros((H, W, 3), np.uint8)
     if show == "fine" and fine is not None:              # the whole screen (cells stretched: wider than deep), forward up
@@ -102,9 +147,13 @@ def compose(z, fine, W, H, show="depth"):
         return img
     dw, dh = W - 120, (W - 120) * 9 // 16
     img[50:50 + dh, :dw] = cv2.resize(colour(z), (dw, dh), interpolation=cv2.INTER_NEAREST)
-    cv2.putText(img, "chest depth", (12, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
-    ramp = colour(np.linspace(NEAR, FAR, 256))
-    _bar(img, dw + 20, 50, 50 + dh, ramp, "%.1f" % NEAR, "%.1f" % FAR, "m from cam")
+    cv2.putText(img, ("height above floor" if STYLE == "height" else "depth camera"), (12, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
+    if STYLE == "height":                                 # the height scale: -0.03 m (bottom) .. 0.30 m (top)
+        ramp = (_turbo(np.linspace(0, 1, 256))[:, ::-1] * 255).astype(np.uint8)
+        _bar(img, dw + 20, 50, 50 + dh, ramp, "-0.03", "0.30", "m above floor")
+    else:
+        ramp = colour(np.linspace(NEAR, FAR, 256))
+        _bar(img, dw + 20, 50, 50 + dh, ramp, "%.1f" % NEAR, "%.1f" % FAR, "m from cam")
     return img
 
 
@@ -162,7 +211,7 @@ def loop(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--topic", default="/x2_acp/chest_depth")
+    ap.add_argument("--topic", default="/x2_acp/depth")
     ap.add_argument("--seconds", type=float, default=0.0,
                     help="clip length; 0 (default) = the newest frame only, as a short still (the screen shows what the "
                          "camera sees now, not a replay seconds old)")
@@ -206,7 +255,7 @@ def main():
     wr = cv2.VideoWriter(a.out, cv2.VideoWriter_fourcc(*"mp4v"), a.fps, (W, H))
     for z in g.frames[::step]:
         img = cv2.resize(colour(z), (W, H), interpolation=cv2.INTER_NEAREST)
-        cv2.putText(img, "chest depth", (12, 34), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255), 2)
+        cv2.putText(img, ("height above floor" if STYLE == "height" else "depth camera"), (12, 34), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255), 2)
         wr.write(img)
     wr.release()
 

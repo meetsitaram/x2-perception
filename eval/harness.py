@@ -609,7 +609,9 @@ class Trial:
                 fall = "fall: pelvis tilted %.0f deg" % tilt
             elif trunk:
                 fall = "fall: trunk or head on the ground"
-            elif self.pit and any(self.load[b] > 20.0 and self.ground(f[0], f[1]) < 0.15 for b, f in zip(x.foot_ids, feet)):
+            elif self.pit and any(self.load[b] > 20.0 and self.ground(f[0], f[1]) < 0.15 and f[2] < 0.15 + 0.1 for b, f in zip(x.foot_ids, feet)):
+                # 2026-11-27 fix: the foot itself must be down at the pit floor (ankle within 25 cm of z = 0); the first version tested only
+                # the ground under the ankle, so a loaded foot on a stone's edge with its ankle over a gap (0.6 m up) counted as a fall
                 # stepping stones (user, 2026-11-27): the walks scored as passes went along the pit floor beside the stones. A loaded
                 # foot on the pit floor is a fall. Only on tiles with a pit of 0.6 m or more ("make sure pit floor is deep so robot
                 # doesn't learn to only step on stones even on normal terrain with stones less than 1ft high").

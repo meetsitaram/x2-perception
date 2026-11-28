@@ -63,7 +63,7 @@ CAM_BODY, CAM_POS, CAM_DOWN, CAM_CENTRE = {"chest": ("torso_link", np.array([0.1
                                            "pelvis": ("pelvis", np.array([0.0913, 0.0175, -0.0288]), 60.0, ("0.0", "0.0")),
                                            # waist = on the waist ring between its two front pockets (docs/hardware/waist_camera_mount, user 2026-11-27):
                                            # rigid with waist_yaw_link, so it turns with the waist yaw joint; 11 cm higher than the pelvis mount
-                                           "waist": ("waist_yaw_link", np.array([0.0928, 0.0175, 0.0172]), 65.0, ("0.0", "0.0"))}[CAM_MOUNT]   # 65 deg down (user, 2026-11-27; SSR: 50, 75 tried first)
+                                           "waist": ("waist_yaw_link", np.array([0.0884, 0.0220, 0.0181]), 65.0, ("0.0", "0.0"))}[CAM_MOUNT]   # 65 deg down (user, 2026-11-27; SSR: 50, 75 tried first); x 92.8 -> 88.8 mm when the seat gap went 5 -> 1 mm (user: camera closer); y 17.5 -> 22.0 mm when the camera moved 4.5 mm left (clean model); seated 1 mm deep in its seat pocket
 
 
 def _rot_y(deg):

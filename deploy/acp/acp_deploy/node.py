@@ -3,7 +3,7 @@ Same node in sim and on the robot; the state machine, safety and command writer 
 
     python3 -m acp_deploy.node --acp DIR --student student.pt [--cam-pitch 0 --cam-roll 0]
 
-Depth: /x2_acp/chest_depth (sensor_msgs/Image 32FC1, 80 x 45 z-depth in metres, 0 / inf / nan = no return, 25 Hz); each new
+Depth: /x2_acp/depth (sensor_msgs/Image 32FC1, 80 x 45 z-depth in metres, 0 / inf / nan = no return, 25 Hz); each new
 frame goes through the student once, the scans are reused in between (as in the eval). Pad (SONIC layout, pad.py): ACP is
 goal-driven, so the stick becomes the goal the eval gives on the way to a waypoint at bearing b: goal = (cos b, sin b) and
 heading still to turn = b. Left stick up (vx over --v-walk) = walk: a unit goal (ACP sets its own pace: a goal shorter than 1
@@ -79,9 +79,11 @@ class ACPNode(hnode.HikingNode):
         if a.truth_scans:
             from std_msgs.msg import Float32MultiArray
             self.create_subscription(Float32MultiArray, "/x2_acp/true_scans", self.on_true_scans, hnode.qos_profile_sensor_data)
-        return "ACP %s + student %s: camera offset pitch %+.1f roll %+.1f deg, %d thread(s), planner on %s, tracker %s, student on %s " \
-               "(own thread, %.0f Hz in the policy, %.0f Hz outside)" % (
-            os.path.basename(os.path.abspath(a.acp)), os.path.basename(a.student), *self.cam, a.threads,
+        from acp_deploy import core as acore
+        return "ACP %s + student %s: camera %s (%s, %.1f deg down), offset pitch %+.1f roll %+.1f deg, %d thread(s), planner on %s, " \
+               "tracker %s, student on %s (own thread, %.0f Hz in the policy, %.0f Hz outside)" % (
+            os.path.basename(os.path.abspath(a.acp)), os.path.basename(a.student), acore.CAM_MOUNT, acore.CAM_BODY, acore.CAM_DOWN,
+            *self.cam, a.threads,
             c.providers["planner"], c.providers["tracker"], c.providers["student"], a.student_hz, a.student_idle_hz)
 
     def on_true_scans(self, m):
@@ -91,7 +93,7 @@ class ACPNode(hnode.HikingNode):
     def prep_depth(self, z):
         z = np.nan_to_num(np.asarray(z, np.float32), nan=0.0, posinf=0.0, neginf=0.0)
         if z.shape != (45, 80):
-            raise ValueError("ACP chest depth must be 80 x 45, got %s" % (z.shape[::-1],))
+            raise ValueError("ACP depth must be 80 x 45, got %s" % (z.shape[::-1],))
         return z
 
     def reset_policy(self):
@@ -205,7 +207,7 @@ def _args(ap):
                     help="student rate outside the policy (default the trained 25 Hz too: the screen shows what the policy would get)")
     ap.add_argument("--fine-shm", default="/dev/shm/x2p_fine.npy",
                     help="the newest fine map (52 x 44 float32 .npy, height minus root height) for the face screen; '' = off")
-    ap.set_defaults(depth_topic="/x2_acp/chest_depth")
+    ap.set_defaults(depth_topic="/x2_acp/depth")
 
 
 def main():

@@ -40,20 +40,40 @@ def main():
     print("njmax", njmax, flush=True)
     env.csi = False; env.paper_s3 = True
     env.setup_goals(1.0)
-    env.g_level = (torch.arange(N) // F * 9 // max(per - 1, 1)).clamp(0, 9)      # robot k of a family at level 9 k / (per - 1)
+    top = (data.goal_nlev[env.g_fam] - 1) if hasattr(data, "goal_nlev") else torch.full_like(env.g_fam, 9)   # 9, stepping stones 19
+    env.g_level = torch.minimum(torch.arange(N, device=env.g_fam.device) // F * top // max(per - 1, 1), top)      # robot k of a family at level top k / (per - 1)
     ac = ActorCritic(ck["actor_dim"], ck["critic_dim"], ck["act_dim"]); ac.load_state_dict(ck["model"]); ac.eval()
     pl = P.build(ck.get("planner_arch") or "attn", 5 * 99); pl.load_state_dict(ck["planner"]); pl.eval()
     env.planner, env.eta_obs, env.eta_rew = pl, 1.0, 1.0
     cap = {}
     orig = env.fault_det.update
 
+    import mujoco
+    import warp as wp
+    m_host = env.x2.model
+    gname = lambda g: (mujoco.mj_id2name(m_host, mujoco.mjtObj.mjOBJ_GEOM, g) or "geom%d(%s)" % (g, m_host.body(m_host.geom_bodyid[g]).name))
+    cap["pair"] = {}
+
     def upd(*a, **k):
         bad, why = orig(*a, **k); cap["bad"], cap["why"] = bad.clone(), {n: x.clone() for n, x in why.items()}
+        # which geom pair made a depth fault (2026-11-28: real stairs 78 % after the solid-box import; docs/TROUBLESHOOTING_SIM.md)
+        cap["pair"] = {}
+        if "depth" in why and bool(why["depth"].any()):
+            T_ = wp.to_torch; n = min(int(T_(env.dd.nacon)[0]), T_(env.dd.contact.dist).shape[0])
+            if n:
+                dist, wid, geo = T_(env.dd.contact.dist)[:n], T_(env.dd.contact.worldid)[:n].long(), T_(env.dd.contact.geom)[:n]
+                for i in why["depth"].nonzero().flatten().tolist():
+                    sel = (wid == i).nonzero().flatten()
+                    if len(sel):
+                        j = sel[dist[sel].argmin()]
+                        g1, g2 = int(geo[j, 0]), int(geo[j, 1])
+                        cap["pair"][i] = "%s | %s %.0f mm" % (gname(g1), gname(g2), -1000 * float(dist[j]))
         return bad, why
     env.fault_det.update = upd
     env.reset_all(); env.fault_det.reset(torch.arange(N))
     grid = env.terrain.raster["t"]; x0, y0, res = (env.terrain.raster[k] for k in ("x0", "y0", "res"))
     S = collections.defaultdict(lambda: collections.Counter()); near = collections.defaultdict(list)
+    pairs = collections.defaultdict(list)                             # family -> "geom | geom depth" of each depth fault
     KEEP = 250                                                        # the last 5 s of every robot, to replay the walks that ended in a fault
     ring = torch.zeros(N, KEEP, env.qpos.shape[1]); rlen = torch.zeros(N, dtype=torch.long); walks = []
     t0 = time.time()
@@ -78,6 +98,8 @@ def main():
                     c["fault"] += 1; c["fault_L%d" % (int(lvl[i]) // 4 * 4)] += 1
                     for n, x in cap["why"].items():
                         if bool(x[i]): c["why:" + n] += 1
+                    if i in cap["pair"]:
+                        pairs[fams[int(fam[i])]].append(cap["pair"][i])
                     ii, jj = int((float(p[i, 0]) - x0) / res), int((float(p[i, 1]) - y0) / res)
                     sub = grid[max(ii - 12, 0):ii + 13, max(jj - 12, 0):jj + 13]
                     near[fams[int(fam[i])]].append((round(float(grid[min(max(ii, 0), grid.shape[0] - 1), min(max(jj, 0), grid.shape[1] - 1)]), 2), round(float(sub.max()) if sub.numel() else 0.0, 2), int(step)))
@@ -89,7 +111,7 @@ def main():
                     c["timeout"] += 1
             if step % 100 == 0:
                 print("step", step, "faults", sum(c["fault"] for c in S.values()), "episodes", sum(c["episodes"] for c in S.values()), "%.0f s" % (time.time() - t0), flush=True)
-    rep = {f: dict(S[f], tall_within_0p5m=sum(1 for a, b, _ in near[f] if b > 0.6), faults_listed=near[f][:12]) for f in fams}
+    rep = {f: dict(S[f], tall_within_0p5m=sum(1 for a, b, _ in near[f] if b > 0.6), faults_listed=near[f][:12], depth_pairs=pairs[f][:20]) for f in fams}
     json.dump(dict(checkpoint=ckpt, iteration=int(ck["it"]), per=per, steps=steps, families=rep), open(out, "w"), indent=1)
     import numpy as np
     np.savez_compressed(out.replace(".json", "_walks.npz"), walks=np.array(walks, dtype=object), joint_names=np.array(list(env.x2.joint_names)))
