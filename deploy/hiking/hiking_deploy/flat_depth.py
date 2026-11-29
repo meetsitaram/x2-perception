@@ -47,7 +47,8 @@ class FlatDepth(Node):
             self.create_subscription(JointStateArray, "/aima/hal/joint/%s/state" % g, self.on_state, qos_profile_sensor_data)
         self.create_subscription(Imu, "/aima/hal/imu/torso/state", self.on_imu, qos_profile_sensor_data)
         self.pub = self.create_publisher(Image, a.topic, qos_profile_sensor_data)
-        self.create_timer(1.0 / a.hz, self.tick)
+        from rclpy.clock import Clock, ClockType
+        self.create_timer(1.0 / a.hz, self.tick, clock=Clock(clock_type=ClockType.STEADY_TIME))   # never the wall clock (TROUBLESHOOTING_ROBOT 1)
         self.n, self.t_cast, self.t_last = 0, 0.0, time.monotonic()
         self.get_logger().info("flat-floor depth from IMU + joints (%d sole spheres), %g Hz -> %s" % (len(self.soles), a.hz, a.topic))
 
