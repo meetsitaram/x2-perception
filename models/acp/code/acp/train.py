@@ -18,7 +18,9 @@ import torch.nn as nn
 
 from acp.data import Dataset
 from acp import planner as P
+from acp import prof as PROF
 from acp import arms as ARMS
+from acp import zones as ZONES
 from acp.env import DT, AcpEnv, G, W
 
 # Table S6
@@ -68,7 +70,7 @@ class ActorCritic(nn.Module):
 
 
 import sys as _sys
-_sys.path.insert(0, "/mnt/filesystem-g4/tools")
+_sys.path.insert(0, os.environ.get("ACP_TOOLS_DIR", "/mnt/filesystem-g4/tools"))
 from simcheck import alarm as _alarm
 
 
@@ -181,6 +183,9 @@ def main():
             print(f"[stage 2] planner frozen at {args.freeze_planner}", flush=True)
         pl.eval()
         env.planner = pl
+        if os.environ.get("ACP_REC_MAXT") == "auto" and hasattr(data, "goal_T"):   # the recorder keeps the longest goal episode whole
+            P.Recorder.MAXT = max(500, int(data.goal_T.max()))                   # (user, 2026-11-28: a successful walk on a long route
+            print(f"[recorder] MAXT {P.Recorder.MAXT} steps ({P.Recorder.MAXT / 50:.0f} s)", flush=True)   # must not be cut or ignored)
         env.rec = P.Recorder(min(args.rec_envs, N), hd, dev)
         if args.stage == 3 and args.s3_paper:                    # paper stage-3 buffer: types = reference sets + goal families
             ns0 = len(data.set_names)
@@ -283,8 +288,14 @@ def main():
         gate_base = {}                                            # a base from another signal does not carry over
     if args.gate_rebase: gate_base = {}
     print(f"[schedule] eta_hold {eta_hold} carried from the checkpoint", flush=True)   # stage 3 continues the ramp
+    zsched = ZONES.ZoneSchedule(args.run, env.zones, env.data.goal_families, it0) if (env.zones is not None and args.stage == 3) else None
+    if zsched is not None:
+        print(f"[zone] stage {env.zones.stage} (SX {env.zones.SX}, SZ {env.zones.SZ}, W {env.zones.W}); stages {ZONES.STAGES}; auto {ZONES.AUTO}", flush=True)
     for it in range(it0, args.iters):
+        _pt0 = PROF.begin(it)
+        it_zf = it_zh = None
         it_acc = {}
+        it_fam = None                                             # per goal family: episodes, successes, falls, progress, planned-target checks
         if args.stage >= 2:                                       # Eq. 3: linear schedules, the reward one starts later
             if args.ramp_gate > 0 and it > it0:                       # per-set gate on the ramp (2026-11-12)
                 sd, sf = (it_p_done, it_p_fin) if args.gate_signal == "probe" else (it_set_done, it_set_fin)
@@ -313,6 +324,7 @@ def main():
         it_p_done, it_p_fin = torch.zeros(nset, device=dev), torch.zeros(nset, device=dev)
         with torch.no_grad():
             for s in range(STEPS):
+                PROF.push("tracker/policy_forward")
                 ac.an.update(ao)
                 if args.stage == 3:
                     cg = env.critic_goal
@@ -329,10 +341,13 @@ def main():
                     v = torch.where(gm, vfs(vfs_n(cg)).squeeze(-1), v)
                 buf["ao"][s], buf["co"][s], buf["a"][s], buf["v"][s] = ao, co, a, v
                 buf["logp"][s], buf["mu"][s], buf["std"][s] = dist.log_prob(a).sum(-1), dist.mean, dist.stddev
+                PROF.pop(); PROF.push("env/step_rewards_bookkeeping")
                 r, term, timeout, info = env.step(a)
+                PROF.pop(); PROF.push("env/observe_other")
                 buf["r"][s] = r + GAMMA * v * timeout.float()            # bootstrap on time-outs (rsl_rl)
                 buf["done"][s] = (term | timeout).float()
                 ao, co = env.observe()
+                PROF.pop(); PROF.push("other/rollout_stats")
                 for k, x in info["terms"].items():
                     acc[k] = acc.get(k, 0.0) + x
                 for k in ("e_pos", "e_rot", "e_joint", "e_contact_pos", "contact_match", "c_ref_frac", "c_meas_frac", "speed", "ref_speed"):
@@ -353,11 +368,17 @@ def main():
                 if args.stage == 3:
                     for k in ("goal_done", "goal_success", "goal_fall", "goal_wp"):
                         it_acc[k] = it_acc.get(k, 0.0) + info[k]
+                    if "goal_fam" in info:
+                        it_fam = info["goal_fam"] if it_fam is None else it_fam + info["goal_fam"]
+                    if "zone_fam" in info:
+                        it_zf = info["zone_fam"] if it_zf is None else it_zf + info["zone_fam"]
+                        it_zh = info["zone_hist"] if it_zh is None else it_zh + info["zone_hist"]
                 for k in ("hs_adm", "hs_clean"):                          # clean hindsight (ACP_CLEAN_HINDSIGHT): admitted vs successful
                     if k in info:
                         it_acc[k] = it_acc.get(k, 0.0) + info[k]
                 ep["done"] += float(info["done"]); ep["term"] += float(info["term"]); ep["fin"] += float(info["finished"]); ep["bad"] += float(info["bad"])
                 set_done.index_add_(0, info["set"], info["done_mask"].float()); set_fin.index_add_(0, info["set"], info["finished_mask"].float())
+                PROF.pop()
             steps_log += B
             if args.bench:
                 if it + 1 - it0 >= args.bench:
@@ -368,6 +389,7 @@ def main():
                 if it == it0:
                     t_log, steps_log = time.time(), 0                 # skip the compile
                 continue
+            PROF.push("tracker/ppo_update")
             last_v = ac.value(co)
             if args.stage == 3:
                 last_v = torch.where(gm, vfs(vfs_n(env.critic_goal)).squeeze(-1), last_v)
@@ -440,9 +462,12 @@ def main():
                     nn.utils.clip_grad_norm_(vfs.parameters(), GRADNORM)
                     vopt.step()
                 kls.append(kl); vls.append(vl.detach()); pls.append(pl_.detach())
+        PROF.pop(); PROF.push("planner/update")
         n = it + 1
         if args.stage >= 2:                                       # planner: hindsight samples in, ten updates of 4,096 (Table S5)
-            pstat = dict(aff=0.0, occ=0.0, new=env.rec.flush(replay), updates=0, upd_share=None)
+            with PROF.sec("planner/buffer_flush"):
+                _new = env.rec.flush(replay)
+            pstat = dict(aff=0.0, occ=0.0, new=_new, updates=0, upd_share=None)
             if replay.size >= 1000 and not args.freeze_planner:
                 pl.train()
                 pidx = replay.indices(10 * 4096)                         # one draw per iteration (balanced or uniform)
@@ -452,6 +477,7 @@ def main():
                     popt.zero_grad(set_to_none=True); lp.backward(); popt.step()
                     pstat["aff"] += float(la) / 10; pstat["occ"] += float(lo) / 10; pstat["updates"] += 1
                 pl.eval()
+        PROF.pop(); PROF.push("other/logging")
         if not torch.isfinite(torch.stack(vls)).all():
             raise RuntimeError(f"non-finite loss at iteration {n}")
         # ---- per-iteration metrics row (names as in the paper's Table 3; legend in state/acp.md)
@@ -481,14 +507,27 @@ def main():
                          **({"hindsight/clean_share": round(fa["hs_clean"] / max(fa["hs_adm"], 1.0), 4), "hindsight/clean_episodes": int(fa["hs_clean"])} if "hs_adm" in fa else {}),
                          "goal/waypoint_index_mean": round(fa["goal_wp"] / STEPS, 3), "goal/level_mean": round(float(lv.mean()), 3),
                          "ppo/value_loss_goal": round(float(torch.stack(vgl).mean()), 5) if vgl else None})
+            if float(env.rt_stats[3]) > 0:                                # failure-weighted route picks (ACP_ROUTE_ADAPT)
+                rs = [float(x) for x in env.rt_stats]; env.rt_stats.zero_()
+                mrow.update({"adapt/route_pick_share": round(rs[0] / rs[3], 3), "adapt/picked_route_fail_rate": round(rs[1] / rs[3], 3),
+                             "adapt/pool_mean_fail_rate": round(rs[2] / rs[3], 3),
+                             "adapt/routes_given_up": int((env.rt_giveups > 0).sum()), "adapt/give_ups_total": int(env.rt_giveups.sum())})
             if getattr(env.rec, "fam_of", None) is None and hasattr(env.data, "goal_family"):
                 env.rec.fam_of = env.data.goal_family                     # clip -> goal family (-1 = not a goal tile)
             fe, fs = getattr(env.rec, "fam_ep", None), getattr(env.rec, "fam_succ", None)
             for fi, fname in enumerate(env.data.goal_families):
                 sel = gm & (env.g_fam == fi)
                 mrow["goal/level/" + fname] = round(float(env.g_level[sel].float().mean()), 3)
+                if it_fam is not None:
+                    e_ = max(float(it_fam[fi, 0]), 1.0); t_ = max(float(it_fam[fi, 4]), 1.0)
+                    mrow["goal/episodes/" + fname] = int(it_fam[fi, 0]); mrow["goal/success_rate/" + fname] = round(float(it_fam[fi, 1]) / e_, 3)
+                    mrow["goal/fall_rate/" + fname] = round(float(it_fam[fi, 2]) / e_, 3); mrow["goal/progress/" + fname] = round(float(it_fam[fi, 3]) / e_, 3)
+                    mrow["planner/target_on_low_ground/" + fname] = round(float(it_fam[fi, 5]) / t_, 4); mrow["planner/target_in_air/" + fname] = round(float(it_fam[fi, 6]) / t_, 4)
                 if fe is not None and fi < len(fe):                       # successes handed to the planner's buffer (cumulative since start)
                     mrow["planner/recorded_successes/" + fname] = int(fs[fi]); mrow["planner/recorded_episodes/" + fname] = int(fe[fi])
+            if zsched is not None and it_zf is not None:                  # buffer zones: stage, guards, geometry per family
+                mrow.update(zsched.update(n, it_fam, it_zf, it_zh, fa["goal_done"], fa["goal_success"], env.g_level, env.g_fam, gm))
+                mrow.update(ZONES.family_logs(env.data.goal_families, it_zf, it_zh))
             for k in G:
                 mrow["raw/goal/" + k] = round(fa.get("goal/" + k, 0.0) / STEPS, 6)
                 mrow["weighted/goal/" + k] = round(DT * G[k] * fa.get("goal/" + k, 0.0) / STEPS, 6)
@@ -529,6 +568,7 @@ def main():
                         mrow[nm + replay_names[i]] = round(float(sh[i]), 4)
             if getattr(replay, "episodic", False):
                 mrow.update({"planner/replay_" + k: v for k, v in replay.stats.items()})
+        PROF.pop(); mrow.update(PROF.end(_pt0))
         metf.write(json.dumps(mrow) + "\n"); metf.flush()
         t_it = now
         if n % args.log_every == 0 or n == args.iters:

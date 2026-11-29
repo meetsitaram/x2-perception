@@ -1,4 +1,4 @@
-"""Desktop: render perception_view.py's npz: the chest depth the stack got, the student's fine height map and the planner scan
+"""Desktop: render perception_view.py's npz: the depth image the stack got, the student's fine height map and the planner scan
 with ACP's contact targets, for the last frame (or --frame). Only the stack's own inputs and outputs, nothing else.
 
     python3 render_perception.py x.npz out.png
@@ -25,7 +25,7 @@ def main():
     floor = float(np.median(fine))              # the map is height minus root height; shown relative to its median (the floor)
     fig, ax = plt.subplots(1, 3, figsize=(16, 5.2))
     i0 = ax[0].imshow(np.where(z > 0, z, np.nan), cmap="jet_r", vmin=0.3, vmax=3.5)
-    ax[0].set_title("chest depth into the stack (m, white = no return)"); ax[0].axis("off"); plt.colorbar(i0, ax=ax[0], shrink=0.7)
+    ax[0].set_title("depth into the stack (m, white = no return)"); ax[0].axis("off"); plt.colorbar(i0, ax=ax[0], shrink=0.7)
     ext = [(NY / 2) * RES, -(NY / 2) * RES, X0, X0 + NX * RES]          # left at left, forward up
     i1 = ax[1].imshow(fine - floor, origin="lower", extent=ext, cmap="viridis", vmin=-0.05, vmax=0.2)
     ax[1].set_title("student fine map: height above floor (m)"); ax[1].set_xlabel("left (m)"); ax[1].set_ylabel("forward (m)")

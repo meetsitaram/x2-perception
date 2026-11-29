@@ -46,7 +46,7 @@ def load(files, max_gb):
     return eps, total
 
 
-def d435(depth_mm, rng):
+def d435(depth_mm, rng, repeat=True):
     """Clean sim z-depth (T, H, W) uint16 mm -> D435-like float metres with holes (0)."""
     z = depth_mm.astype(np.float32) / 1000.0
     T, H, W = z.shape
@@ -63,7 +63,7 @@ def d435(depth_mm, rng):
         y0, x0 = rng.integers(0, H - h), rng.integers(0, W - w)
         drop[:, y0:y0 + h, x0:x0 + w] = True
     z[drop] = 0.0
-    rep = rng.random(T) < 0.05                                                               # a late frame: the previous one again
+    rep = (rng.random(T) < 0.05) & repeat                                                               # a late frame: the previous one again
     rep[0] = False
     for t in np.where(rep)[0]:
         z[t] = z[t - 1]

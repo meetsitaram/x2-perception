@@ -60,3 +60,23 @@ models/acp_depth/render_showcase.sh models/acp_depth/runs/fine_vN/student.pt mod
 
 - The real D435 (captures from PC2), Orin CPU timing, a share of clean frames in training, the robot-side node.
 - Which apparatus geometry is real (eval vs CAD, `docs/FINDINGS.md` B-app1).
+
+## Camera delay and hidden mount error (2026-11-29)
+
+User, 2026-11-29: camera randomisation as SSR has it and a depth delay as in Humanoid Parkour Learning (60-120 ms); no wide
+tilt spread. Chain: `run_delay_dr.sh <waist|chest>`; scoring: `score_delay_dr.sh`, `score_delay_dr_table.py`, `shadow_error.py`.
+
+| Switch | Where | What |
+|---|---|---|
+| `ACPD_CAM_PITCH` / `ACPD_CAM_ROLL` / `ACPD_CAM_SPREAD` | adapter | the KNOWN mount offset and its per-episode spread: it is in `cam_T`, as the robot's `--cam-pitch / --cam-roll`. New students: the measured mount (waist -2.0 / 0.0, chest +8.25 / -3.5) with spread 2,1 instead of 8,4 |
+| `ACPD_CAM_DR=pos_cm,rpy_deg,fov_deg` | adapter | the HIDDEN mount error per episode (not in `cam_T`): the rendered camera is moved, turned and its field of view changed. Used: `1,1.5,1` (SSR: 1,1,1) |
+| `ACPD_CAM_DELAY_MS=80` or `60-120` | adapter | camera latency in 20 ms steps, per episode; the student runs when the frame arrives, with the proprioception and `cam_T` of that moment. Recorded episodes pair old frames with current labels (`delay_ms` in the file) |
+| `--delay-frames 1,2,3 --delay-p 0.2,0.4,0.4` | `train_fine.py` | the same for data recorded without delay: depth k stored frames (40 ms) older than labels, proprioception and `cam_T` |
+| `--cam-dr 1,1.5,1` | `train_fine.py` | the hidden mount error for data recorded without it (the told pose is moved instead of the camera; the image is resampled for the field of view) |
+| `--cam-window=PITCH,ROLL,DP,DR` | `train_fine.py` | keeps only episodes whose known mount offset is near the measured mount |
+
+Why 40 / 80 / 120 ms and not 60-120 in the trainer: the stored sets hold labels only at the 25 Hz camera steps, so a delay
+there is a whole number of 40 ms frames. The newly collected sets carry 60 / 80 / 100 / 120 ms exactly (the in-loop delay
+works in 20 ms control steps). `ACPD_DELAY_STEPS` is something else: it delays the maps given to ACP, whoever made them.
+The pose convention under delay is the robot's (`deploy/acp/acp_deploy/core.py`): `cam_T` is computed when the frame is used,
+not when it was taken, so a delayed student drops into the deploy code unchanged.

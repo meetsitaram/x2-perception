@@ -1,5 +1,5 @@
 #!/bin/bash
-# PC2: the chest depth on the robot's face screen (PC3) while our stack runs, as gear-sonic/interact/face_camera_feed.sh
+# PC2: the waist depth camera on the robot's face screen (PC3) while our stack runs, as gear-sonic/interact/face_camera_feed.sh
 # does for the head camera, but one long-running process pushing the newest frame as a 1 s still (no 3 s clips, no per-update
 # ROS start): the screen lags by about one copy + play round trip. Ctrl-C / TERM restores the vendor idle face.
 set -uo pipefail
@@ -14,5 +14,6 @@ export LD_LIBRARY_PATH=/opt/ros/humble/lib:${LD_LIBRARY_PATH:-}
 export PYTHONPATH=/opt/ros/humble/local/lib/python3.10/dist-packages:/opt/ros/humble/lib/python3.10/site-packages
 mkdir -p "$WORK"
 trap '"$FACE" off; exit 0' INT TERM
+# Only the camera view coloured by height above the floor goes to the face screen (user, 2026-11-29).
 "$PY" "$HERE/face_depth_capture.py" --loop --out "$WORK" --pc3 "$PC3"
 "$FACE" off

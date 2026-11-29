@@ -275,7 +275,11 @@ class TileReplay(Replay):
 class Recorder:
     """Records the first n environments' episodes during training (state before each control step, at most MAXT steps;
     Table S5: 500) and turns the successful ones into hindsight samples once per PPO iteration."""
-    MAXT = 500
+    # 500 = Table S5 (10 s). ACP_REC_MAXT raises it (2026-11-28, user: "You can[not] ignore a perfectly successful walk just because we
+    # included longer paths"): with episode times from route length (ACP_GOAL_T_FAMS) a successful walk of 20-40 s kept only its
+    # first 10 s for the planner; 2000 steps = 40 s covers 99 % of the routes (about 0.8 kB per env and step: +3.7 GB at 3,000 envs)
+    # "auto" (set by train.py before the recorder is built): the longest goal episode of the data, so no successful walk is cut
+    MAXT = 500 if os.environ.get("ACP_REC_MAXT", "500") == "auto" else int(os.environ.get("ACP_REC_MAXT", "500"))
 
     def __init__(self, n, hist_dim, dev, every=2):
         self.n, self.every, self.dev = n, every, dev

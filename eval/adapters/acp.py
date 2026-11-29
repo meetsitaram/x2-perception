@@ -304,6 +304,9 @@ class ACPAdapter(Adapter):
         return self._finish(view, cmd, p, yaw, scan, goal)
 
     def _finish(self, view, cmd, p, yaw, scan, goal):
+        gs = float(os.environ.get("ACP_GOAL_SCALE", "1") or 1)       # 2026-11-29: a shorter goal vector = "the goal is near":
+        if gs != 1.0 and not cmd.hold:                               # does the pair walk slower, and cross a 4x4 cleaner?
+            goal = np.concatenate((goal[:2] * gs, goal[2:]))
         self.goal_now = goal
         self.last_command = goal                       # for the harness's stop record: (goal x, goal y, dpsi) in the heading frame
         cs = self.contacts(view, cmd)

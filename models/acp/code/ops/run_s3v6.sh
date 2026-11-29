@@ -11,7 +11,7 @@ IT0=$("$PY" -c "import torch,sys; print(torch.load(sys.argv[1], map_location='cp
 ITERS=$((IT0 + MORE)); mkdir -p $RUN
 tmux has-session -t =acp 2>/dev/null && { echo "tmux session acp exists: not starting a second trainer"; exit 1; }
 [ -f $RUN/latest.pt ] || cp -p $INIT $RUN/init_from_s3_v2.pt
-ENVV="X2_EXCLUDE_PAIRS=hip ACP_PLANT=mc_20261024 ACP_HF_FIX=1 ACP_PAPER_DR=1 ACP_DR2=1 ACP_GOAL_RESET_Q=0.05 ACP_TURN_LOOK=1"   # ACP_TURN_LOOK (2026-11-28, user): torso lead + inner step first + no drift while turning at a station
+ENVV="X2_EXCLUDE_PAIRS=hip ACP_PLANT=mc_20261024 ACP_HF_FIX=1 ACP_PAPER_DR=1 ACP_DR2=1 ACP_GOAL_RESET_Q=0.05 ACP_TURN_LOOK=1 ACP_GOAL_T_FAMS=all ACP_REC_MAXT=auto"   # ACP_TURN_LOOK (2026-11-28, user): torso lead + inner step first + no drift while turning at a station
 EX="--stage 3 --s3-paper 1 --planner-arch attn --u-obs 200 --u-rew 1700 --n-ann 6000 --eta-anchor-it 19218 --eta-obs0 1 --eta-rew0 1 --goal-share 0.5 --s3-warmup 500 --probe-envs 720 --gate-signal probe --ramp-gate 0 --init $RUN/init_from_s3_v2.pt"
 printf '%s DATA=%s\nEXTRA=%s\nfrom iteration %s to %s (36,000 envs); started %s\n' "$ENVV" "$T/data/cfg/stage3v5_sets.json" "$EX" "$IT0" "$ITERS" "$(date -u +%FT%TZ)" >> $RUN/launch_flags.txt
 tmux new -d -s acp "env $ENVV DATA=$T/data/cfg/stage3v5_sets.json EXTRA='$EX' bash $T/code/supervise.sh $RUN 36000 $ITERS"

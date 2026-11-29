@@ -21,9 +21,12 @@ from gear_sonic.supermimic.kinematics import mtv3, mv3, quat_wxyz_to_mat
 
 from acp.data import Dataset
 from acp import arms as ARMS
+from acp import prof as PROF
+from acp import zones as ZONES      # privileged approach-side buffer zones (reward and metrics only; ACP_ZONE)
+from acp import latency as LAT      # late height maps (ACP_MAP_DELAY, off)
 
 import sys as _sys
-_sys.path.insert(0, "/mnt/filesystem-g4/tools")
+_sys.path.insert(0, os.environ.get("ACP_TOOLS_DIR", "/mnt/filesystem-g4/tools"))
 from simcheck.episode_end import FaultDetector, contact_depth_per_world  # simulator faults are truncations (TRACK_RULES)
 
 HIST = 5
@@ -72,6 +75,9 @@ SIDEHIT = os.environ.get("ACP_SIDEHIT", "0") == "1"
 # the tracker can succeed, the successes go to the planner's buffer, the planner learns the stones. Off when the variable is empty.
 REF_CONTACT_SETS = [x for x in os.environ.get("ACP_REF_CONTACT_SETS", "").split(",") if x]
 REF_CONTACT_P = float(os.environ.get("ACP_REF_CONTACT_P", "0.7"))
+ROUTE_ADAPT = float(os.environ.get("ACP_ROUTE_ADAPT", "0"))    # share of goal-route picks drawn by failure rate (0 = off)
+ROUTE_ADAPT_CAP = float(os.environ.get("ACP_ROUTE_ADAPT_CAP", "3"))       # a route's weight is at most this many times the pool mean
+ROUTE_ADAPT_GIVEUP = int(os.environ.get("ACP_ROUTE_ADAPT_GIVEUP", "20"))  # failures in a row after which a route goes back to the floor
 TURN_LOOK = os.environ.get("ACP_TURN_LOOK", "0") == "1"
 TURN_ON, LEAD = 0.3, float(os.environ.get("ACP_TURN_LEAD_RAD", "0.5"))
 if TURN_LOOK:
@@ -84,6 +90,8 @@ if TURN_LOOK:
 CLEAN_HINDSIGHT = os.environ.get("ACP_CLEAN_HINDSIGHT", "0") == "1"
 if SIDEHIT:
     G["side_hit"] = -10.0
+if ZONES.ON:                                    # weight set every step from the zone stage (acp/zones.py); stage 0 = 0
+    G["zone"] = 0.0
 GOAL_R3, GOAL_T, STATION_STEPS = 0.2, 750, 50     # m; 15 s episodes; a station = 1 s inside the arrival disc
 H_TOL, PSI_TOL, V_MIN = 0.2, 0.5, 0.1
 # Stage-3 paper rules (env.paper_s3 = True, set by the trainer with --s3-paper; state/acp.md 17k):
@@ -300,6 +308,10 @@ class AcpEnv:
         self.g_wp = torch.zeros(N, dtype=torch.long, device=dev)
         self.g_stand = torch.zeros(N, dtype=torch.long, device=dev)
         self.turn_lifted = torch.zeros(N, dtype=torch.bool, device=dev)       # TURN_LOOK: a foot has lifted since this turn began
+        self.rt_fail = torch.full((len(self.motion.names),), 0.5, device=dev)   # ROUTE_ADAPT: recent failure rate per goal route (EMA, starts at 0.5)
+        self.rt_stats = torch.zeros(4, device=dev)                             # adaptive picks, their failure rates, the pool's mean, picks
+        self.rt_run = torch.zeros(len(self.motion.names), device=dev)          # failures in a row per route
+        self.rt_giveups = torch.zeros(len(self.motion.names), device=dev)      # times a route was sent back to the floor (a list of suspects)
         self.ref_contact_clip = (torch.tensor([any(k in n for k in REF_CONTACT_SETS) for n in self.motion.names], device=dev)
                                  if REF_CONTACT_SETS else None)
         self.turn_last = torch.full((N,), -1, dtype=torch.long, device=dev)    # TURN_LOOK: the foot that lifted last in this turn (-1 none)
@@ -317,6 +329,8 @@ class AcpEnv:
             self.arm = ARMS.ArmCommand(list(x2.joint_names), self.default_q, q_lo, q_hi, N, self.gen, dev, self.body_mass,
                                        [bid("left_wrist_yaw_link"), bid("right_wrist_yaw_link")], eval_mode)
             self.actor_dim += ARMS.DIM; self.critic_dim += ARMS.DIM; self.goal_critic_dim += ARMS.DIM
+        self.zones = ZONES.Zones(self) if ZONES.ON else None          # never an input: reward and metrics of goal envs only
+        self.mdelay = LAT.MapDelay(N, dev, self.gen) if (LAT.ON and not eval_mode) else None
 
     def setup_goals(self, share):
         """Stage 3: a share of the environments (spread evenly over the ids, so the recorder's first ids hold both kinds)
@@ -345,6 +359,10 @@ class AcpEnv:
                 self.qvel[:, 6:].clone())
 
     def _physics(self, ctrl_new):
+        with PROF.sec("sim/physics"):
+            self._physics_inner(ctrl_new)
+
+    def _physics_inner(self, ctrl_new):
         k = self.delay
         if self.dev.type == "cpu":                                       # no captured graph on the CPU (small checks only)
             for j in range(DECIMATION):
@@ -385,6 +403,10 @@ class AcpEnv:
         return Fz, Fxy
 
     def _scan(self, p, R, gx, gy):
+        with PROF.sec("env/height_scan"):
+            return self._scan_inner(p, R, gx, gy)
+
+    def _scan_inner(self, p, R, gx, gy):
         heading = torch.atan2(R[:, 1, 0], R[:, 0, 0])
         c, s = torch.cos(heading), torch.sin(heading)
         wx = p[:, :1] + c[:, None] * gx - s[:, None] * gy
@@ -405,6 +427,22 @@ class AcpEnv:
             k = (torch.rand(len(gi), device=self.dev, generator=self.gen) * cnt).long().clamp(max=cnt - 1)
             clip = clip.clone()
             clip[gsel] = self.data.goal_pool[fam, lvl, k]
+            if ROUTE_ADAPT > 0:                                      # priority to failing routes (user, 2026-11-28: "give priority (some
+                # percent of routes using the adaptive sampling) to routes that are failing a lot rather than picking up already
+                # successful routes again and again"): a share ROUTE_ADAPT of the picks draws the route within the robot's family
+                # and level in proportion to its recent failure rate (floor 0.05, so a mastered route is still seen); the rest stay
+                # uniform. Whole routes only; nothing inside a route or a clip is cut.
+                pool = self.data.goal_pool[fam, lvl]                                  # (n, P) route (clip) ids, valid up to cnt
+                w = self.rt_fail[pool].clamp(min=0.05)
+                w = w * (torch.arange(pool.shape[1], device=self.dev)[None, :] < cnt[:, None]).float()
+                # as SONIC's max_prob_per_motion ("prevents a single broken / impossible motion from dominating"): no route gets more
+                # than ROUTE_ADAPT_CAP times the pool's mean weight
+                w = torch.minimum(w, ROUTE_ADAPT_CAP * w.sum(-1, keepdim=True) / cnt[:, None].float())
+                ka = torch.multinomial(w, 1, generator=self.gen).squeeze(-1)
+                use_a = torch.rand(len(gi), device=self.dev, generator=self.gen) < ROUTE_ADAPT
+                picked = torch.where(use_a, pool.gather(1, ka.unsqueeze(-1)).squeeze(-1), clip[gsel])
+                self.rt_stats += torch.stack((use_a.float().sum(), self.rt_fail[picked].sum(), (self.rt_fail[pool] * (w > 0)).sum(-1).div(cnt.float()).sum(), torch.tensor(float(len(gi)), device=self.dev)))
+                clip[gsel] = picked
         if self.eval_mode:
             ph = torch.zeros(n, device=self.dev)
         elif self.csi:
@@ -460,6 +498,10 @@ class AcpEnv:
         self.ctrl[ids] = q + self.calib[ids]
         self.ctrl_prev[ids] = self.ctrl[ids]
         self.f[ids], self.ep_step[ids] = frames, 0
+        if self.zones is not None:
+            self.zones.reset(ids)
+        if self.mdelay is not None:
+            self.mdelay.reset(ids)
         look = torch.randint(LOOKAHEAD[0], LOOKAHEAD[1] + 1, (n,), device=self.dev, generator=self.gen)
         self.goal_f[ids] = look                                     # per-episode lookahead (frames)
         self.a_prev[ids], self.a_prev2[ids] = 0.0, 0.0
@@ -545,6 +587,8 @@ class AcpEnv:
             goal = torch.where(gm.unsqueeze(-1), torch.cat((gd, gpsi.unsqueeze(-1)), -1), goal)
         goal_clean = goal.clone()
         scan = self._scan(p, R, self.gx_a, self.gy_a)
+        if self.mdelay is not None:                                  # late map (ACP_MAP_DELAY): before the noise, as a real late frame
+            scan = self.mdelay("tracker", scan)
         if noise:
             tgt = tgt + self._u(self.N, 9, 3) * 0.1
             goal = goal + self._u(self.N, 3) * 0.2
@@ -558,13 +602,25 @@ class AcpEnv:
         cmd_w, cmd_ok = ref_w, occ
         if self.planner is not None:                                 # stage 2: planner contacts with probability eta_obs
             scan17 = self._scan(p, R, self.gx_c, self.gy_c)
+            if self.mdelay is not None:
+                scan17 = self.mdelay("planner", scan17)
             if noise:
                 scan17 = scan17 + torch.randn(scan17.shape, device=self.dev, generator=self.gen) * 0.03
-            with torch.no_grad():
+            with torch.no_grad(), PROF.sec("planner/forward"):
                 ptgt, pocc = self.planner.decode(self.hist.flatten(1), goal, scan17)
             pm = pocc > 0.5
             self.plan_w, self.plan_m = p.unsqueeze(1) + mv3(H.unsqueeze(1), ptgt), pm
             self.g_ptgt = ptgt * pm.unsqueeze(-1)                      # stage 3: plan input of V_fs
+            # diagnostic (user, 2026-11-28: "It should be impossible for the planner to suggest to take a contact point in mid air in
+            # between the stepping stones. Which suggests it is not getting the height map input correctly"): per goal env, how many
+            # planned FOOT targets there are and how many lie on ground more than 0.25 m below the current waypoint's surface (a pit
+            # or gap floor), and how many float more than 0.10 m above the terrain under them (mid-air)
+            if bool(gm.any()):
+                fw = self.plan_w[:, :2]                                              # (N, 2, 3) world
+                gz = self.terrain.height(fw[..., 0], fw[..., 1], m.clip_id[f])       # terrain under each planned foot target
+                wz = self._waypoint(p)[0][:, 2:3]
+                okf = pm[:, :2] & gm.unsqueeze(-1)
+                self.tgt_stats = torch.stack((okf.float().sum(-1), (okf & (gz < wz - 0.25)).float().sum(-1), (okf & (fw[..., 2] - gz > 0.10)).float().sum(-1)), -1)
             use = torch.rand(self.N, device=self.dev, generator=self.gen) < self.eta_obs
             if getattr(self, "probe", None) is not None:              # probe envs: planner contacts always (2026-11-12)
                 use = use | self.probe
@@ -579,7 +635,8 @@ class AcpEnv:
             self.plan_stats += torch.stack((((self.plan_w - ref_w).norm(dim=-1) * both).sum(), both.float().sum(), use.float().mean(),
                                             torch.ones((), device=self.dev)))
             if self.rec is not None:
-                self.rec.observe(self, S, goal, scan17)
+                with PROF.sec("planner/recorder"):
+                    self.rec.observe(self, S, goal, scan17)
         # commanded target per body (world), and the one before its last change, for the contact placement error
         changed = self.occ_prev & ((cmd_w - self.tgt_prev).norm(dim=-1) > 0.05)
         self.tgt_held = torch.where(changed.unsqueeze(-1), self.tgt_prev, self.tgt_held)
@@ -601,7 +658,7 @@ class AcpEnv:
             wpt, dist, _ = self._waypoint(p)
             dz = p[:, 2] - (wpt[:, 2] + d.stand_root_h)
             self.critic_goal = torch.cat((self._proprio(S, self.a_prev, noise=False), mtv3(R, v), scan17c, goal_clean,
-                                          torch.stack((dist, dz, self.ep_step.float() / GOAL_T), -1), self.g_ptgt.flatten(1)), -1)
+                                          torch.stack((dist, dz, self.ep_step.float() / d.goal_T[m.clip_id[self.f]].float()), -1), self.g_ptgt.flatten(1)), -1)
             if ao is not None:
                 self.critic_goal = torch.cat((self.critic_goal, ao), -1)
         return actor, critic
@@ -642,7 +699,7 @@ class AcpEnv:
         self.f = f = torch.where(gm, torch.minimum(self.f + 1, c_last), self.f + 1)   # goal clips are short standing clips: hold
         self.ep_step += 1
         rp, rR, rv, rw, rq, rqd = m.ref_state(f)
-        pts, vel, _, _ = d.body_points(S)
+        pts, vel, Rb9, P9 = d.body_points(S)
         rpts = d.body_points((rp, rR, rv, rw, rq, rqd))[0]
         H, rH = yaw_mat(R), yaw_mat(rR)
         mov = (rv.norm(dim=-1) > 0.1).float()
@@ -742,6 +799,10 @@ class AcpEnv:
                 foot = ((Fxy[:, :2] - 0.5 * Fz[:, :2] - 20.0) / 100.0).clamp(0.0, 1.0).sum(-1)
                 knee = ((Fxy[:, 2:4] + Fz[:, 2:4]) > 5.0).float().sum(-1)
                 tg["side_hit"] = foot + knee
+            if self.zones is not None:                               # buffer-zone field (terrain truth; nothing here is observed)
+                tg["zone"], zone_fam, zone_hist = self.zones.step(gm, p, R, Rb9, P9, c_meas > 0.5, self.c_prev, self.air, Fz, Fxy, dist, gxy, v[:, :2].norm(dim=-1),
+                                                                  self.g_fam, len(self.data.goal_families), self.ep_step, GOAL_R3)
+                G["zone"] = self.zones.W
             r = torch.where(gm, DT * sum(G[k] * x for k, x in tg.items()), r)
             # waypoints: a pass-through point is reached on entering the disc; a station after 1 s inside; the last one is
             # the goal (success latched once it has been held for a station's time)
@@ -783,7 +844,7 @@ class AcpEnv:
         if self.paper_s3 and self.rec is not None:                    # positive mechanical work of the recorded episodes (eviction)
             self.rec.add_work((torch.relu(tau_app * qd).sum(-1) * DT)[: self.rec.n])
         clip = m.clip_id[f]
-        timeout = (torch.where(gm, self.ep_step >= GOAL_T, f >= m.clip_end[clip]) | bad) & ~term
+        timeout = (torch.where(gm, self.ep_step >= self.data.goal_T[clip], f >= m.clip_end[clip]) | bad) & ~term   # per-route time (data.goal_T; 750 by default)
         r = torch.where(bad, torch.zeros_like(r), r)                  # the step was computed on a broken state
         done = term | timeout
         ph = (f - m.clip_start[clip]).float() / (m.clip_len[clip] - 1).float().clamp(min=1)
@@ -816,6 +877,30 @@ class AcpEnv:
                 "set": self.data.clip_set[clip],
                 "goal_mask": gm, "goal_done": (done & gm).float().sum(), "goal_success": (finished & gm).float().sum(),
                 "goal_fall": (term & gm).float().sum(), "goal_level": self.g_level, "goal_wp": (self.g_wp.float() * gmf).sum() / gn}
+        if ROUTE_ADAPT > 0 and bool((done & gm & ~bad).any()):         # a route's failure rate: EMA over its finished episodes (faults do not count)
+            dg_ = (done & gm & ~bad).nonzero().squeeze(-1); cl_ = clip[dg_]; fail_ = (~finished[dg_]).float()
+            order = torch.randperm(len(dg_), device=self.dev, generator=self.gen)       # several robots on one route in a step: one of them updates it
+            self.rt_fail[cl_[order]] = 0.9 * self.rt_fail[cl_[order]] + 0.1 * fail_[order]
+            # a route that keeps failing is not tried for ever (user, 2026-11-28: SONIC "will reset such failures and send them back to
+            # the distribution instead of trying to succeed for ever"): after ROUTE_ADAPT_GIVEUP failures in a row its rate goes back
+            # to the floor, so it is drawn like a mastered route (uniform share + floor) until results move it again
+            self.rt_run[cl_[order]] = torch.where(fail_[order] > 0.5, self.rt_run[cl_[order]] + 1, torch.zeros_like(fail_[order]))
+            gu = self.rt_run >= ROUTE_ADAPT_GIVEUP
+            if bool(gu.any()):
+                self.rt_fail[gu] = 0.05; self.rt_run[gu] = 0; self.rt_giveups[gu] += 1
+        if bool(gm.any()):                                            # per goal family (user, 2026-11-28: "We need to evaluate progress - how
+            F_ = len(self.data.goal_families); dg = done & gm         # far did the robot make it in the route"): episodes, successes, falls,
+            prog = torch.where(finished, torch.ones_like(e_pos), self.g_wp.float() / self.data.goal_n[clip].clamp(min=1).float())   # share of the route's waypoints reached
+            fs = torch.zeros(F_, 7, device=self.dev)
+            fs[:, 0].index_add_(0, self.g_fam[dg], torch.ones_like(prog[dg])); fs[:, 1].index_add_(0, self.g_fam[dg], (finished & dg)[dg].float())
+            fs[:, 2].index_add_(0, self.g_fam[dg], term[dg].float()); fs[:, 3].index_add_(0, self.g_fam[dg], prog[dg])
+            ts = getattr(self, "tgt_stats", None)
+            if ts is not None:
+                for j in range(3):
+                    fs[:, 4 + j].index_add_(0, self.g_fam[gm], ts[gm, j])
+            info["goal_fam"] = fs
+            if self.zones is not None:
+                info["zone_fam"], info["zone_hist"] = zone_fam, zone_hist
         ids = done.nonzero().squeeze(-1)
         if self.rec is not None:                                      # hindsight buffer admission: reached 90 % of the clip
             adm = done & ~term & torch.where(gm, g_ok, ph >= 0.9)
@@ -823,9 +908,11 @@ class AcpEnv:
                 info["hs_adm"] = adm.float().sum()                    # successful episodes, and the clean ones among them
                 adm = adm & (self.ep_hits == 0)
                 info["hs_clean"] = adm.float().sum()
-            self.rec.end(done, adm & ~bad if self.paper_s3 else adm)   # stage 3: a simulator fault never enters the buffer
+            with PROF.sec("planner/recorder"):
+                self.rec.end(done, adm & ~bad if self.paper_s3 else adm)   # stage 3: a simulator fault never enters the buffer
         if not self.eval_mode:
-            self.reset(ids)
+            with PROF.sec("env/reset"):
+                self.reset(ids)
             self.fault_det.reset(ids)
         return r, term, timeout, info
 

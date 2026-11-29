@@ -14,7 +14,7 @@
 # onnxruntime for the image's python 3.10). Pad: SONIC's layout (hiking_deploy/pad.py).
 # --policy acp: ACP + the fine depth student instead (deploy/acp/PLAN.md): ACP_DIR (the hand-over folder), ACP_STUDENT
 # (student.pt), its 80 x 45 sim camera (deploy/acp/sim/acp_depth_pub.py); CAM_PITCH / CAM_ROLL: the simulated camera's offset;
-# ACP_NODE_ARGS: extra acp_deploy.node arguments. BRIDGE_SPAWN="x,y,yaw_deg": start there (bridge_run.py).
+# ACP_NODE_ARGS: extra acp_deploy.node arguments (--assist-on-start: no start ritual in sim; the robot stands up and the policy starts at launch and after every reset). BRIDGE_SPAWN="x,y,yaw_deg": start there (bridge_run.py).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEP="$(cd "$HERE/.." && pwd)"
@@ -28,6 +28,13 @@ NAME=x2hiking
 ACP_DIR="${ACP_DIR:-$HOME/projects/x2-perception/release/ckpt/acp}"
 ACP_STUDENT="$(readlink -f "${ACP_STUDENT:-$REPO/models/acp_depth/runs/fine_v3/student.pt}")"
 SCENE=park; VIEWER=1; PAD=gamepad; DEPTH=sim; POLICY=hiking
+# Our apparatus is drawn (and collides) as its CAD model with its real materials when a current export is there
+# (models/acp_depth/runs/park_app: plywood, cedar rails, door, gantry); the eval's wall boxes in one stretched wood texture looked
+# wrong (user, 2026-11-28: "apparatus texture is completely messed up"). APPARATUS_MODEL=eval PA_APPARATUS_DIR=... restores the boxes.
+if [[ -z "${APPARATUS_MODEL:-}" && -f "$REPO/models/acp_depth/runs/park_app/sim/apparatus.xml" ]]; then
+  export APPARATUS_MODEL=cad PA_APPARATUS_DIR="${PA_APPARATUS_DIR:-$REPO/models/acp_depth/runs/park_app}"
+fi
+export PA_APPARATUS_DIR="${PA_APPARATUS_DIR:-$TP/apparatus/ours}"
 # the tiles come from terrain-park's newest set when it is there (extended_v5 = extended_v4k unchanged + the sections of 2026-11-26)
 [[ -z "${PA_TERRAIN_V4K:-}" && -d "$TP/terrains/extended_v5" ]] && export PA_TERRAIN_V4K="$TP/terrains/extended_v5"
 
@@ -74,7 +81,7 @@ RD="$GWBC/gear_sonic/data/assets/robot_description"
 S="$DEP/logs/$(date +%Y%m%d_%H%M%S)"; mkdir -p "$S"
 SC="$HERE/scenes/$SCENE"
 DOCK=(docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$HOME:$HOME" -w "$DEP"
-      -e PA_ROBOT_DIR="$RD" -e PA_APPARATUS_DIR="$TP/apparatus/ours" -e PA_TERRAIN_DIR="$TP/terrains/extended_v1" -e APPARATUS_MODEL -e PA_TERRAIN_V4K -e PARK_LEVEL -e PARK_LOOSE --memory "${SIM_MEM:-20g}")
+      -e PA_ROBOT_DIR="$RD" -e PA_APPARATUS_DIR="$PA_APPARATUS_DIR" -e PA_TERRAIN_DIR="$TP/terrains/extended_v1" -e APPARATUS_MODEL -e PA_TERRAIN_V4K -e PARK_LEVEL -e PARK_LOOSE --memory "${SIM_MEM:-20g}")
 if [[ ! -f "$SC/scene.xml" ]]; then
   echo "[1/3] building scene '$SCENE' ..."
   "${DOCK[@]}" "$IMAGE" python3 "$HERE/make_scene.py" --scene "$SCENE" --out "$SC" > "$S/scene.log" 2>&1 \

@@ -1,1535 +1,1535 @@
 {
-"courses": [
-[
-"single_beams",
-"single_beams_L9_v1",
-0
-],
-[
-"single_beams",
-"single_beams_L4_v2",
-6
-],
-[
-"single_beams",
-"single_beams_L4_v1",
-11
-],
-[
-"single_beams",
-"single_beams_L0_v1",
-13
-],
-[
-"single_beams",
-"single_beams_L0_v1",
-7
-],
-[
-"single_beams",
-"single_beams_L6_v2",
-7
-],
-[
-"single_beams",
-"single_beams_L0_v2",
-4
-],
-[
-"single_beams",
-"single_beams_L9_v0",
-11
-],
-[
-"single_beams",
-"single_beams_L2_v0",
-11
-],
-[
-"single_beams",
-"single_beams_L0_v0",
-5
-],
-[
-"single_beams",
-"single_beams_L6_v2",
-4
-],
-[
-"single_beams",
-"single_beams_L9_v2",
-5
-],
-[
-"single_beams",
-"single_beams_L7_v2",
-0
-],
-[
-"single_beams",
-"single_beams_L7_v1",
-4
-],
-[
-"single_beams",
-"single_beams_L5_v1",
-10
-],
-[
-"single_beams",
-"single_beams_L7_v2",
-4
-],
-[
-"single_beams",
-"single_beams_L0_v0",
-3
-],
-[
-"single_beams",
-"single_beams_L9_v2",
-12
-],
-[
-"beam_fields",
-"beam_fields_L7_v1",
-10
-],
-[
-"beam_fields",
-"beam_fields_L5_v2",
-3
-],
-[
-"beam_fields",
-"beam_fields_L5_v0",
-4
-],
-[
-"beam_fields",
-"beam_fields_L5_v2",
-2
-],
-[
-"beam_fields",
-"beam_fields_L2_v0",
-12
-],
-[
-"beam_fields",
-"beam_fields_L9_v2",
-5
-],
-[
-"beam_fields",
-"beam_fields_L6_v0",
-5
-],
-[
-"beam_fields",
-"beam_fields_L3_v1",
-4
-],
-[
-"beam_fields",
-"beam_fields_L2_v1",
-6
-],
-[
-"beam_fields",
-"beam_fields_L6_v0",
-2
-],
-[
-"beam_fields",
-"beam_fields_L7_v1",
-2
-],
-[
-"beam_fields",
-"beam_fields_L5_v2",
-0
-],
-[
-"beam_fields",
-"beam_fields_L0_v1",
-5
-],
-[
-"beam_fields",
-"beam_fields_L3_v0",
-9
-],
-[
-"beam_fields",
-"beam_fields_L8_v1",
-2
-],
-[
-"beam_fields",
-"beam_fields_L2_v0",
-2
-],
-[
-"beam_fields",
-"beam_fields_L7_v2",
-7
-],
-[
-"beam_fields",
-"beam_fields_L5_v1",
-2
-],
-[
-"beam_pile",
-"beam_pile_L3_v1",
-1
-],
-[
-"beam_pile",
-"beam_pile_L9_v2",
-11
-],
-[
-"beam_pile",
-"beam_pile_L0_v1",
-2
-],
-[
-"beam_pile",
-"beam_pile_L1_v1",
-7
-],
-[
-"beam_pile",
-"beam_pile_L4_v1",
-14
-],
-[
-"beam_pile",
-"beam_pile_L6_v2",
-6
-],
-[
-"beam_pile",
-"beam_pile_L1_v1",
-3
-],
-[
-"beam_pile",
-"beam_pile_L1_v2",
-3
-],
-[
-"beam_pile",
-"beam_pile_L4_v1",
-7
-],
-[
-"beam_pile",
-"beam_pile_L9_v2",
-9
-],
-[
-"beam_pile",
-"beam_pile_L2_v0",
-10
-],
-[
-"beam_pile",
-"beam_pile_L9_v1",
-4
-],
-[
-"beam_pile",
-"beam_pile_L1_v2",
-13
-],
-[
-"beam_pile",
-"beam_pile_L0_v0",
-14
-],
-[
-"beam_pile",
-"beam_pile_L7_v0",
-8
-],
-[
-"beam_pile",
-"beam_pile_L1_v0",
-14
-],
-[
-"beam_pile",
-"beam_pile_L6_v2",
-7
-],
-[
-"beam_pile",
-"beam_pile_L3_v2",
-8
-],
-[
-"log_corridors",
-"log_corridors_L1_v1",
-6
-],
-[
-"log_corridors",
-"log_corridors_L2_v0",
-5
-],
-[
-"log_corridors",
-"log_corridors_L9_v2",
-0
-],
-[
-"log_corridors",
-"log_corridors_L0_v1",
-0
-],
-[
-"log_corridors",
-"log_corridors_L7_v1",
-0
-],
-[
-"log_corridors",
-"log_corridors_L4_v3",
-8
-],
-[
-"log_corridors",
-"log_corridors_L2_v2",
-2
-],
-[
-"log_corridors",
-"log_corridors_L1_v0",
-2
-],
-[
-"log_corridors",
-"log_corridors_L6_v2",
-7
-],
-[
-"log_corridors",
-"log_corridors_L1_v1",
-9
-],
-[
-"log_corridors",
-"log_corridors_L9_v3",
-1
-],
-[
-"log_corridors",
-"log_corridors_L4_v3",
-1
-],
-[
-"log_corridors",
-"log_corridors_L3_v2",
-0
-],
-[
-"log_corridors",
-"log_corridors_L0_v3",
-3
-],
-[
-"log_corridors",
-"log_corridors_L2_v2",
-1
-],
-[
-"log_corridors",
-"log_corridors_L6_v2",
-8
-],
-[
-"log_corridors",
-"log_corridors_L8_v2",
-0
-],
-[
-"log_corridors",
-"log_corridors_L3_v2",
-2
-],
-[
-"blocks",
-"blocks_L7_v1",
-5
-],
-[
-"blocks",
-"blocks_L3_v1",
-8
-],
-[
-"blocks",
-"blocks_L4_v2",
-5
-],
-[
-"blocks",
-"blocks_L9_v2",
-11
-],
-[
-"blocks",
-"blocks_L9_v1",
-3
-],
-[
-"blocks",
-"blocks_L5_v0",
-8
-],
-[
-"blocks",
-"blocks_L6_v0",
-11
-],
-[
-"blocks",
-"blocks_L8_v2",
-9
-],
-[
-"blocks",
-"blocks_L8_v1",
-5
-],
-[
-"blocks",
-"blocks_L8_v2",
-12
-],
-[
-"blocks",
-"blocks_L0_v0",
-1
-],
-[
-"blocks",
-"blocks_L7_v2",
-8
-],
-[
-"blocks",
-"blocks_L4_v2",
-2
-],
-[
-"blocks",
-"blocks_L7_v1",
-2
-],
-[
-"blocks",
-"blocks_L2_v1",
-6
-],
-[
-"blocks",
-"blocks_L6_v2",
-2
-],
-[
-"blocks",
-"blocks_L1_v0",
-1
-],
-[
-"blocks",
-"blocks_L1_v2",
-2
-],
-[
-"wedges",
-"wedges_L0_v1",
-6
-],
-[
-"wedges",
-"wedges_L3_v2",
-2
-],
-[
-"wedges",
-"wedges_L7_v3",
-10
-],
-[
-"wedges",
-"wedges_L1_v3",
-8
-],
-[
-"wedges",
-"wedges_L8_v3",
-3
-],
-[
-"wedges",
-"wedges_L1_v1",
-2
-],
-[
-"wedges",
-"wedges_L0_v2",
-17
-],
-[
-"wedges",
-"wedges_L2_v0",
-8
-],
-[
-"wedges",
-"wedges_L1_v1",
-13
-],
-[
-"wedges",
-"wedges_L0_v1",
-11
-],
-[
-"wedges",
-"wedges_L6_v1",
-0
-],
-[
-"wedges",
-"wedges_L5_v0",
-19
-],
-[
-"wedges",
-"wedges_L9_v1",
-1
-],
-[
-"wedges",
-"wedges_L5_v1",
-6
-],
-[
-"wedges",
-"wedges_L2_v1",
-9
-],
-[
-"wedges",
-"wedges_L5_v1",
-4
-],
-[
-"wedges",
-"wedges_L1_v1",
-18
-],
-[
-"wedges",
-"wedges_L3_v0",
-2
-],
-[
-"wedge_field",
-"wedge_field_L5_v0",
-11
-],
-[
-"wedge_field",
-"wedge_field_L0_v0",
-12
-],
-[
-"wedge_field",
-"wedge_field_L1_v1",
-7
-],
-[
-"wedge_field",
-"wedge_field_L8_v1",
-14
-],
-[
-"wedge_field",
-"wedge_field_L0_v2",
-12
-],
-[
-"wedge_field",
-"wedge_field_L5_v2",
-7
-],
-[
-"wedge_field",
-"wedge_field_L4_v2",
-6
-],
-[
-"wedge_field",
-"wedge_field_L8_v2",
-14
-],
-[
-"wedge_field",
-"wedge_field_L7_v1",
-5
-],
-[
-"wedge_field",
-"wedge_field_L5_v0",
-6
-],
-[
-"wedge_field",
-"wedge_field_L7_v0",
-14
-],
-[
-"wedge_field",
-"wedge_field_L3_v1",
-10
-],
-[
-"wedge_field",
-"wedge_field_L7_v0",
-2
-],
-[
-"wedge_field",
-"wedge_field_L6_v1",
-14
-],
-[
-"wedge_field",
-"wedge_field_L6_v2",
-6
-],
-[
-"wedge_field",
-"wedge_field_L3_v1",
-11
-],
-[
-"wedge_field",
-"wedge_field_L3_v1",
-2
-],
-[
-"wedge_field",
-"wedge_field_L7_v0",
-5
-],
-[
-"stairs",
-"stairs_L2_v7",
-2
-],
-[
-"stairs",
-"stairs_L7_v1",
-5
-],
-[
-"stairs",
-"stairs_L3_v2",
-2
-],
-[
-"stairs",
-"stairs_L5_v1",
-5
-],
-[
-"stairs",
-"stairs_L6_v1",
-4
-],
-[
-"stairs",
-"stairs_L7_v2",
-6
-],
-[
-"stairs",
-"stairs_L2_v1",
-21
-],
-[
-"stairs",
-"stairs_L6_v4",
-6
-],
-[
-"stairs",
-"stairs_L4_v1",
-5
-],
-[
-"stairs",
-"stairs_L6_v3",
-4
-],
-[
-"stairs",
-"stairs_L4_v7",
-2
-],
-[
-"stairs",
-"stairs_L3_v0",
-19
-],
-[
-"stairs",
-"stairs_L8_v5",
-9
-],
-[
-"stairs",
-"stairs_L2_v1",
-7
-],
-[
-"stairs",
-"stairs_L4_v1",
-1
-],
-[
-"stairs",
-"stairs_L8_v0",
-18
-],
-[
-"stairs",
-"stairs_L0_v0",
-17
-],
-[
-"stairs",
-"stairs_L1_v0",
-10
-],
-[
-"nosed_stairs",
-"nosed_stairs_L7_v2",
-3
-],
-[
-"nosed_stairs",
-"nosed_stairs_L9_v1",
-4
-],
-[
-"nosed_stairs",
-"nosed_stairs_L2_v2",
-9
-],
-[
-"nosed_stairs",
-"nosed_stairs_L1_v2",
-9
-],
-[
-"nosed_stairs",
-"nosed_stairs_L5_v2",
-6
-],
-[
-"nosed_stairs",
-"nosed_stairs_L6_v1",
-0
-],
-[
-"nosed_stairs",
-"nosed_stairs_L6_v0",
-3
-],
-[
-"nosed_stairs",
-"nosed_stairs_L0_v0",
-7
-],
-[
-"nosed_stairs",
-"nosed_stairs_L3_v0",
-6
-],
-[
-"nosed_stairs",
-"nosed_stairs_L1_v0",
-4
-],
-[
-"nosed_stairs",
-"nosed_stairs_L4_v2",
-6
-],
-[
-"nosed_stairs",
-"nosed_stairs_L2_v1",
-3
-],
-[
-"nosed_stairs",
-"nosed_stairs_L8_v2",
-10
-],
-[
-"nosed_stairs",
-"nosed_stairs_L7_v0",
-7
-],
-[
-"nosed_stairs",
-"nosed_stairs_L2_v1",
-10
-],
-[
-"nosed_stairs",
-"nosed_stairs_L2_v2",
-8
-],
-[
-"nosed_stairs",
-"nosed_stairs_L0_v0",
-5
-],
-[
-"nosed_stairs",
-"nosed_stairs_L0_v0",
-2
-],
-[
-"real_stairs",
-"real_stairs_L5_v2",
-10
-],
-[
-"real_stairs",
-"real_stairs_L2_v11",
-7
-],
-[
-"real_stairs",
-"real_stairs_L5_v1",
-8
-],
-[
-"real_stairs",
-"real_stairs_L6_v5",
-1
-],
-[
-"real_stairs",
-"real_stairs_L3_v9",
-5
-],
-[
-"real_stairs",
-"real_stairs_L2_v4",
-1
-],
-[
-"real_stairs",
-"real_stairs_L9_v12",
-3
-],
-[
-"real_stairs",
-"real_stairs_L3_v4",
-6
-],
-[
-"real_stairs",
-"real_stairs_L1_v7",
-6
-],
-[
-"real_stairs",
-"real_stairs_L5_v8",
-8
-],
-[
-"real_stairs",
-"real_stairs_L3_v12",
-6
-],
-[
-"real_stairs",
-"real_stairs_L2_v5",
-2
-],
-[
-"real_stairs",
-"real_stairs_L4_v10",
-12
-],
-[
-"real_stairs",
-"real_stairs_L9_v10",
-1
-],
-[
-"real_stairs",
-"real_stairs_L6_v6",
-8
-],
-[
-"real_stairs",
-"real_stairs_L2_v4",
-5
-],
-[
-"real_stairs",
-"real_stairs_L2_v2",
-11
-],
-[
-"real_stairs",
-"real_stairs_L4_v8",
-2
-],
-[
-"stepping_stones",
-"stepping_stones_L4_v2",
-0
-],
-[
-"stepping_stones",
-"stepping_stones_L3_v4",
-1
-],
-[
-"stepping_stones",
-"stepping_stones_L4_v3",
-1
-],
-[
-"stepping_stones",
-"stepping_stones_L9_v4",
-0
-],
-[
-"stepping_stones",
-"stepping_stones_L4_v0",
-2
-],
-[
-"stepping_stones",
-"stepping_stones_L2_v0",
-2
-],
-[
-"stepping_stones",
-"stepping_stones_L1_v0",
-0
-],
-[
-"stepping_stones",
-"stepping_stones_L2_v4",
-1
-],
-[
-"stepping_stones",
-"stepping_stones_L5_v2",
-1
-],
-[
-"stepping_stones",
-"stepping_stones_L5_v3",
-1
-],
-[
-"stepping_stones",
-"stepping_stones_L5_v4",
-1
-],
-[
-"stepping_stones",
-"stepping_stones_L8_v3",
-1
-],
-[
-"stepping_stones",
-"stepping_stones_L8_v0",
-1
-],
-[
-"stepping_stones",
-"stepping_stones_L0_v1",
-1
-],
-[
-"stepping_stones",
-"stepping_stones_L2_v2",
-2
-],
-[
-"stepping_stones",
-"stepping_stones_L5_v4",
-0
-],
-[
-"stepping_stones",
-"stepping_stones_L3_v2",
-3
-],
-[
-"stepping_stones",
-"stepping_stones_L7_v3",
-1
-],
-[
-"loose_debris",
-"loose_debris_L0_v1",
-0
-],
-[
-"loose_debris",
-"loose_debris_L4_v0",
-15
-],
-[
-"loose_debris",
-"loose_debris_L2_v2",
-4
-],
-[
-"loose_debris",
-"loose_debris_L6_v1",
-9
-],
-[
-"loose_debris",
-"loose_debris_L2_v2",
-16
-],
-[
-"loose_debris",
-"loose_debris_L9_v0",
-11
-],
-[
-"loose_debris",
-"loose_debris_L1_v3",
-14
-],
-[
-"loose_debris",
-"loose_debris_L6_v1",
-2
-],
-[
-"loose_debris",
-"loose_debris_L4_v2",
-3
-],
-[
-"loose_debris",
-"loose_debris_L8_v1",
-9
-],
-[
-"loose_debris",
-"loose_debris_L1_v1",
-11
-],
-[
-"loose_debris",
-"loose_debris_L0_v0",
-1
-],
-[
-"loose_debris",
-"loose_debris_L9_v2",
-3
-],
-[
-"loose_debris",
-"loose_debris_L6_v2",
-16
-],
-[
-"loose_debris",
-"loose_debris_L6_v0",
-16
-],
-[
-"loose_debris",
-"loose_debris_L1_v3",
-15
-],
-[
-"loose_debris",
-"loose_debris_L0_v0",
-9
-],
-[
-"loose_debris",
-"loose_debris_L5_v3",
-2
-],
-[
-"gauntlet",
-"gauntlet_L5_v0",
-7
-],
-[
-"gauntlet",
-"gauntlet_L3_v2",
-6
-],
-[
-"gauntlet",
-"gauntlet_L8_v1",
-6
-],
-[
-"gauntlet",
-"gauntlet_L8_v0",
-1
-],
-[
-"gauntlet",
-"gauntlet_L9_v0",
-7
-],
-[
-"gauntlet",
-"gauntlet_L5_v2",
-1
-],
-[
-"gauntlet",
-"gauntlet_L9_v2",
-1
-],
-[
-"gauntlet",
-"gauntlet_L8_v1",
-7
-],
-[
-"gauntlet",
-"gauntlet_L2_v1",
-3
-],
-[
-"gauntlet",
-"gauntlet_L6_v1",
-4
-],
-[
-"gauntlet",
-"gauntlet_L7_v2",
-2
-],
-[
-"gauntlet",
-"gauntlet_L0_v0",
-3
-],
-[
-"gauntlet",
-"gauntlet_L7_v1",
-0
-],
-[
-"gauntlet",
-"gauntlet_L8_v2",
-7
-],
-[
-"gauntlet",
-"gauntlet_L5_v0",
-5
-],
-[
-"gauntlet",
-"gauntlet_L7_v0",
-0
-],
-[
-"gauntlet",
-"gauntlet_L6_v1",
-6
-],
-[
-"gauntlet",
-"gauntlet_L4_v2",
-2
-],
-[
-"slopes",
-"slopes_L0_v0",
-2
-],
-[
-"slopes",
-"slopes_L8_v1",
-8
-],
-[
-"slopes",
-"slopes_L4_v4",
-10
-],
-[
-"slopes",
-"slopes_L8_v2",
-15
-],
-[
-"slopes",
-"slopes_L5_v1",
-0
-],
-[
-"slopes",
-"slopes_L8_v2",
-8
-],
-[
-"slopes",
-"slopes_L5_v3",
-2
-],
-[
-"slopes",
-"slopes_L8_v1",
-1
-],
-[
-"slopes",
-"slopes_L7_v0",
-2
-],
-[
-"slopes",
-"slopes_L3_v0",
-11
-],
-[
-"slopes",
-"slopes_L4_v0",
-14
-],
-[
-"slopes",
-"slopes_L4_v0",
-5
-],
-[
-"slopes",
-"slopes_L3_v3",
-2
-],
-[
-"slopes",
-"slopes_L2_v3",
-0
-],
-[
-"slopes",
-"slopes_L6_v4",
-14
-],
-[
-"slopes",
-"slopes_L8_v1",
-5
-],
-[
-"slopes",
-"slopes_L2_v4",
-6
-],
-[
-"slopes",
-"slopes_L3_v4",
-12
-],
-[
-"tight_spots",
-"tight_spots_L9_v0",
-3
-],
-[
-"tight_spots",
-"tight_spots_L6_v1",
-1
-],
-[
-"tight_spots",
-"tight_spots_L4_v1",
-0
-],
-[
-"tight_spots",
-"tight_spots_L2_v1",
-0
-],
-[
-"tight_spots",
-"tight_spots_L0_v1",
-6
-],
-[
-"tight_spots",
-"tight_spots_L2_v1",
-4
-],
-[
-"tight_spots",
-"tight_spots_L0_v0",
-6
-],
-[
-"tight_spots",
-"tight_spots_L4_v0",
-6
-],
-[
-"tight_spots",
-"tight_spots_L3_v0",
-0
-],
-[
-"tight_spots",
-"tight_spots_L7_v1",
-5
-],
-[
-"tight_spots",
-"tight_spots_L3_v1",
-1
-],
-[
-"tight_spots",
-"tight_spots_L3_v0",
-6
-],
-[
-"tight_spots",
-"tight_spots_L1_v0",
-3
-],
-[
-"tight_spots",
-"tight_spots_L8_v0",
-0
-],
-[
-"tight_spots",
-"tight_spots_L5_v0",
-5
-],
-[
-"tight_spots",
-"tight_spots_L1_v1",
-2
-],
-[
-"tight_spots",
-"tight_spots_L8_v0",
-5
-],
-[
-"tight_spots",
-"tight_spots_L1_v0",
-6
-],
-[
-"homes",
-"homes_L4_v1",
-5
-],
-[
-"homes",
-"homes_L3_v2",
-5
-],
-[
-"homes",
-"homes_L7_v1",
-4
-],
-[
-"homes",
-"homes_L4_v2",
-8
-],
-[
-"homes",
-"homes_L3_v2",
-3
-],
-[
-"homes",
-"homes_L8_v0",
-1
-],
-[
-"homes",
-"homes_L9_v0",
-4
-],
-[
-"homes",
-"homes_L6_v2",
-1
-],
-[
-"homes",
-"homes_L2_v1",
-6
-],
-[
-"homes",
-"homes_L5_v0",
-6
-],
-[
-"homes",
-"homes_L7_v1",
-5
-],
-[
-"homes",
-"homes_L2_v1",
-5
-],
-[
-"homes",
-"homes_L6_v1",
-1
-],
-[
-"homes",
-"homes_L1_v2",
-7
-],
-[
-"homes",
-"homes_L5_v2",
-0
-],
-[
-"homes",
-"homes_L6_v2",
-7
-],
-[
-"homes",
-"homes_L4_v2",
-5
-],
-[
-"homes",
-"homes_L5_v0",
-0
-],
-[
-"street_front",
-"street_front_L0_v1",
-6
-],
-[
-"street_front",
-"street_front_L1_v1",
-4
-],
-[
-"street_front",
-"street_front_L5_v2",
-2
-],
-[
-"street_front",
-"street_front_L7_v2",
-8
-],
-[
-"street_front",
-"street_front_L1_v1",
-5
-],
-[
-"street_front",
-"street_front_L3_v2",
-4
-],
-[
-"street_front",
-"street_front_L0_v0",
-2
-],
-[
-"street_front",
-"street_front_L2_v2",
-4
-],
-[
-"street_front",
-"street_front_L0_v0",
-7
-],
-[
-"street_front",
-"street_front_L2_v0",
-1
-],
-[
-"street_front",
-"street_front_L2_v0",
-8
-],
-[
-"street_front",
-"street_front_L7_v2",
-1
-],
-[
-"street_front",
-"street_front_L4_v2",
-5
-],
-[
-"street_front",
-"street_front_L2_v2",
-0
-],
-[
-"street_front",
-"street_front_L8_v0",
-4
-],
-[
-"street_front",
-"street_front_L6_v1",
-5
-],
-[
-"street_front",
-"street_front_L4_v1",
-1
-],
-[
-"street_front",
-"street_front_L6_v2",
-0
-]
-],
-"note": "quick-check route sample from 2026-11-28: the seed-5 draw of 2026-11-27 for 16 sections, 18 new stepping-stone crossings (the eval tile lost its turn routes and got fixed footprints routes); same position in the list = same per-route seed"
+ "courses": [
+  [
+   "single_beams",
+   "single_beams_L9_v1",
+   0
+  ],
+  [
+   "single_beams",
+   "single_beams_L4_v2",
+   6
+  ],
+  [
+   "single_beams",
+   "single_beams_L4_v1",
+   11
+  ],
+  [
+   "single_beams",
+   "single_beams_L0_v1",
+   13
+  ],
+  [
+   "single_beams",
+   "single_beams_L0_v1",
+   7
+  ],
+  [
+   "single_beams",
+   "single_beams_L6_v2",
+   7
+  ],
+  [
+   "single_beams",
+   "single_beams_L0_v2",
+   4
+  ],
+  [
+   "single_beams",
+   "single_beams_L9_v0",
+   11
+  ],
+  [
+   "single_beams",
+   "single_beams_L2_v0",
+   11
+  ],
+  [
+   "single_beams",
+   "single_beams_L0_v0",
+   5
+  ],
+  [
+   "single_beams",
+   "single_beams_L6_v2",
+   4
+  ],
+  [
+   "single_beams",
+   "single_beams_L9_v2",
+   5
+  ],
+  [
+   "single_beams",
+   "single_beams_L7_v2",
+   0
+  ],
+  [
+   "single_beams",
+   "single_beams_L7_v1",
+   4
+  ],
+  [
+   "single_beams",
+   "single_beams_L5_v1",
+   10
+  ],
+  [
+   "single_beams",
+   "single_beams_L7_v2",
+   4
+  ],
+  [
+   "single_beams",
+   "single_beams_L0_v0",
+   3
+  ],
+  [
+   "single_beams",
+   "single_beams_L9_v2",
+   12
+  ],
+  [
+   "beam_fields",
+   "beam_fields_L7_v1",
+   10
+  ],
+  [
+   "beam_fields",
+   "beam_fields_L5_v2",
+   3
+  ],
+  [
+   "beam_fields",
+   "beam_fields_L5_v0",
+   4
+  ],
+  [
+   "beam_fields",
+   "beam_fields_L5_v2",
+   2
+  ],
+  [
+   "beam_fields",
+   "beam_fields_L2_v0",
+   12
+  ],
+  [
+   "beam_fields",
+   "beam_fields_L9_v2",
+   5
+  ],
+  [
+   "beam_fields",
+   "beam_fields_L6_v0",
+   5
+  ],
+  [
+   "beam_fields",
+   "beam_fields_L3_v1",
+   4
+  ],
+  [
+   "beam_fields",
+   "beam_fields_L2_v1",
+   6
+  ],
+  [
+   "beam_fields",
+   "beam_fields_L6_v0",
+   2
+  ],
+  [
+   "beam_fields",
+   "beam_fields_L7_v1",
+   2
+  ],
+  [
+   "beam_fields",
+   "beam_fields_L5_v2",
+   0
+  ],
+  [
+   "beam_fields",
+   "beam_fields_L0_v1",
+   5
+  ],
+  [
+   "beam_fields",
+   "beam_fields_L3_v0",
+   9
+  ],
+  [
+   "beam_fields",
+   "beam_fields_L8_v1",
+   2
+  ],
+  [
+   "beam_fields",
+   "beam_fields_L2_v0",
+   2
+  ],
+  [
+   "beam_fields",
+   "beam_fields_L7_v2",
+   7
+  ],
+  [
+   "beam_fields",
+   "beam_fields_L5_v1",
+   2
+  ],
+  [
+   "beam_pile",
+   "beam_pile_L3_v1",
+   1
+  ],
+  [
+   "beam_pile",
+   "beam_pile_L9_v2",
+   11
+  ],
+  [
+   "beam_pile",
+   "beam_pile_L0_v1",
+   2
+  ],
+  [
+   "beam_pile",
+   "beam_pile_L1_v1",
+   7
+  ],
+  [
+   "beam_pile",
+   "beam_pile_L4_v1",
+   14
+  ],
+  [
+   "beam_pile",
+   "beam_pile_L6_v2",
+   6
+  ],
+  [
+   "beam_pile",
+   "beam_pile_L1_v1",
+   3
+  ],
+  [
+   "beam_pile",
+   "beam_pile_L1_v2",
+   3
+  ],
+  [
+   "beam_pile",
+   "beam_pile_L4_v1",
+   7
+  ],
+  [
+   "beam_pile",
+   "beam_pile_L9_v2",
+   9
+  ],
+  [
+   "beam_pile",
+   "beam_pile_L2_v0",
+   10
+  ],
+  [
+   "beam_pile",
+   "beam_pile_L9_v1",
+   4
+  ],
+  [
+   "beam_pile",
+   "beam_pile_L1_v2",
+   13
+  ],
+  [
+   "beam_pile",
+   "beam_pile_L0_v0",
+   14
+  ],
+  [
+   "beam_pile",
+   "beam_pile_L7_v0",
+   8
+  ],
+  [
+   "beam_pile",
+   "beam_pile_L1_v0",
+   14
+  ],
+  [
+   "beam_pile",
+   "beam_pile_L6_v2",
+   7
+  ],
+  [
+   "beam_pile",
+   "beam_pile_L3_v2",
+   8
+  ],
+  [
+   "log_corridors",
+   "log_corridors_L1_v1",
+   6
+  ],
+  [
+   "log_corridors",
+   "log_corridors_L2_v0",
+   5
+  ],
+  [
+   "log_corridors",
+   "log_corridors_L9_v2",
+   0
+  ],
+  [
+   "log_corridors",
+   "log_corridors_L0_v1",
+   0
+  ],
+  [
+   "log_corridors",
+   "log_corridors_L7_v1",
+   0
+  ],
+  [
+   "log_corridors",
+   "log_corridors_L4_v3",
+   8
+  ],
+  [
+   "log_corridors",
+   "log_corridors_L2_v2",
+   2
+  ],
+  [
+   "log_corridors",
+   "log_corridors_L1_v0",
+   2
+  ],
+  [
+   "log_corridors",
+   "log_corridors_L6_v2",
+   7
+  ],
+  [
+   "log_corridors",
+   "log_corridors_L1_v1",
+   9
+  ],
+  [
+   "log_corridors",
+   "log_corridors_L9_v3",
+   1
+  ],
+  [
+   "log_corridors",
+   "log_corridors_L4_v3",
+   1
+  ],
+  [
+   "log_corridors",
+   "log_corridors_L3_v2",
+   0
+  ],
+  [
+   "log_corridors",
+   "log_corridors_L0_v3",
+   3
+  ],
+  [
+   "log_corridors",
+   "log_corridors_L2_v2",
+   1
+  ],
+  [
+   "log_corridors",
+   "log_corridors_L6_v2",
+   8
+  ],
+  [
+   "log_corridors",
+   "log_corridors_L8_v2",
+   0
+  ],
+  [
+   "log_corridors",
+   "log_corridors_L3_v2",
+   2
+  ],
+  [
+   "blocks",
+   "blocks_L7_v1",
+   5
+  ],
+  [
+   "blocks",
+   "blocks_L3_v1",
+   8
+  ],
+  [
+   "blocks",
+   "blocks_L4_v2",
+   5
+  ],
+  [
+   "blocks",
+   "blocks_L9_v2",
+   11
+  ],
+  [
+   "blocks",
+   "blocks_L9_v1",
+   3
+  ],
+  [
+   "blocks",
+   "blocks_L5_v0",
+   8
+  ],
+  [
+   "blocks",
+   "blocks_L6_v0",
+   11
+  ],
+  [
+   "blocks",
+   "blocks_L8_v2",
+   9
+  ],
+  [
+   "blocks",
+   "blocks_L8_v1",
+   5
+  ],
+  [
+   "blocks",
+   "blocks_L8_v2",
+   12
+  ],
+  [
+   "blocks",
+   "blocks_L0_v0",
+   1
+  ],
+  [
+   "blocks",
+   "blocks_L7_v2",
+   8
+  ],
+  [
+   "blocks",
+   "blocks_L4_v2",
+   2
+  ],
+  [
+   "blocks",
+   "blocks_L7_v1",
+   2
+  ],
+  [
+   "blocks",
+   "blocks_L2_v1",
+   6
+  ],
+  [
+   "blocks",
+   "blocks_L6_v2",
+   2
+  ],
+  [
+   "blocks",
+   "blocks_L1_v0",
+   1
+  ],
+  [
+   "blocks",
+   "blocks_L1_v2",
+   2
+  ],
+  [
+   "wedges",
+   "wedges_L0_v1",
+   6
+  ],
+  [
+   "wedges",
+   "wedges_L3_v2",
+   2
+  ],
+  [
+   "wedges",
+   "wedges_L7_v3",
+   10
+  ],
+  [
+   "wedges",
+   "wedges_L1_v3",
+   8
+  ],
+  [
+   "wedges",
+   "wedges_L8_v3",
+   3
+  ],
+  [
+   "wedges",
+   "wedges_L1_v1",
+   2
+  ],
+  [
+   "wedges",
+   "wedges_L0_v2",
+   17
+  ],
+  [
+   "wedges",
+   "wedges_L2_v0",
+   8
+  ],
+  [
+   "wedges",
+   "wedges_L1_v1",
+   13
+  ],
+  [
+   "wedges",
+   "wedges_L0_v1",
+   11
+  ],
+  [
+   "wedges",
+   "wedges_L6_v1",
+   0
+  ],
+  [
+   "wedges",
+   "wedges_L5_v0",
+   19
+  ],
+  [
+   "wedges",
+   "wedges_L9_v1",
+   1
+  ],
+  [
+   "wedges",
+   "wedges_L5_v1",
+   6
+  ],
+  [
+   "wedges",
+   "wedges_L2_v1",
+   9
+  ],
+  [
+   "wedges",
+   "wedges_L5_v1",
+   4
+  ],
+  [
+   "wedges",
+   "wedges_L1_v1",
+   18
+  ],
+  [
+   "wedges",
+   "wedges_L3_v0",
+   2
+  ],
+  [
+   "wedge_field",
+   "wedge_field_L5_v0",
+   11
+  ],
+  [
+   "wedge_field",
+   "wedge_field_L0_v0",
+   12
+  ],
+  [
+   "wedge_field",
+   "wedge_field_L1_v1",
+   7
+  ],
+  [
+   "wedge_field",
+   "wedge_field_L8_v1",
+   14
+  ],
+  [
+   "wedge_field",
+   "wedge_field_L0_v2",
+   12
+  ],
+  [
+   "wedge_field",
+   "wedge_field_L5_v2",
+   7
+  ],
+  [
+   "wedge_field",
+   "wedge_field_L4_v2",
+   6
+  ],
+  [
+   "wedge_field",
+   "wedge_field_L8_v2",
+   14
+  ],
+  [
+   "wedge_field",
+   "wedge_field_L7_v1",
+   5
+  ],
+  [
+   "wedge_field",
+   "wedge_field_L5_v0",
+   6
+  ],
+  [
+   "wedge_field",
+   "wedge_field_L7_v0",
+   14
+  ],
+  [
+   "wedge_field",
+   "wedge_field_L3_v1",
+   10
+  ],
+  [
+   "wedge_field",
+   "wedge_field_L7_v0",
+   2
+  ],
+  [
+   "wedge_field",
+   "wedge_field_L6_v1",
+   14
+  ],
+  [
+   "wedge_field",
+   "wedge_field_L6_v2",
+   6
+  ],
+  [
+   "wedge_field",
+   "wedge_field_L3_v1",
+   11
+  ],
+  [
+   "wedge_field",
+   "wedge_field_L3_v1",
+   2
+  ],
+  [
+   "wedge_field",
+   "wedge_field_L7_v0",
+   5
+  ],
+  [
+   "stairs",
+   "stairs_L2_v7",
+   2
+  ],
+  [
+   "stairs",
+   "stairs_L7_v1",
+   5
+  ],
+  [
+   "stairs",
+   "stairs_L3_v2",
+   2
+  ],
+  [
+   "stairs",
+   "stairs_L5_v1",
+   5
+  ],
+  [
+   "stairs",
+   "stairs_L6_v1",
+   4
+  ],
+  [
+   "stairs",
+   "stairs_L7_v2",
+   6
+  ],
+  [
+   "stairs",
+   "stairs_L2_v1",
+   21
+  ],
+  [
+   "stairs",
+   "stairs_L6_v4",
+   6
+  ],
+  [
+   "stairs",
+   "stairs_L4_v1",
+   5
+  ],
+  [
+   "stairs",
+   "stairs_L6_v3",
+   4
+  ],
+  [
+   "stairs",
+   "stairs_L4_v7",
+   2
+  ],
+  [
+   "stairs",
+   "stairs_L3_v0",
+   19
+  ],
+  [
+   "stairs",
+   "stairs_L8_v5",
+   9
+  ],
+  [
+   "stairs",
+   "stairs_L2_v1",
+   7
+  ],
+  [
+   "stairs",
+   "stairs_L4_v1",
+   1
+  ],
+  [
+   "stairs",
+   "stairs_L8_v0",
+   18
+  ],
+  [
+   "stairs",
+   "stairs_L0_v0",
+   17
+  ],
+  [
+   "stairs",
+   "stairs_L1_v0",
+   10
+  ],
+  [
+   "nosed_stairs",
+   "nosed_stairs_L7_v2",
+   0
+  ],
+  [
+   "nosed_stairs",
+   "nosed_stairs_L9_v1",
+   4
+  ],
+  [
+   "nosed_stairs",
+   "nosed_stairs_L2_v2",
+   4
+  ],
+  [
+   "nosed_stairs",
+   "nosed_stairs_L1_v2",
+   5
+  ],
+  [
+   "nosed_stairs",
+   "nosed_stairs_L5_v2",
+   3
+  ],
+  [
+   "nosed_stairs",
+   "nosed_stairs_L6_v1",
+   0
+  ],
+  [
+   "nosed_stairs",
+   "nosed_stairs_L6_v0",
+   3
+  ],
+  [
+   "nosed_stairs",
+   "nosed_stairs_L0_v0",
+   7
+  ],
+  [
+   "nosed_stairs",
+   "nosed_stairs_L3_v0",
+   6
+  ],
+  [
+   "nosed_stairs",
+   "nosed_stairs_L1_v0",
+   4
+  ],
+  [
+   "nosed_stairs",
+   "nosed_stairs_L4_v2",
+   0
+  ],
+  [
+   "nosed_stairs",
+   "nosed_stairs_L2_v1",
+   3
+  ],
+  [
+   "nosed_stairs",
+   "nosed_stairs_L8_v2",
+   10
+  ],
+  [
+   "nosed_stairs",
+   "nosed_stairs_L7_v0",
+   7
+  ],
+  [
+   "nosed_stairs",
+   "nosed_stairs_L2_v1",
+   10
+  ],
+  [
+   "nosed_stairs",
+   "nosed_stairs_L2_v2",
+   3
+  ],
+  [
+   "nosed_stairs",
+   "nosed_stairs_L0_v0",
+   5
+  ],
+  [
+   "nosed_stairs",
+   "nosed_stairs_L0_v0",
+   2
+  ],
+  [
+   "real_stairs",
+   "real_stairs_L5_v2",
+   10
+  ],
+  [
+   "real_stairs",
+   "real_stairs_L2_v11",
+   7
+  ],
+  [
+   "real_stairs",
+   "real_stairs_L5_v1",
+   8
+  ],
+  [
+   "real_stairs",
+   "real_stairs_L6_v5",
+   1
+  ],
+  [
+   "real_stairs",
+   "real_stairs_L3_v9",
+   5
+  ],
+  [
+   "real_stairs",
+   "real_stairs_L2_v4",
+   1
+  ],
+  [
+   "real_stairs",
+   "real_stairs_L9_v12",
+   3
+  ],
+  [
+   "real_stairs",
+   "real_stairs_L3_v4",
+   6
+  ],
+  [
+   "real_stairs",
+   "real_stairs_L1_v7",
+   6
+  ],
+  [
+   "real_stairs",
+   "real_stairs_L5_v8",
+   8
+  ],
+  [
+   "real_stairs",
+   "real_stairs_L3_v12",
+   6
+  ],
+  [
+   "real_stairs",
+   "real_stairs_L2_v5",
+   2
+  ],
+  [
+   "real_stairs",
+   "real_stairs_L4_v10",
+   12
+  ],
+  [
+   "real_stairs",
+   "real_stairs_L9_v10",
+   1
+  ],
+  [
+   "real_stairs",
+   "real_stairs_L6_v6",
+   8
+  ],
+  [
+   "real_stairs",
+   "real_stairs_L2_v4",
+   5
+  ],
+  [
+   "real_stairs",
+   "real_stairs_L2_v2",
+   11
+  ],
+  [
+   "real_stairs",
+   "real_stairs_L4_v8",
+   2
+  ],
+  [
+   "stepping_stones",
+   "stepping_stones_L4_v2",
+   0
+  ],
+  [
+   "stepping_stones",
+   "stepping_stones_L3_v4",
+   1
+  ],
+  [
+   "stepping_stones",
+   "stepping_stones_L4_v3",
+   1
+  ],
+  [
+   "stepping_stones",
+   "stepping_stones_L9_v4",
+   0
+  ],
+  [
+   "stepping_stones",
+   "stepping_stones_L4_v0",
+   2
+  ],
+  [
+   "stepping_stones",
+   "stepping_stones_L2_v0",
+   2
+  ],
+  [
+   "stepping_stones",
+   "stepping_stones_L1_v0",
+   0
+  ],
+  [
+   "stepping_stones",
+   "stepping_stones_L2_v4",
+   1
+  ],
+  [
+   "stepping_stones",
+   "stepping_stones_L5_v2",
+   1
+  ],
+  [
+   "stepping_stones",
+   "stepping_stones_L5_v3",
+   1
+  ],
+  [
+   "stepping_stones",
+   "stepping_stones_L5_v4",
+   1
+  ],
+  [
+   "stepping_stones",
+   "stepping_stones_L8_v3",
+   1
+  ],
+  [
+   "stepping_stones",
+   "stepping_stones_L8_v0",
+   1
+  ],
+  [
+   "stepping_stones",
+   "stepping_stones_L0_v1",
+   1
+  ],
+  [
+   "stepping_stones",
+   "stepping_stones_L2_v2",
+   2
+  ],
+  [
+   "stepping_stones",
+   "stepping_stones_L5_v4",
+   0
+  ],
+  [
+   "stepping_stones",
+   "stepping_stones_L3_v2",
+   3
+  ],
+  [
+   "stepping_stones",
+   "stepping_stones_L7_v3",
+   1
+  ],
+  [
+   "loose_debris",
+   "loose_debris_L0_v1",
+   0
+  ],
+  [
+   "loose_debris",
+   "loose_debris_L4_v0",
+   15
+  ],
+  [
+   "loose_debris",
+   "loose_debris_L2_v2",
+   4
+  ],
+  [
+   "loose_debris",
+   "loose_debris_L6_v1",
+   9
+  ],
+  [
+   "loose_debris",
+   "loose_debris_L2_v2",
+   16
+  ],
+  [
+   "loose_debris",
+   "loose_debris_L9_v0",
+   11
+  ],
+  [
+   "loose_debris",
+   "loose_debris_L1_v3",
+   14
+  ],
+  [
+   "loose_debris",
+   "loose_debris_L6_v1",
+   2
+  ],
+  [
+   "loose_debris",
+   "loose_debris_L4_v2",
+   3
+  ],
+  [
+   "loose_debris",
+   "loose_debris_L8_v1",
+   9
+  ],
+  [
+   "loose_debris",
+   "loose_debris_L1_v1",
+   11
+  ],
+  [
+   "loose_debris",
+   "loose_debris_L0_v0",
+   1
+  ],
+  [
+   "loose_debris",
+   "loose_debris_L9_v2",
+   3
+  ],
+  [
+   "loose_debris",
+   "loose_debris_L6_v2",
+   16
+  ],
+  [
+   "loose_debris",
+   "loose_debris_L6_v0",
+   16
+  ],
+  [
+   "loose_debris",
+   "loose_debris_L1_v3",
+   15
+  ],
+  [
+   "loose_debris",
+   "loose_debris_L0_v0",
+   9
+  ],
+  [
+   "loose_debris",
+   "loose_debris_L5_v3",
+   2
+  ],
+  [
+   "gauntlet",
+   "gauntlet_L5_v0",
+   7
+  ],
+  [
+   "gauntlet",
+   "gauntlet_L3_v2",
+   6
+  ],
+  [
+   "gauntlet",
+   "gauntlet_L8_v1",
+   6
+  ],
+  [
+   "gauntlet",
+   "gauntlet_L8_v0",
+   1
+  ],
+  [
+   "gauntlet",
+   "gauntlet_L9_v0",
+   7
+  ],
+  [
+   "gauntlet",
+   "gauntlet_L5_v2",
+   1
+  ],
+  [
+   "gauntlet",
+   "gauntlet_L9_v2",
+   1
+  ],
+  [
+   "gauntlet",
+   "gauntlet_L8_v1",
+   7
+  ],
+  [
+   "gauntlet",
+   "gauntlet_L2_v1",
+   3
+  ],
+  [
+   "gauntlet",
+   "gauntlet_L6_v1",
+   4
+  ],
+  [
+   "gauntlet",
+   "gauntlet_L7_v2",
+   2
+  ],
+  [
+   "gauntlet",
+   "gauntlet_L0_v0",
+   3
+  ],
+  [
+   "gauntlet",
+   "gauntlet_L7_v1",
+   0
+  ],
+  [
+   "gauntlet",
+   "gauntlet_L8_v2",
+   7
+  ],
+  [
+   "gauntlet",
+   "gauntlet_L5_v0",
+   5
+  ],
+  [
+   "gauntlet",
+   "gauntlet_L7_v0",
+   0
+  ],
+  [
+   "gauntlet",
+   "gauntlet_L6_v1",
+   6
+  ],
+  [
+   "gauntlet",
+   "gauntlet_L4_v2",
+   2
+  ],
+  [
+   "slopes",
+   "slopes_L0_v0",
+   2
+  ],
+  [
+   "slopes",
+   "slopes_L8_v1",
+   8
+  ],
+  [
+   "slopes",
+   "slopes_L4_v4",
+   10
+  ],
+  [
+   "slopes",
+   "slopes_L8_v2",
+   15
+  ],
+  [
+   "slopes",
+   "slopes_L5_v1",
+   0
+  ],
+  [
+   "slopes",
+   "slopes_L8_v2",
+   8
+  ],
+  [
+   "slopes",
+   "slopes_L5_v3",
+   2
+  ],
+  [
+   "slopes",
+   "slopes_L8_v1",
+   1
+  ],
+  [
+   "slopes",
+   "slopes_L7_v0",
+   2
+  ],
+  [
+   "slopes",
+   "slopes_L3_v0",
+   11
+  ],
+  [
+   "slopes",
+   "slopes_L4_v0",
+   14
+  ],
+  [
+   "slopes",
+   "slopes_L4_v0",
+   5
+  ],
+  [
+   "slopes",
+   "slopes_L3_v3",
+   2
+  ],
+  [
+   "slopes",
+   "slopes_L2_v3",
+   0
+  ],
+  [
+   "slopes",
+   "slopes_L6_v4",
+   14
+  ],
+  [
+   "slopes",
+   "slopes_L8_v1",
+   5
+  ],
+  [
+   "slopes",
+   "slopes_L2_v4",
+   6
+  ],
+  [
+   "slopes",
+   "slopes_L3_v4",
+   12
+  ],
+  [
+   "tight_spots",
+   "tight_spots_L9_v0",
+   3
+  ],
+  [
+   "tight_spots",
+   "tight_spots_L6_v1",
+   1
+  ],
+  [
+   "tight_spots",
+   "tight_spots_L4_v1",
+   0
+  ],
+  [
+   "tight_spots",
+   "tight_spots_L2_v1",
+   0
+  ],
+  [
+   "tight_spots",
+   "tight_spots_L0_v1",
+   6
+  ],
+  [
+   "tight_spots",
+   "tight_spots_L2_v1",
+   4
+  ],
+  [
+   "tight_spots",
+   "tight_spots_L0_v0",
+   6
+  ],
+  [
+   "tight_spots",
+   "tight_spots_L4_v0",
+   6
+  ],
+  [
+   "tight_spots",
+   "tight_spots_L3_v0",
+   0
+  ],
+  [
+   "tight_spots",
+   "tight_spots_L7_v1",
+   5
+  ],
+  [
+   "tight_spots",
+   "tight_spots_L3_v1",
+   1
+  ],
+  [
+   "tight_spots",
+   "tight_spots_L3_v0",
+   6
+  ],
+  [
+   "tight_spots",
+   "tight_spots_L1_v0",
+   3
+  ],
+  [
+   "tight_spots",
+   "tight_spots_L8_v0",
+   0
+  ],
+  [
+   "tight_spots",
+   "tight_spots_L5_v0",
+   5
+  ],
+  [
+   "tight_spots",
+   "tight_spots_L1_v1",
+   2
+  ],
+  [
+   "tight_spots",
+   "tight_spots_L8_v0",
+   5
+  ],
+  [
+   "tight_spots",
+   "tight_spots_L1_v0",
+   6
+  ],
+  [
+   "homes",
+   "homes_L4_v1",
+   5
+  ],
+  [
+   "homes",
+   "homes_L3_v2",
+   5
+  ],
+  [
+   "homes",
+   "homes_L7_v1",
+   4
+  ],
+  [
+   "homes",
+   "homes_L4_v2",
+   8
+  ],
+  [
+   "homes",
+   "homes_L3_v2",
+   3
+  ],
+  [
+   "homes",
+   "homes_L8_v0",
+   1
+  ],
+  [
+   "homes",
+   "homes_L9_v0",
+   4
+  ],
+  [
+   "homes",
+   "homes_L6_v2",
+   1
+  ],
+  [
+   "homes",
+   "homes_L2_v1",
+   6
+  ],
+  [
+   "homes",
+   "homes_L5_v0",
+   6
+  ],
+  [
+   "homes",
+   "homes_L7_v1",
+   5
+  ],
+  [
+   "homes",
+   "homes_L2_v1",
+   5
+  ],
+  [
+   "homes",
+   "homes_L6_v1",
+   1
+  ],
+  [
+   "homes",
+   "homes_L1_v2",
+   7
+  ],
+  [
+   "homes",
+   "homes_L5_v2",
+   0
+  ],
+  [
+   "homes",
+   "homes_L6_v2",
+   7
+  ],
+  [
+   "homes",
+   "homes_L4_v2",
+   5
+  ],
+  [
+   "homes",
+   "homes_L5_v0",
+   0
+  ],
+  [
+   "street_front",
+   "street_front_L0_v1",
+   6
+  ],
+  [
+   "street_front",
+   "street_front_L1_v1",
+   4
+  ],
+  [
+   "street_front",
+   "street_front_L5_v2",
+   2
+  ],
+  [
+   "street_front",
+   "street_front_L7_v2",
+   8
+  ],
+  [
+   "street_front",
+   "street_front_L1_v1",
+   5
+  ],
+  [
+   "street_front",
+   "street_front_L3_v2",
+   4
+  ],
+  [
+   "street_front",
+   "street_front_L0_v0",
+   2
+  ],
+  [
+   "street_front",
+   "street_front_L2_v2",
+   4
+  ],
+  [
+   "street_front",
+   "street_front_L0_v0",
+   7
+  ],
+  [
+   "street_front",
+   "street_front_L2_v0",
+   1
+  ],
+  [
+   "street_front",
+   "street_front_L2_v0",
+   8
+  ],
+  [
+   "street_front",
+   "street_front_L7_v2",
+   1
+  ],
+  [
+   "street_front",
+   "street_front_L4_v2",
+   5
+  ],
+  [
+   "street_front",
+   "street_front_L2_v2",
+   0
+  ],
+  [
+   "street_front",
+   "street_front_L8_v0",
+   4
+  ],
+  [
+   "street_front",
+   "street_front_L6_v1",
+   5
+  ],
+  [
+   "street_front",
+   "street_front_L4_v1",
+   1
+  ],
+  [
+   "street_front",
+   "street_front_L6_v2",
+   0
+  ]
+ ],
+ "note": "quick-check route sample from 2026-11-28: the seed-5 draw of 2026-11-27 for 16 sections, 18 new stepping-stone crossings (the eval tile lost its turn routes and got fixed footprints routes); same position in the list = same per-route seed | 2026-11-28: nosed_stairs entries remapped after 38 curved routes on open-sided tiles were removed (terrain-park fix_stair_edge_routes.py): 4 indices shifted, 2 entries replaced by another route of the same tile. Gauntlet entries point at regenerated routes since the same day."
 }

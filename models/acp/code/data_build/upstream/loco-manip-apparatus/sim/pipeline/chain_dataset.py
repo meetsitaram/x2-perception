@@ -81,10 +81,10 @@ def main():
     rng = np.random.default_rng(a.seed)
     db = PR.walking_db()
     bp = K.BodyPoints()
-    up = SK.build_skill(os.path.join(PR.SKILLS, 'come_up_50cm_box_R_001__A045.csv'), bp=bp)
-    dn = SK.build_skill(os.path.join(PR.SKILLS, 'come_down_50cm_box_R_001__A045.csv'), bp=bp)
+    up = SK.build_skill(os.path.join(PR.SKILLS, 'CORPUS_CLIP_NAME_REMOVED'), bp=bp)
+    dn = SK.build_skill(os.path.join(PR.SKILLS, 'CORPUS_CLIP_NAME_REMOVED'), bp=bp)
     st = SK.build_skill(os.path.join(H.ROOT, 'build', 'stairs', 'bones',
-                                     'stairs_climbing_up_start_R_001__A300_flight6_109.npy'), bp=bp, scene='flight6_109')
+                                     'CORPUS_CLIP_NAME_REMOVED'), bp=bp, scene='flight6_109')
     bars = None
     clips, props_all, report = {}, {}, []
     tries = 0

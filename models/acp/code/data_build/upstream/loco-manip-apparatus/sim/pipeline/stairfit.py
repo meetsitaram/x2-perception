@@ -630,7 +630,7 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     course, kin, ik = H.Course('cad'), _Kin(), SG.LegIK()
     report = {}
-    for path in sorted(glob.glob(os.path.join(SEED, 'stairs_climbing_up*.csv'))):
+    for path in sorted(glob.glob(os.path.join(SEED, 'CORPUS_CLIP_NAME_REMOVED'))):
         name = os.path.basename(path)[:-4]
         q, info = fit(P.load_csv(path), course, kin, ik)
         if q is None:

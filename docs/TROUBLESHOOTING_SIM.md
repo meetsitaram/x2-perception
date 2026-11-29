@@ -158,8 +158,42 @@ at every level, level 0 included: the hardest motion on the easiest rung.
 - Turn stations at least 0.15 m from any edge of the surface they stand on (a level-1 station sat 6 cm from a stone corner).
 - A route add-on (turns, curves) states the levels it applies to per tile type.
 
+## 13. A fixed episode time silently fails long routes (2026-11-28; the same fault three times)
+
+**Symptom.** A family's training success sits around 30-50 % and its level stops rising, while the eval passes its easy levels;
+few falls. Overall goal success plateaus near 0.5. Stepping stones sat at level 0.0-0.5 of 19 for a day.
+
+**Cause.** Goal episodes had one fixed length, 15 s, whatever the route. A route longer than about 5 m cannot be finished in
+15 s at the 0.3-0.5 m/s the robot really walks on rough terrain, so a correct walk ends as a time-out. A time-out is not a
+success, so: no promotion in the curriculum, and - because only successful episodes are handed to the planner - the good walk is
+thrown away. Measured on 2026-11-28: share of training routes needing more than 15 s at 0.4 m/s: stepping stones 100 %, wedge
+field 69 %, stairs 63 %, log corridors 63 %, nosed stairs 59 %, beam pile 56 %, real stairs 50 %, wedges 45 %, beam fields 40 %,
+single beams 36 %, blocks 35 %, homes 33 %. On the 20 level-0 stepping-stone routes: 48 episodes = 14 successes, 34 time-outs
+at the last waypoints, 0 falls. A second limit hid behind the first: the planner's recorder kept only the first 10 s of an
+episode, so even a counted success on a long route gave the planner only its beginning.
+
+**History.** First seen on slopes / gauntlet / corridor (2026-11-27; fixed there by cutting routes into 5 m pieces), again on
+stepping stones (cannot be cut: a piece would start on a stone), then found on eleven more families.
+
+**Fix (the rule).** The time allowed follows the route, never the other way round:
+- episode time per route = length / 0.3 m/s + 2 s + 1 s per station, at least 15 s (`ACP_GOAL_T_FAMS=all`, `acp/data.py goal_T`);
+  the critic's time input is normalised by the route's own limit;
+- the planner's recorder keeps the longest episode whole (`ACP_REC_MAXT=auto`);
+- a successful walk is never dropped because its route is long (user: "You CANT ignore a perfectly successful walk just
+  because we included longer paths"; "just increase timeout accordingly").
+
+**Checks for every new family, route add-on or time limit.**
+- The import prints route length min / median / max per family: compare with (time limit) x (speed really walked there).
+- `FBF_LEVEL=0 FBF_ROUTES=<family> python tools/fault_by_family.py <ckpt> out.json 8 800` lists each route's outcomes with
+  the waypoint and time at the end. "time-out at the last waypoint at exactly the limit" means this fault.
+- Read the per-family training metrics, not only the level: `goal/success_rate/<family>`, `goal/fall_rate/<family>`,
+  `goal/progress/<family>` (share of the route's waypoints reached). Success low + falls low + progress high = a time limit.
+- A family whose training success does not match its eval is a setup suspect before it is a policy problem.
+- Any buffer with a fixed length (recorder, replay, episode) is checked against the longest episode whenever routes change.
+
 ## Checklist before restarting training on changed terrain or data
 
+- [ ] Route lengths against the episode time and the recorder length (section 13); per-family success / fall / progress read.
 - [ ] Import report read: tiles, routes kept and dropped, `walls per tile` max vs `wall_slots`, "tiles left as they are".
 - [ ] Old data and code copied to `tracks/acp/_trash/<reason>_<date>/` on the node.
 - [ ] `fault_by_family` on the latest checkpoint with the new data: every family near 0 % faults, no family dying at spawn.

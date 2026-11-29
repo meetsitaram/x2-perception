@@ -69,7 +69,6 @@ class ACPNode(hnode.HikingNode):
         self.goal_now = np.zeros(3)
         self.truth, self.true_scans = a.truth_scans, None
         self.goal_from_pad = a.goal_from_pad
-        self.fine_shm, self.fine_t = a.fine_shm, 0.0
         # the student in its own thread (user, 2026-11-19): the control step only reads the newest scans, so a slow student
         # (about 20 ms on PC2's CPU) never delays the joint targets
         self.student_hz, self.idle_hz = a.student_hz, a.student_idle_hz
@@ -100,17 +99,6 @@ class ACPNode(hnode.HikingNode):
         self.core.reset(keep_scans=True)     # the policy's own state; the student thread restarts its memory at the next frame
         self.student_reset = True
         self.pad_goal.reset()
-
-    def share_fine(self, now):
-        """The newest fine map for the face screen (face_depth_capture.py): one ~9 KB file in shared memory, replaced in place
-        (written aside, then renamed: the reader never sees half a file), at most 5 times a second. No ROS traffic."""
-        if not self.fine_shm or self.core.fine is None or now - self.fine_t < 0.2:
-            return
-        self.fine_t = now
-        tmp = self.fine_shm + ".tmp"
-        with open(tmp, "wb") as f:
-            np.save(f, np.asarray(self.core.fine, np.float32))
-        os.replace(tmp, self.fine_shm)
 
     def policy_fields(self):
         n = len(self.core.joints)
@@ -155,7 +143,6 @@ class ACPNode(hnode.HikingNode):
             t1 = time.monotonic()
             self.sstats["ms"].append(1e3 * (t1 - t0))
             self.sstats["age"].append(1e3 * (t1 - depth[1]))
-            self.share_fine(t1)
             self.scan_t = depth[1]
             if t1 - last_log > 5.0:
                 ms, age = np.array(self.sstats["ms"]), np.array(self.sstats["age"])
@@ -205,8 +192,6 @@ def _args(ap):
     ap.add_argument("--student-hz", type=float, default=25.0, help="student rate in the policy (the trained camera rate)")
     ap.add_argument("--student-idle-hz", type=float, default=25.0,
                     help="student rate outside the policy (default the trained 25 Hz too: the screen shows what the policy would get)")
-    ap.add_argument("--fine-shm", default="/dev/shm/x2p_fine.npy",
-                    help="the newest fine map (52 x 44 float32 .npy, height minus root height) for the face screen; '' = off")
     ap.set_defaults(depth_topic="/x2_acp/depth")
 
 

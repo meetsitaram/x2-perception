@@ -9,6 +9,7 @@ contact point once settled.
 from __future__ import annotations
 
 import json
+import math
 import os
 
 import joblib
@@ -183,6 +184,8 @@ class Dataset:
         self.goal_walls = park.repeat(C, max(self.wall_slots, 1), 1)
         self.goal_vmax = torch.full((C,), 2.0, device=dev)
         self.goal_level = torch.full((C,), -1, dtype=torch.long, device=dev)
+        self.goal_T = torch.full((C,), 750, dtype=torch.long, device=dev)        # control steps per goal episode (15 s)
+        GOAL_T_FAMS = [x for x in os.environ.get("ACP_GOAL_T_FAMS", "").split(",") if x]; GOAL_T_V = float(os.environ.get("ACP_GOAL_T_V", "0.3"))
         self.goal_family = torch.full((C,), -1, dtype=torch.long, device=dev)
         self.stand_root_h = float(gt["stand_root_h"])
         # levels per family: 10, stepping stones 20 (user, 2026-11-28: "For these like 20 levels of difficulty"); the curriculum
@@ -205,6 +208,14 @@ class Dataset:
             self.goal_n[c] = len(r)
             self.goal_vmax[c] = float(t["v_max"])
             self.goal_level[c] = int(t["level"])
+            # episode time per route (ACP_GOAL_T_FAMS, 2026-11-28): the stepping-stone routes are 7.0-8.7 m and cannot be split
+            # (a piece would start on a stone), so the 15 s episode timed out good crossings: 30 % "success" at level 0 while the
+            # eval, which gives more time, passes level 0. Listed families get length / ACP_GOAL_T_V (0.3 m/s) + 2 s + 1 s per
+            # station, never under 15 s.
+            if "all" in GOAL_T_FAMS or t["family"] in GOAL_T_FAMS:     # "all": every goal route (2026-11-28: 35-69 % of the routes of eleven families need more than 15 s at 0.4 m/s)
+                pts_ = [t["spawn"][:2]] + [w[:2] for w in t["route"]]
+                L_ = sum(math.dist(a_, b_) for a_, b_ in zip(pts_[:-1], pts_[1:]))
+                self.goal_T[c] = max(750, int(50 * (L_ / GOAL_T_V + 2.0 + sum(1 for w in t["route"] if w[4] > 0.5))))
             W = tw.get((t.get("info") or {}).get("tile_id"), []) if self.wall_slots else []
             if W:                                                         # the tile's tall boxes; if more than the slots, those nearest the route
                 W = torch.tensor(W, device=dev, dtype=torch.float32)

@@ -18,6 +18,7 @@ import pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "hiking"))
+import hiking_deploy.core as hcore  # noqa: E402
 from hiking_deploy.core import WAIST, pelvis_from_torso  # noqa: E402
 
 MJCF = os.environ.get("X2_MJCF", os.path.expanduser(
@@ -44,11 +45,25 @@ def main():
     ap.add_argument("--to", dest="t_to", type=float, default=1e9)
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--size", default="960x720")
+    ap.add_argument("--imu-on-torso", action="store_true",
+                    help="treat the IMU as mounted on the torso (convert through the waist joints). Default: on the pelvis, as the "
+                         "robot's node runs (--imu-on-pelvis, docs/FINDINGS.md X13); with the torso assumption a robot that bends "
+                         "its waist forward 10 deg was drawn leaning 10 deg backward (2026-11-29)")
+    ap.add_argument("--map", action="store_true",
+                    help="draw what the policy was given, around the robot: the planner's height map (policy.csv plan0..186, 17 x 11 "
+                         "cells of 0.1 m in the heading frame) as boxes where it is more than 2.5 cm above the floor level, and "
+                         "the planned landings as discs (left red, right yellow). Perception as recorded, not ground truth")
     a = ap.parse_args()
     W, H = (int(v) for v in a.size.split("x"))
+    hcore.IMU_ON_PELVIS = not a.imu_on_torso
     tick = pd.read_csv(os.path.join(a.run, "tick.csv"))
     qp = pd.read_csv(os.path.join(a.run, "joint_pos.csv"))
     imu = pd.read_csv(os.path.join(a.run, "imu.csv"))
+    pm = None
+    if a.map:
+        pc = pd.read_csv(os.path.join(a.run, "policy.csv"), on_bad_lines="skip")
+        pm = dict(t=pc.t.values, plan=pc[["plan%d" % i for i in range(187)]].values.reshape(-1, 17, 11),
+                  tg=pc[["tg%d" % i for i in range(27)]].values.reshape(-1, 9, 3), occ=pc[["occ%d" % i for i in range(9)]].values)
     pol = tick[tick.state.isin(["STAND", "WALK"])]
     t0 = pol.t.iloc[0] if len(pol) else tick.t.iloc[0]
 
@@ -107,6 +122,36 @@ def main():
             m.geom_rgba[:, 1:3] *= 0.5
         cam.lookat[:] = cam.lookat * 0.9 + 0.1 * np.array([d.qpos[0], d.qpos[1], 0.6]) if k else (d.qpos[0], d.qpos[1], 0.6)
         r.update_scene(d, cam)
+        if pm is not None:
+            i = min(np.searchsorted(pm["t"], tt + t0), len(pm["t"]) - 1)
+            S = pm["plan"][i]
+            Hm = S - np.median(S[6:11, 3:8])                                           # above the floor level around the feet
+            yaw = np.arctan2(R_p[1, 0], R_p[0, 0])
+            cy, sy = np.cos(yaw), np.sin(yaw)
+            Rz = np.array([[cy, -sy, 0], [sy, cy, 0], [0, 0, 1.0]])
+            px, py = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, "pelvis"), None
+            o = d.xpos[px] if px >= 0 else d.qpos[0:3]
+
+            def add(gtype, size, pos, rgba):
+                sc = r.scene
+                if sc.ngeom >= sc.maxgeom:
+                    return
+                mujoco.mjv_initGeom(sc.geoms[sc.ngeom], gtype, np.array(size, float), np.array(pos, float), Rz.flatten(),
+                                    np.array(rgba, np.float32))
+                sc.ngeom += 1
+            for ix in range(17):
+                for iy in range(11):
+                    hgt = float(Hm[ix, iy])
+                    if hgt > 0.025:
+                        x, y = -0.8 + 0.1 * ix, -0.5 + 0.1 * iy
+                        wx, wy = o[0] + cy * x - sy * y, o[1] + sy * x + cy * y
+                        u = min(hgt / 0.15, 1.0)
+                        add(mujoco.mjtGeom.mjGEOM_BOX, [0.05, 0.05, hgt / 2], [wx, wy, hgt / 2], [0.25 + 0.75 * u, 0.55, 0.15, 1.0])
+            for b, colr in ((0, (0.9, 0.1, 0.1, 1.0)), (1, (0.95, 0.85, 0.1, 1.0))):
+                if pm["occ"][i, b] > 0.5:
+                    x, y = pm["tg"][i, b, 0], pm["tg"][i, b, 1]
+                    zt = float(pm["tg"][i, b, 2] - np.median(S[6:11, 3:8]))
+                    add(mujoco.mjtGeom.mjGEOM_CYLINDER, [0.05, 0.004, 0], [o[0] + cy * x - sy * y, o[1] + sy * x + cy * y, max(zt, 0) + 0.006], colr)
         img = cv2.cvtColor(r.render(), cv2.COLOR_RGB2BGR)
         tilt = np.degrees(np.arccos(np.clip(-im.gz, -1, 1)))
         for j, (txt, col) in enumerate((("t %+6.2f s   %s" % (tt, tk.state), (255, 255, 255)),

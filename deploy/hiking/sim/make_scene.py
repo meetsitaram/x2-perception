@@ -471,6 +471,7 @@ def build(scene, out: pathlib.Path):
         nx, ny = grid.shape
         k = 0
         pieces = []
+        faint_made = []
         for i0 in range(0, nx - 1, CHUNK):
             for j0 in range(0, ny - 1, CHUNK):
                 fa = fine_at(info, x0 + (i0 + CHUNK / 2) * res, y0 + (j0 + CHUNK / 2) * res)
@@ -489,6 +490,13 @@ def build(scene, out: pathlib.Path):
                     mat = fa[1][1] if abs(cy_ - fa[0]["lane_y"]) < 1.5 and float(sub.max()) > 0.01 else fa[1][0]
                 else:
                     mat = fa[1][1] if float((sub > 0.03).mean()) > 0.34 else fa[1][0]
+                if APPARATUS_MODEL == "cad" and APPARATUS and hi - lo > 0.02 and in_apparatus(info, cx_, cy_):
+                    # under the CAD apparatus the raster stays as physics but is drawn almost clear: its 4x4s, ramps and brace
+                    # feet are one-cell slopes that stuck out as grey triangles beside the CAD parts (user, 2026-11-28: "why
+                    # are they still those triangles??"). Not alpha 0: ray casts (the depth camera) skip fully clear geoms.
+                    if not faint_made:
+                        spec.add_material(name="raster_under_cad", rgba=[1, 1, 1, 0.02]); faint_made.append(1)
+                    mat = "raster_under_cad"
                 spec.add_hfield(name="terrain_%03d" % k, file=str(out / ("terrain_%03d.bin" % k)),
                                 size=[(sx - 1) * res / 2, (sy - 1) * res / 2, top, 0.05 + lo - zmin])
                 t = spec.worldbody.add_geom(name="terrain_%03d" % k, type=mujoco.mjtGeom.mjGEOM_HFIELD,

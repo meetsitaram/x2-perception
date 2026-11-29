@@ -948,3 +948,217 @@ Done 2026-11-28 (user's OK): eval tile fixed (footprints waypoints on the pad ce
 
 ### 2026-11-28 Eval: the quick-check route sample depended on every tile type's route count
 Evidence: after the eval stepping-stone json changed, the 31,500 table showed 181 / 191: probe_routes_perfect.py draws 18 routes per type with ONE random stream in type order, so a different stepping-stone route count shifted the draw of loose debris, gauntlet, slopes, tight spots, homes, street front; route_table.py intersected routes over all runs. Fixed: the sample is a file (models/acp_depth/routes_plan_20261128.json: unchanged for 16 sections, 18 new stepping-stone crossings), `--plan` in the probe, the table computes each run over its own routes. Rule: an eval sample is a committed list, never a re-draw.
+
+### 2026-11-28 Stepping stones stuck near level 0: the 15 s episode timed out good crossings
+Evidence: tools/fault_by_family.py with FBF_LEVEL=0 FBF_ROUTES=ext_stepping_stones on fork ckpt 32,250 (48 episodes on the 20 level-0 routes): 0 falls, 0 faults, 14 successes, 34 timeouts, every timeout at the last or second-last waypoint at 15.0 s; the four-waypoint zigzag routes (8.7 m) never finish. Stepping-stone routes are 7.0-8.7 m at every level and are not split (a piece would start on a stone); at 0.4-0.5 m/s they need 15-22 s. Consequences since stepping stones went in (2026-11-27): success about 30 % at level 0 whatever the skill, so no promotion (success EMA must pass 0.5) - the level sat at 0.0-0.5 of 19; only successful episodes reach the planner's buffer, so most good crossings were thrown away; the eval (longer time limit) passed levels 0-2 all along. Fixed: per-route episode time (acp/data.py goal_T, env ACP_GOAL_T_FAMS=ext_stepping_stones: length / 0.3 m/s + 2 s + 1 s per station, never under 15 s; the critic's time input uses the route's own limit), in both launchers. Open: the recorder keeps only the first 10 s of an episode (MAXT 500), so the planner gets the first part of long crossings; watch stones level and planner/recorded_successes after the restart. Lesson (docs/TROUBLESHOOTING_SIM.md 13): a family whose success rate does not match its eval is a setup suspect - check route length against the episode time for every new family.
+Extended 2026-11-28 17:30 UTC (user: "Fix the timeout issue"): the 15 s limit is short for most families, not only stepping stones. Share of training routes needing more than 15 s at 0.4 m/s (+1 s per station): stepping stones 100 %, wedge field 69 %, ext stairs 63 %, log corridors 63 %, nosed stairs 59 %, beam pile 56 %, real stairs 50 %, wedges 45 %, beam fields 40 %, single beams 36 %, ext blocks 35 %, homes 33 %; the split families and the original six 0-4 %. That fits the long plateau of goal success near 0.5 and levels stuck at 6-8 on stairs / nosed / real stairs / beam pile / wedge field. Fix: ACP_GOAL_T_FAMS=all (every goal route: length / 0.3 m/s + 2 s + 1 s per station, at least 15 s) in both launchers; fork restart armed for 32,750. Open: per-family success / progress before and after (new metrics), and whether the recorder's 10 s limit (MAXT 500) should grow.
+Also fixed 2026-11-28 (user: "You can[not] ignore a perfectly successful walk just because we included longer paths"): the planner's recorder kept only the first 500 steps (10 s) of an episode, so the later part of every long successful walk never reached the planner. ACP_REC_MAXT=2000 (40 s: covers 99 % of the routes' episode times; median 18 s, p90 27 s, p99 37 s, longest 67 s) in both launchers; +3.7 GB of GPU memory for the 3,000 recorder envs. Active from the fork's 32,750 restart.
+Final form 2026-11-28 17:45 UTC (user: "Or just increase timeout accordingly. Also add this findings to our docs so others don't repeat it again"): no route is left out; the episode time follows each route (ACP_GOAL_T_FAMS=all) and the recorder follows the longest episode (ACP_REC_MAXT=auto: 3,371 steps = 67 s on today's data, about +7 GB of GPU memory for 3,000 recorder envs); ROUTE_MAX_TIME_S is off by default. The rule and the checks are docs/TROUBLESHOOTING_SIM.md section 13 and its restart checklist. Live from the fork's 32,750 restart; the main run's launcher has the same settings.
+
+## 2026-11-28: where training time goes (planner vs tracker)
+User: "breakdown of what part of our training pipeline is taking the most time ... mainly differentiate planner vs tracker".
+**Measured** with `ACP_PROFILE=25` (`models/acp/code/acp/prof.py`, GPU synchronised around each section) on the desktop RTX 5090,
+stage 3, 8,000 robots, 5.1 s per iteration (24 steps x 8,000), average of 3 profiled iterations (32,701-32,751):
+
+| Part | Share of an iteration |
+|---|---|
+| **Planner, total** | **32 %** = forward pass for every robot every step 17.4 % + its update (buffer flush + 10 x 4,096) 13.4 % + recorder 1.3 % |
+| **Tracker, total** | **7 %** = PPO update (incl. value networks) 5.8 % + policy forward 0.9 % |
+| Simulation (physics) | 27 % |
+| Height scans (3 per step: actor, planner, critic) | 20 % |
+| Environment: rewards / bookkeeping 5.9 %, resets 4.9 %, other observation work 2.8 % | 14 % |
+| Statistics, logging | 1 % |
+
+So the planner costs about 5 times the tracker; the tracker is not worth optimising. **Caveats:** desktop, 8,000 robots. On the
+node (36,000 robots) the planner update is a fixed-size job, so its share should fall to about 5 % while the per-robot parts
+(planner forward, scans, physics) keep their ratio; the node gets the same timers at its next restart (not synced into the
+running job). **Options, not done (open, owner coordinator):** (1) the critic's height scan repeats the planner's scan on the same
+grid: reuse it (exact, about a third of the scan time, ~6 %); (2) planner forward in half precision / compiled (expected up to
+half of 17 %, needs an equality check of the chosen landings); (3) find which half of the planner update is the buffer flush
+(timer `planner/buffer_flush` added, read at the next start); (4) physics: 131 solid-box slots per world cost about 10 % of fps
+(measured earlier), NJMAX / NCONMAX sizing; (5) replanning every second step would halve the planner forward but is not the
+paper: user's decision.
+
+## 2026-11-28: desktop run needs 8,000 robots, not 12,000
+The first local start of `s3_v6a` failed for missing robot meshes (the repo has no `gear_sonic/data`; the launcher now runs from
+`~/acp_local/code`, which keeps the node's copy). 12,000 robots ran out of the 5090's 32 GB in the physics step; 8,000 fit
+(31.9 GB shown as used, 38,000 steps / s).
+
+
+## 2026-11-28: gauntlet route waypoint sits over a gap between pillars (eval and training)
+User, on the 33,000 gauntlet video: "it was asked to stop in a very odd place ... still asking to command something and doesn't
+let the robot rest". **Evidence:** gauntlet_L3_v0 route 0: the mid-lane waypoint (0.45, 0.00) is over the 10 cm gap between two
+pillar rows (pillars end at x 0.36 and start at 0.46; raster height there 0.0, pillar tops 0.70 / 0.75). The robot stood within
+2 cm of it from 9.6 s to 32 s, but the harness counts a waypoint only when the pelvis is also within 0.30 m of standing height
+above the waypoint's ground (eval/harness.py `_progress`, Z_TOL): ground there is the floor 0.75 m below, so it never counted. The
+goal stayed under the robot's feet, the bearing to it flipped, the command alternated turn left / right for 20 s, then a fall.
+6 of 6 trials at 33,000 (levels 3 and 6) stop at this waypoint. A scan of all extended_v5 routes for a waypoint more than 0.3 m
+below something within 0.2 m: gauntlet 126 of 270 routes (29 of 30 tiles); also flagged, not yet checked by eye (may be points
+beside a riser or a wall): real stairs 102 / 1,523, loose debris 83 / 680, nosed stairs 43 / 310, stairs 20 / 1,135, wedges
+13 / 684. Same class as the stepping-stone footprints waypoints (2026-11-28). Training uses the same routes (gauntlet success
+0.41, flat). **Open (owner coordinator):** move the pillar waypoint onto a pillar top in terrain-park make_gauntlet.py, regenerate
+eval + training tiles, re-import; changing the eval tile needs the user's yes (asked 2026-11-28). Check the other flagged families.
+
+## 2026-11-28: render hid the nosed stairs' overhanging boards
+User: nosed stairs "seem just like normal stairs". The tile is right (nosed_stairs_L7_v0: boards 3.9 cm thick, 3.9 cm nosing, as
+boxes outside the raster; the eval's physics includes them, eval/ladder.py role > 0 boxes). The review render script
+(render_default.py, a scratch copy) hid every non-wall box to avoid z-fighting with the floor plates, which hid the boards.
+Fixed in the scratch script: boxes not in the raster are drawn. Re-rendered and sent.
+
+## 2026-11-28: how goal episodes end per family at fork 33,4xx (CPU measurement, 8 robots per family, levels 0-9, 1,500 steps)
+`tools/fault_by_family.py` on the node CPU (runs/s3v6f_faults). Share of episode ends that are simulator faults (foot more than
+5 cm inside the height field): wedge field 73 % (11 of 15), wedges 67 % (8 of 12), real stairs 46 % (6 of 13), stairs 27 %,
+gauntlet 27 %, beam pile 23 %, single beams 20 %, beam fields 20 %; zero on the families made of solid boxes (blocks, logs,
+corridor, tight spots, stepping stones). So the flat training success on wedge field (0.23) and wedges (0.53) is mostly the
+simulator cutting episodes on raster-only wedge shapes, not the policy; a fault never reaches the planner's buffer either.
+Beam fields / single beams: only 2 faults in 10 ends here and 7-8 successes, against 0.26 / 0.42 in training at level 9: the
+sample spreads over levels 0-9, so their level-9 problem is not explained yet (open). Stepping stones here: 8 falls of 11 (levels
+up to 9 of 19 forced by the spread). **Open, owner coordinator, next:** wedges as solid shapes in training (they are meshes in the
+tile data; per-world convex geoms like the boxes), then real-stairs raster parts; beam fields at level 9 by FBF_LEVEL=9.
+
+## 2026-11-28: turn stations: training accepts 29 deg of heading error, the eval 20 deg
+User, on failure 1 of 38 (beam_pile_L0_v0 route 14, "stalled"): "why is this considered stalled? it is right on top of the
+waypoint". **Evidence:** the robot stands 0.17 m from the station (inside the 0.20 m disc) but faces -129 deg where the station
+asks -150: 21 deg off. The eval counts a turn station only within 20 deg (eval/ladder.py tol=20); the robot stood still for 44 s
+with the turn command still on, then "stalled" (45 s without a new waypoint). Five of the 38 failures at 33,000 end exactly so, at
+21-24 deg: beam pile L0 / L1 / L4 route 14, loose debris L6 r16 and L9 r11. **Cause:** training (acp/env.py) pays the
+stand-at-goal reward for any heading within PSI_TOL = 0.5 rad (28.6 deg), the turn-style terms switch off under TURN_ON = 0.3 rad
+(17 deg), and a station is passed after 1 s inside the disc whatever the heading (`inside = dist < GOAL_R3`). So the policy has
+no reason to close the last 20-29 deg. Three more failures (real stairs L2 r11, L5 r10, L5 r8) stop at a station 42-119 deg off
+(a turn on the stairs that does not happen at all), and two stalls are not at stations (gauntlet L8 r7, nosed stairs L3 r6:
+possibly the waypoint-in-a-hole class). **Open (owner coordinator, with the next node restart; recommended to the user
+2026-11-28):** PSI_TOL 0.5 -> 0.25 rad (14 deg, inside the eval's 20) and require that heading for a station to count in training.
+- 2026-11-28 23:10 UTC, gauntlet waypoints fixed (user: "waypoint in the middle of stepping stones -- robot will never get accurately there"): terrain-park `fix_gauntlet_waypoints.py` moved 86 waypoints in 79 routes onto the nearest pillar / deck top (local branch gauntlet-waypoints-on-pillars, not committed); make_gauntlet.py picks a pillar centre from now on. Check with the 33,000 pair, 3 trials each: L3_v0 r0 0 / 3 -> 3 / 3, L6_v0 r0 0 / 3 -> 2 / 3, L7_v1 r0 fail -> 2 / 3, L5_v2 r1 fail -> 3 / 3, L8_v0 r1 still 0 / 3 (falls at waypoint 1 of 7: a real failure). Gauntlet scores before this are not comparable; the desktop eval reads this checkout, so exports from 33,500 on are scored with the moved waypoints. Training still has the old waypoints until the next import + restart. Open: 61 turn-in-place spots on pillars (same class as turns on stepping stones, which the user removed) - recommended: remove, asked.
+
+## 2026-11-28: the 38 failed routes at fork 33,000 by cause (user: "categorize how much of the remaining failures are heading errors and take note of that for now"; the eval's 20 deg stays)
+From the re-walked trials (same seeds; `~/acp_s3_v6f/renders/033000_failures`):
+| Cause | Routes | Which |
+|---|---|---|
+| Fell while walking, no station involved | 23 | stepping stones 12 (levels 2, 3, 4, 4, 5 x4, 7, 8, 8, 9), gauntlet 4, wedge field 2, nosed stairs 2, loose debris 2, homes 1 |
+| **Heading: stood on a turn station 20-23 deg short** (training accepts 28.6 deg) | 5 | beam pile L0 / L1 / L4 route 14, loose debris L6 r16, L9 r11 |
+| **Heading: the turn at a station not made** (42, 73, 119 deg off) | 3 | real stairs L2 r11, L5 r10, L5 r8 |
+| **Heading-related: fell while turning at a station** | 2 | gauntlet L8 r7, wedge field L8 r14 |
+| Waypoint over a pillar gap (fixed 2026-11-28) | 2 confirmed | gauntlet L7 r0, L8 r7-variant; some of the 4 gauntlet falls above may be the same, not verified |
+| Left the course | 2 | gauntlet L9 r1, slopes L8 r15 |
+| Stalled, not at a station | 1 | nosed stairs L3 r6 (not diagnosed) |
+Heading at turn stations: 8 of 38 directly (21 %), 10 of 38 with the two falls while turning (26 %). Nothing changed for it yet
+(user: note it for now); the recommended training change (PSI_TOL 0.25 rad, heading required for a station) waits for the user.
+
+## 2026-11-28: gauntlet ramps are far steeper than their own parameter (generator defect)
+User, on a failure clip: "that is a massively steep slope". **Evidence:** make_gauntlet.py draws the ramp angle from 10-14 deg
+(level 0) to 18-28 deg (level 9), then clamps the ramp's LENGTH to the room left in the lane and recomputes the slope, so the
+built ramps are 13-24 deg at levels 0-3, 24-43 at 4-5, 33-48 at 6-7 and 34-56 deg at levels 8-9 (`realised.ramp_deg` in
+gauntlet.json). With the 33,000 pair (3 trials, after the waypoint fix): down 22 deg 3 / 3, up 28 deg 3 / 3, down 45 deg 2 / 3,
+down 42 deg 2 / 3, up 49 deg 0 / 3 (falls on the ramp); in the 33,000 score the two other ramp climbs (49, 56 deg) and the
+descents at 48-51 deg failed. **Open (asked the user 2026-11-28):** keep the angle within the parameter (lower deck or shorter
+other parts when the lane is short) and regenerate the gauntlet tiles for training and eval; this changes the eval terrain.
+
+## 2026-11-28: arms hit walls in 15 of the 38 failed routes; gauntlet regenerated; nosed-stairs side approach
+- Arms (user: hands must be tucked): real_stairs_L5_v8 route 8 has 27 arm-on-wall contacts (23 left arm) while it fails to turn at the landing station; arm-on-terrain contacts occur in 15 of the 38 failed trials. The exported pairs have no arm command (arms follow what the reference clips taught). `acp/arms.py` (ACP_ARM_CMD=1, mode tucked, `widen` for the wider input) exists since 2026-11-27 and was never run. Open, owner coordinator: local smoke test from the fork checkpoint, then the node restart with tucked arms.
+- Gauntlet regenerated (ramp 10-25 deg, was up to 56; decks 0.35-0.79 m, were up to 1.2): terrain-park make_gauntlet.py, then add_turns_in_place.py, add_curved_routes.py, fix_gauntlet_waypoints.py. WARNING for whoever reruns them: the two add-on scripts are NOT idempotent - they rewrote seven other types' json files (stepping stones got its removed turn routes back); those seven were restored with git checkout within about 2 minutes. Run them on a copy and move only the wanted type. Route indices of the gauntlet changed: models/acp_depth/routes_plan_20261128.json's 18 gauntlet entries now point at other routes.
+- Nosed stairs: L2_v2 route 9 (open-side stair, no rail): the robot leaves the lane at the foot of the flight (y 0 -> -0.56 m, the open side), then tries to climb to the station on the tread from the floor beside it; L8_v2 route 10: the route starts 0.6 m to the side and reaches the stair foot at y -0.45 m, outside the 0.40 m half-width, so the robot meets the stair's corner; its last leg also leaves the top over a 0.57 m side face. 10 of 30 nosed-stair tiles are open-sided. Open: rails / side walls on open-sided flights (user's suggestion) and routes that enter a flight inside its width - a tile change, to do with the user's yes.
+- 2026-11-28 (late), open-sided nosed stairs fixed in the tiles (user: "make sure the routes for the open end stairs are not requested at the edges"): 20 straight / turn routes moved to 0.25 m inside the flight's width, 38 curved routes removed (terrain-park fix_stair_edge_routes.py, local, uncommitted); the fixed 306-route sample remapped (4 indices shifted, 2 entries replaced). Check with the 33,000 pair on the repaired diagonal routes (3 trials each): L2_v2 2 / 3, L5_v2 2 / 3, L8_v2 2 / 3 (one fall each: still real failures on narrow open stairs). Not changed: 85 routes at a side edge on the two other nosed-stair kinds; rails on open sides (asked).
+
+## 2026-11-29: ACP fork 33,500 on the parking-garage stair tiles (first walk, tiles never trained on)
+Full U-shaped walks, 5 trials each, perfect maps (`~/acp_s3_v6f/renders/garage_033500`): real size (riser 18 cm, tread 31 cm) up
+5 / 5 and down 5 / 5, with wall and rails-only alike, 23-24 s, 3-8 side hits per walk, 0-3 arm contacts in all. Robot scale
+(12.3 / 21.2 cm, 0.70 m between handrails against 0.68 m across the X2's hands): up 4 / 5 (wall; one fall) and 5 / 5 (rails only),
+down 5 / 5 both, but 59-110 arm contacts per 5 walks and 9-26 side hits per walk. So the stair itself is within the model's
+ability; the narrow robot-scale rails are an arm-clearance problem (user's rule of 2026-11-28: arms tucked).
+- 2026-11-29: eval renderer now draws the map's textures (eval/dress.py: materials.json `texture`, cylinders for `box_shape` 1, tile ids that do not end in _L<l>_v<v>; eval/render.py RENDER_WALL_ALPHA). A first textured re-render came out in the plain physics colours (orange see-through rails, white floor) because dress.py did not recognise the new tile ids and silently fell back to the undressed scene: fixed; a render with a white floor and orange walls means "tile not recognised", not a look.
+- 2026-11-29 (user): on flat ground and when turning the arms are held out wide ("weird arm behaviour"), on stairs the walk looks human. The exported pairs have no arm command; goal routes give the arms no reference. Not diagnosed further; the tucked-arm command is the planned fix (bundled restart).
+
+## 2026-11-29: why the arms are held out on flat ground and in turns (user: "why are the arms behaving like that?")
+Measured on the fork 33,500 garage-stair walks (shoulder roll, mean of both arms, outward positive): 0.19 rad at the start pose,
+0.12-0.20 rad walking on the flat and the landing, peaks of 0.33-0.47 rad (19-27 deg) in the landing U-turn, 0.03-0.11 rad on the
+flights. Not from the data: every reference set has the arms at the sides (mean -0.06 to 0.00 rad; the arm-clearance fix adds
+0.03-0.14 rad). Cause as far as established: (1) goal routes give the arms no reference and no reward term, and actions are
+offsets around the robot's default pose, whose shoulder roll is 0.19 rad out (see the export's default_q): with nothing asking
+otherwise the arms sit near that pose; (2) in turns they go further out; why is not established (balance use is a guess).
+On the flights the arms come in to about the reference clips' pose; not explained either. Fix planned: the tucked-arm command
+(acp/arms.py), which gives goal routes an arm target and reward.
+
+## 2026-11-29: gamepad sim (released ACP 23,000 + waist student fine_w3): the robot does not stop part-way up the nosed stairs
+User: "it didn't want to stop on nose stairs even though i didn't command it and was hoping it would stop mid way". **Evidence**
+(deploy/hiking/logs/20261128_162203, node WALK -> STAND at each stick release against the sim pose log): on the stairs most
+releases are followed by one more step up (0.11-0.18 m forward, +0.13-0.15 m height within the stop), and one by 0.78 m and
++0.54 m (about three risers) in 5 s; on the flat it stops within 0.01-0.05 m. **Why, as far as established:** the pair on the
+robot and in this sim is the release of s3_v2 at 23,000 (release/ckpt/acp): trained before the extended_v5 terrain (no nosed
+stairs) and before any stop on a flight existed in training (mid-flight stations were added on 2026-11-28 in s3_v6). The current
+training set has stops at mid height on 48 of 230 nosed-stair routes, 120 of 240 stairs_up and 120 of 240 stairs_down routes,
+179 of 984 real-stairs routes; all of them are turn-in-place stations (stop, turn, stand 1 s); no route simply ends on a flight
+(0 of 230 nosed, 23 of 984 real stairs). Not tested: whether the fork (33,500 / 34,500) stops on a flight under the gamepad.
+**Open (owner coordinator):** the same sim test with the fork's pair once its student (fine_x1) is trained; if it still walks
+on, add plain "stop here" stations and routes that end on a tread (no turn) to the stair families - a training change for the
+next node session.
+- 2026-11-29, nosed stairs in the gamepad sim ("it trips on the very first nose step"): it is the released model, not the student. Released pair 23,000 on nosed stairs, straight route, 3 trials each: on PERFECT maps L2_v0 0 / 3 (left the course), L4_v0 0 / 3, L4_v1 0 / 3 (falls), L6_v0 3 / 3; on the waist student's maps (fine_w3, depth noise) L2_v0 2 / 3, L4_v0 0 / 3, L4_v1 0 / 3, L6_v0 2 / 3. That pair never trained on nosed stairs. The fork at 33,000 passes the same kind of route (L5, L7: 3 / 3 on perfect maps).
+- 2026-11-29, sim reset sometimes left the model off: the automatic start fired in the same step as the reset, met a robot still tilted and gave up ("ASSIST -> DAMP (tilt during the assist)" right after "INIT -> DAMP" in the log), and nothing retried. Fixed for sim only (hiking_deploy/node.py: wait 1.5 s in DAMP, retry after a tilted assist).
+- 2026-11-29, sim park showed the apparatus as wood boxes with stretched texture and a jagged raster ("4x4s look like a pile of triangles"): the launcher reused a scene cached on 2026-11-27 (deploy/hiking/sim/scenes/park_all, built with the eval's wall boxes over the height-field raster; it also still had the old gauntlet). The CAD-model apparatus the user had seen before came from other scene builds (APPARATUS_MODEL=cad). Fixed: run_sim.sh now defaults to the CAD model (models/acp_depth/runs/park_app) and the stale cache was set aside so the scene was rebuilt (apparatus_models 1). Open: the launcher should rebuild a cached scene when the tiles or these settings change (it only checks that scene.xml exists). Scores are not affected: the eval builds its own apparatus (solid floor plates and wall boxes from the current CAD), and training does not contain the apparatus.
+- 2026-11-29, robot check (read-only, user asked): PC2's start ritual (x2-pad-autopair.service -> deploy/acp/robot/ritual_start_x2perception.sh) uses models/student.onnx (md5 = fine_w3's), X2P_CAM_MOUNT default waist, camera offsets -2.0 / 0.0 deg, the released ACP in models/acp; nothing of ours was running.
+
+## 2026-11-29: real X2, waist student: the robot dropped limp and snapped back to the pose, twice (battery pulled)
+User: "after initial soft set to standing pose, it damped to the floor while i am holding and then suddenly jumped to default
+model pose again"; "happened again ... i had to pull the battery quickly". **Evidence** (black box run_20261129_090253, copies in
+~/x2_robot_logs): the control node's 50 Hz loop stalled for 2.37 s at 10.9 s and 1.35 s at 74.0 s (step compute normal before and
+after: the stall is between steps). The C++ relay goes limp after 0.2 s without commands (by design); when the node woke it went
+on in STAND at full gains with no ramp: ankle 11.8 rad/s, tilt 16 deg, knee 92 Nm. The slow-step guard needs 5 slow steps in a
+row, so one long stall never trips it. **Not new:** every run of 2026-11-20 has stalls about every 63-64 s (0.2-0.3 s then,
+1.2-1.5 s in the first run of that day); the relay log of that day has five "limp" lines. **Reproduced without the robot moving:**
+dry run (--no-publish, MC holding the robot, run_20261129_091227): stalls of 0.5-2.0 s at 29, 89, 158, 214, 278, 346 s, with the
+node only in DAMP (step 2 ms, policy not running). **Ruled out so far:** the policy compute; the black-box writer (own thread);
+the new face-screen height colouring (1.4 ms per frame, 1.6 updates / s); memory (12 GB free idle); the vendor's atop recorder
+(restarts every 58.8 s, the stalls drift against it by 16-40 s). **Inconclusive:** with the face display and camera recorder
+stopped there was no stall for 78 s, but the last one before was already 110 s earlier. Timing baseline unchanged from the good
+run (step p50 12 ms, p99 27 ms). **Open (owner coordinator, robot time needs the user's OK):** bisect in dry run (face display,
+recorder, student, depth publisher off one at a time, 3 min each); then (a) the node must come back through the soft assist after
+any stall, never straight to full gains, (b) decide the relay's behaviour when commands stop (limp at 0.2 s today), (c) remove
+the cause of the stall. **Rule:** no live launch on the robot until (a) is in and tested in sim.
+- 2026-11-29, ROOT CAUSE of the robot's control-loop stalls: the system clock on PC2 is stepped backward by 0.5-2.4 s about every 64 s. Two vendor time services fight: `chronyd` (NTP over the internet; journal: "Selected source ... (ntp.ubuntu.com)", "System clock wrong by -1.164268 seconds", "System clock was stepped by -1.164268 seconds"; 64 s = its poll interval) and `phc2sys -s /dev/ptp2 -c CLOCK_REALTIME` (the robot's internal PTP time via ptp4l on develop0), which pulls the clock forward again ("clockcheck: clock jumped backward"). The robot's internal time runs 1-2 s ahead of internet time. Our 50 Hz node timer follows the system clock (rclpy default), so each backward step delays the next tick by the step; the C++ relay (own timing) goes limp after 0.2 s. On 2026-11-20 the steps were 0.2-0.3 s (unnoticed). The system monitor (vmstat) lost the same seconds. Fixes: node timer on a steady clock (ours); stay limp after any limp (user rule); the clock fight itself is the vendor's configuration - with the robot off the internet chronyd has no source (not verified).
+- 2026-11-29, FIX VERIFIED on PC2 in dry run (run_20261129_093534, 112 s, node observe-only, MC holding the robot): with the node's timers on the steady clock the system clock was stepped twice (-1.303 s at 09:35:44, -1.292 s at 09:36:49, chronyd) and the control loop's largest tick gap was 59 ms (8 gaps over 40 ms, none over 100 ms); before the fix the same steps gave gaps of 0.5-2.4 s. The stay-limp latch was tested in sim only (node frozen 1.07 s -> limp, stays limp). Installed on PC2: deploy/hiking/hiking_deploy/node.py (backup ~/x2p_backup_20261129_093522). Not yet run live.
+
+## 2026-11-29: live X2 walk (waist student fine_w3 + released ACP 23,000): the robot does not step over 4x4s
+User: "it definitely didn't try to step on any of the 4x4s unless it got bumped into them. figure out why". Run
+run_20261129_094107 (269 s, 86 s of walking at 0.3-0.5 m/s; logs and videos in ~/x2_robot_logs/pc2_20261129_live_094107; synced
+view ~/x2_robot_logs/review/live_094107_synced.mp4, tool synced_view.py there). **Evidence so far:** (1) perception sees the beam:
+at 172.2 s the waist camera shows a timber lying diagonally and the planner's scan has a diagonal ridge of 10-15 cm at the same
+place (one frame inspected by eye; a ridge detector finds a raised strip 0.1-0.6 m ahead in 13 s of the run). (2) The planner's
+contact targets sit just before and ON the ridge in that frame, not beyond it. (3) The legs do not lift more: knee bend at the
+top of the swing is 0.74 rad (9 swings) with a strip 0.1-0.3 m ahead against 0.99 rad (49 swings) on clear floor. So the policy
+does not react to the beam; the map is not the missing piece in the inspected case. **Not established:** why. Candidates: the
+released pair is the old 23,000 model; the beam was met diagonally; the map shows 10-15 cm for an 8.9 cm timber; real-vs-sim gap
+in the scan's floor level. **Open (owner coordinator, no robot needed):** replay the recorded scans and proprioception through
+the released planner and the fork's planner offline and compare the chosen contacts and commanded knee lift; the same approach
+in the gamepad sim with a diagonal 4x4.
+- 2026-11-29, CORRECTION of the entry above ("the policy does not react to the beam"): that came from a diluted measure (all frames with any raised strip ahead). Per actual crossing (strip ahead, then behind within 3.5 s; ~/x2_robot_logs/review/beam_metrics.py and the crossing script in the session): the real robot made 7 crossings; commanded knee bend reached 1.5-2.0 rad on at least one leg in 5 of them (L / R: 1.77 / 1.58, 1.83 / 1.07, 1.21 / 1.28, 0.97 / 1.62, 1.50 / 1.98, 1.65 / 1.17) and stayed low in one (0.75 / 0.46 at 157.7 s). Sim, same model and student, 4x4 square-on at 0.5 m/s (one crossing): 1.65 / 1.64, 91 % of forward contact targets beyond the beam, crossed without a stumble. The inputs match sim: floor level in the scans -0.666 m (real) vs -0.672 m (sim), beam 11 cm vs 9 cm in the map, scan age 39 vs 31 ms. So: not an old chest-camera model and not a blind map; on the robot the second leg often lifts less than in sim and one crossing had no lift. Not established: whether the lifts come before or after the foot touches the beam (no foot contact signal in the black box), and the diagonal approach in sim (that sim run did not leave the stand-up). Measured knee follows the command (median error 0.06 rad).
+- 2026-11-29, timing of the lifts (user: "only after bumping into them. not a single lift before hitting them"): the logs agree. Sim: the knee lift (command over 1.0 rad) starts when the beam is 0.3-0.4 m ahead. Real robot, 7 crossings: one like that (137.9 s); one with no lift (157.7 s); in the other five the lift starts 1.6-2.5 s after the beam was first 0.2-0.3 m ahead (at 0.5 m/s the robot reaches it in about 0.5 s), with the beam then at 0.1 m or no longer in the scan as a strip. So on the robot the model mostly walks up to the beam, stays against it, then lifts. Inputs at a glance match sim (floor level, beam height, scan age), so the difference at 0.3-0.4 m is not yet explained. Open (owner coordinator): frame-by-frame scans in the 2 s before each real lift against the sim's; offline replay of the recorded inputs through the planner.
+
+## 2026-11-29 Real X2: slab test, robot audit, recorder (coordinator)
+- Static check (robot in STAND, concrete block of the 2026-11-27 check, 1 ft in front of the toe tip): planner scan shows it at the 0.5 m row (expected near edge 0.44 m), 9-10 cm high (true 7.5-8), three centre columns; flat again after removal. Distance and height of the map are right standing still.
+- Walk at the block (black box run_20261129_094107, t0 = 4918.8 s; copy in ~/x2_robot_logs/slab_walk): the map tracks it in to 0.1 m but only two cells wide and on the right (y -0.2..0.0); the tracker scan shows the same. Planner: right foot landings stay short of it, left foot is sent past along y = +0.1 where the map shows floor. No raised swing. Replaying the recorded inputs on the desktop reproduces the robot's planner outputs exactly (max diff 0.000 m); the s3_v6 31,000 and fork 34,500 planners plan nearly the same on these inputs. Correction: "landings at floor height" is not evidence of anything (a step-over lands on the floor; the tracker makes the swing) - user.
+- Open (owner coordinator, next walk): was the block really on the right, or does the map lose its left part while walking? Needs the waist colour + depth recording of a walk (recorder below).
+- Audit of PC2 (read-only): control code, relay source and binary (built 2026-11-20 07:53 from the current source), start script and student (fine_w3, waist) match the desktop. The planner + tracker on the robot are still s3_v2 23,000 of 2026-11-20 (= release/ckpt/acp, also the sim's default); nothing newer was ever installed. Missed in the first audit: the recorder's colour stream was still called "chest" (I searched for "chest_depth" only); renamed waist_colour.
+- Installed 2026-11-29 ~10:35 robot time (files only, nothing restarted; backup ~/x2p_backup_20261128_183452): face display without the student map, cam_record.py with depth frames and walk-triggered segments (start on WALK with 3 s pre-roll, closed 30 s after the last WALK, one finished folder per walk; tested on the desktop with synthetic frames only), pad.py, flat_depth.py. Not installed: acp_deploy/node.py without the fine-map file writer (needs sim + dry run first, RULES 4).
+
+## 2026-11-29 Real X2 trips on 4x4s: the tracker does not use its height map (coordinator; user's diagnosis: "blind perception but using proprioception")
+Evidence (walk recorded with colour + depth, ~/x2_robot_logs/run_20261129_105540, black box run_20261129_105540, pair on the robot = s3_v2 23,000 = release/ckpt/acp):
+- Perception is right: the planner and tracker maps draw the 4x4 as a crisp one-cell line, 9-10 cm, at the place and angle seen in the waist colour and depth frames, from 0.8 m in (sheet_A.jpg, sheet_B.jpg).
+- The planner is right: landings on the floor beyond the beam for both feet.
+- The tracker's recorded actions are reproduced exactly on the desktop (max diff 0.0000). Erasing the beam from the tracker's map, or from both maps with the planner re-run, changes the commanded knee / hip targets through the whole approach by about 0.01 rad: the 1.6 rad knee lift is commanded identically with no beam in the inputs. So the lift is a reaction to the bump felt through the joints, not to the map.
+- Sensitivity of the tracker on flat walking frames (mean / largest change of a leg target): 9 cm beam added to its map at 0.3 m 0.005 / 0.012 rad; 15 cm step-up 0.025 / 0.081; planned landings 10 cm higher 0.004 / 0.015; landings 0.2 m further 0.012 / 0.056; one knee angle reading 0.2 rad more 0.025 / 0.069. The map and the landing height barely move the legs.
+- Corrections of my own earlier statements the same day: "the map smears the beam" (wrong: black box read without pictures), "the planner lands on the beam" (wrong), "right foot late" (the trailing foot lifting with the beam under the pelvis is the normal order).
+Open (owner coordinator): the same counterfactual on sim rollouts of this pair and on the fork 34,500 tracker (its tracker.onnx is not exported on the desktop; actor.npz is) - if the sim lift is also unchanged by erasing the beam, training lets the policy get away with kicking low obstacles (soft contact, no toe-stub cost) and the fix is in training: penalise foot / shin contact with obstacle sides, terminate on stubs, and check the scan actually reaches the actor. Next node session; nothing in the deploy stack fixes this.
+
+## 2026-11-29 (later) CORRECTION: the pair does use its maps; map latency is the leading suspect for the real 4x4 trips
+- Withdrawn: "the tracker does not use its height map" (entry above). The single-frame erase test kept the recorded joint / action history and was not a valid test. User, watching the sim close-up: "feet didn't touch the beam and rised before".
+- Sim, eval ladder acp_log_L2 (4x4 at 20 deg), pair of the robot (release/ckpt/acp), 6 walks each, clean walks / contact penalty (~/x2_robot_logs/sim_beam_compare_20261129): true maps 3 / 0.20; chest student fine_v3 4 / 0.47; waist student fine_w3 3 / 0.25; waist + D435 noise 2 / 0.44; tracker map flat 0 / 0.92; planner map flat 0 / 2.10; both flat 0 / 2.18 (new modes ACPD_MODE=flat / flat_plan / flat_track in eval/adapters/acp_depth.py). So both maps matter and the students are equal within the sample.
+- Kinematics of seed 1000 (waist student): the leading foot starts its lift with the toe 0.20 m before the beam (beam 0.30 m ahead of the pelvis), is above 9 cm with the toe still 0.10 m short, passes at 15-17 cm; the trailing foot grazes the top edge by ~1 cm (the logged 180 N strike). Margins are about 0.1 m / 0.2 s at 0.5 m/s.
+- True maps delivered late (new ACPD_DELAY_STEPS, 20 ms each): 0 ms 3 clean / 0.20; 60 ms 1 / 0.69; 100 ms 0 / 0.77; 160 ms 0 / 1.08; 240 ms 0 / 1.44. All walks still finish: the sim robot kicks the beam and recovers, as the real one does.
+- Real walk: lead-foot lift is commanded with the beam 0.2-0.3 m ahead of the pelvis in the map, i.e. at most ~0.1 s later than sim, and the measured hip lags its target (-0.70 vs -1.54 rad at the peak).
+Open (owner coordinator, 2026-11-29/30): measure the real map latency end to end (camera exposure -> /x2_acp/depth -> student -> scans used; the black box's scan_age_ms of 30-40 ms covers only the last part) from the recorded depth frames against the joint log (the robot's own feet are in view); then (a) cut it in the deploy path, (b) compensate in the deploy code by shifting the maps forward by speed x latency (test in sim with ACPD_DELAY_STEPS first), (c) train with map latency randomised. Six walks per condition is a small sample: repeat the delay sweep with 30.
+
+## 2026-11-29 Students compared on identical walks; real camera delay measured (coordinator)
+- Students as map makers (user: "run some tests on both students giving them depth feed of terrain in front and compare the height map results"): new ACPD_MODE=shadow (true maps drive the walk, the student runs beside it on its own camera; eval/adapters/acp_depth.py). 9 walks each (4x4 log, stairs up, stairs down; ~/x2_robot_logs/student_compare_20261129). Planner-map error, flat cells / obstacle cells ahead / near the feet (cm): chest fine_v3 0.63 / 1.29 / 1.47; waist fine_w3 0.50 / 1.41 / 1.56; waist fine_x1 0.47 / 1.53 / 1.58; with D435 noise 0.62 / 1.17 / 1.52, 0.45 / 1.23 / 1.34, 0.43 / 1.23 / 1.26. All three see the 4x4 as soon as it enters the map (0.8 m), height 8.3-8.9 cm (true 8.9), 92-97 % of its cells. In sim the students are equivalent.
+- On the robot the waist student's map flickers 3-4 x more than in sim (3.0 mm mean step-to-step change, 99th percentile 31 mm, vs 0.8-0.9 mm and 6-10 mm): our noise model is milder than the real camera (or the real body bobs more; not separated).
+- Planned landings jump more on the robot (4.2 class flips / s between before / beyond the beam vs 1.2-1.9 in sim); of 11 jumps >= 0.15 m, 8 are reproduced by the body-state change alone, 2 by the map change, 1 unclear.
+- Camera delay (user moved the left arm and leg by hand in zero torque; joints logged at 1 kHz by bus_record.py --groups, frames by cam_record.py --idle-s 0; ~/x2_robot_logs/handtest_20261129): image motion against joint speed correlates best with the depth frames 60 ms (arm) and 82 ms (leg) late, colour 48 / 56 ms; the correlation peaks are broad (0.60 at 60 ms vs 0.56 at 0), so +-30 ms. An onset-based estimate gave 140-170 ms with quartiles 94-292 ms and is not trusted (the limb starts outside the view). With the 30-40 ms from frame arrival to use in the policy (black box scan_age_ms): about 90-120 ms from the world to the policy's maps, the range where sim crossings of the 4x4 turned into strikes (60 ms 1 / 6 clean, 100 ms 0 / 6).
+Open (owner coordinator): a sharper delay measurement (a marker with a hard edge crossing the view, or the D435's own frame timestamps); a sim test of forward-shifting the maps by speed x delay in the deploy path; map delay in training.

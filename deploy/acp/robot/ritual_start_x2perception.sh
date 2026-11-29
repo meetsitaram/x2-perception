@@ -14,6 +14,12 @@
 # Nothing here installs anything: SONIC's venv (onnxruntime, numpy, pyzmq, cv2) plus the system ROS, paths spelled out.
 set -u
 X2P=/home/run/x2-perception
+# Camera mount: the environment, else the one-word file ~/.x2p_cam_mount on the robot (waist | chest), else waist (2026-11-29:
+# the camera moves between the two brackets for comparison walks). The student follows the mount: models/student_<mount>.onnx
+# when it exists, else models/student.onnx. A student on the wrong mount draws a wrong map.
+X2P_CAM_MOUNT="${X2P_CAM_MOUNT:-$(cat "$HOME/.x2p_cam_mount" 2>/dev/null || echo waist)}"
+case "$X2P_CAM_MOUNT" in waist|chest) ;; *) X2P_CAM_MOUNT=waist ;; esac
+export X2P_CAM_MOUNT
 LOG=$X2P/log/ritual_fired.log
 PY=/home/run/gear-sonic/venv/bin/python
 AIMDK=/agibot/software/housekeeper/bin/aimdk_msgs
@@ -24,6 +30,7 @@ ROSENV="source /opt/ros/humble/setup.bash && export AMENT_PREFIX_PATH=$AIMDK:\$A
   && export X2P_CAM_MOUNT=${X2P_CAM_MOUNT:-waist}"   # tiny matrices: one math thread (2026-11-19); camera mount the student was trained for
 ACP=$X2P/models/acp
 STUDENT=$X2P/models/student.onnx
+[ -f "$X2P/models/student_$X2P_CAM_MOUNT.onnx" ] && STUDENT=$X2P/models/student_$X2P_CAM_MOUNT.onnx
 # Camera mount and its measured offset from the trained pose. waist (default since 2026-11-27): the real camera looks 1.9-2.1 deg
 # less steeply down than the model, roll +0.3 (compare_mount.py, captures ~/x2_waist_captures/cal_1127_162413, box_1127_162858).
 # The chest camera's values were 8.25 / -3.5 (2026-11-19): X2P_CAM_MOUNT=chest X2P_CAM_PITCH=8.25 X2P_CAM_ROLL=-3.5 with a chest student.

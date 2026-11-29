@@ -455,6 +455,16 @@ for t in kept:
         kept2.append(t)
 kept = kept2
 report["routes split into pieces of at most %.1f m" % ROUTE_MAX_M] = split_rep
+# Routes too long to train on are left out (user, 2026-11-28: "any route that longer is not ideal to be in the training runs"): a route
+# whose episode time (length / 0.3 m/s + 2 s + 1 s per station, as acp/data.py goal_T) is over ROUTE_MAX_TIME_S (40 s = what the
+# planner's recorder keeps, ACP_REC_MAXT 2000) - 22 routes of 12-19 m on 2026-11-28
+ROUTE_MAX_TIME_S = float(os.environ.get("ROUTE_MAX_TIME_S", "0"))     # 0 = off (default since the same day: "Or just increase timeout
+# accordingly" - the episode time and the recorder now follow the longest route instead; set e.g. 40 to leave longer routes out)
+def route_time(t):
+    return route_len(t) / 0.3 + 2.0 + sum(1 for w in t["route"] if w[4] > 0.5)
+long_rep = collections.Counter(t["family"] for t in kept if ROUTE_MAX_TIME_S > 0 and route_time(t) > ROUTE_MAX_TIME_S)
+kept = [t for t in kept if ROUTE_MAX_TIME_S <= 0 or route_time(t) <= ROUTE_MAX_TIME_S]
+report["routes left out (episode time over %.0f s)" % ROUTE_MAX_TIME_S] = long_rep
 lvl = collections.Counter((t["family"], t["level"]) for t in kept)
 nlev = {f: max(10, 1 + max(t["level"] for t in kept if t["family"] == f)) for f in {t["family"] for t in kept}}   # stepping stones: 20
 missing = [(f, l) for f in sorted(nlev) for l in range(nlev[f]) if lvl[(f, l)] == 0]

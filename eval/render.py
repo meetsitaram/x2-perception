@@ -193,7 +193,7 @@ def render(run: pathlib.Path, seed: int, view: str, track: str, t0=None, t1=None
             for i in range(ren.scene.ngeom):
                 gm = ren.scene.geoms[i]
                 if gm.objtype == mujoco.mjtObj.mjOBJ_GEOM and gm.objid in walls_all:
-                    gm.rgba[3] = 0.0 if legs else 0.30
+                    gm.rgba[3] = 0.0 if legs else float(os.environ.get("RENDER_WALL_ALPHA", "0.30"))   # 0.30: see-through; nearer 1 shows wall textures (walls in front of the robot still fade out)
         if not legs:                                            # walls between the camera and the robot are faded right out
             az, el = math.radians(cam.azimuth), math.radians(cam.elevation)
             eye = np.array(cam.lookat) - cam.distance * np.array([math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)])

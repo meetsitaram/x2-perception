@@ -41,7 +41,10 @@ def main():
     env.csi = False; env.paper_s3 = True
     env.setup_goals(1.0)
     top = (data.goal_nlev[env.g_fam] - 1) if hasattr(data, "goal_nlev") else torch.full_like(env.g_fam, 9)   # 9, stepping stones 19
-    env.g_level = torch.minimum(torch.arange(N, device=env.g_fam.device) // F * top // max(per - 1, 1), top)      # robot k of a family at level top k / (per - 1)
+    env.g_level = torch.minimum(torch.arange(N, device=env.g_fam.device) // F * top // max(per - 1, 1), top)
+    if os.environ.get('FBF_LEVEL'):                                # every robot at one level (diagnosis of one rung)
+        env.g_level = torch.minimum(torch.full_like(env.g_level, int(os.environ['FBF_LEVEL'])), top)
+    FBF_FAM = os.environ.get('FBF_ROUTES', ''); routes = collections.defaultdict(lambda: collections.Counter()); wp_at = collections.defaultdict(list)      # robot k of a family at level top k / (per - 1)
     ac = ActorCritic(ck["actor_dim"], ck["critic_dim"], ck["act_dim"]); ac.load_state_dict(ck["model"]); ac.eval()
     pl = P.build(ck.get("planner_arch") or "attn", 5 * 99); pl.load_state_dict(ck["planner"]); pl.eval()
     env.planner, env.eta_obs, env.eta_rew = pl, 1.0, 1.0
@@ -81,11 +84,15 @@ def main():
         for step in range(steps):
             ao, _ = env.observe()
             fam = env.g_fam.clone(); lvl = env.g_level.clone(); p = env.qpos[:, :3].clone()
+            clip0 = env.motion.clip_id[env.f].clone(); wp0 = env.g_wp.clone(); st0 = env.ep_step.clone()
             ring = torch.roll(ring, -1, 1); ring[:, -1] = env.qpos; rlen = (rlen + 1).clamp(max=KEEP)
             r, term, timeout, info = env.step(ac.actor(ac.an(ao)))
             bad = cap["bad"]; done = info["done_mask"]
             for i in done.nonzero().flatten().tolist():
                 c = S[fams[int(fam[i])]]
+                if FBF_FAM and fams[int(fam[i])] == FBF_FAM:      # per route of one family: outcome, waypoint reached, time
+                    nm = env.motion.names[int(clip0[i])]; out_ = 'fault' if bool(bad[i]) else ('fall' if bool(term[i]) else ('success' if bool(info['finished_mask'][i]) else 'timeout'))
+                    routes[nm][out_] += 1; wp_at[nm].append((out_, int(wp0[i]), int(env.data.goal_n[int(clip0[i])]), round(float(st0[i]) * 0.02, 1)))
                 c["episodes"] += 1; c["episodes_L%d" % (int(lvl[i]) // 4 * 4)] += 1
                 if bool(bad[i]) or bool(term[i]):
                     kind = "fault" if bool(bad[i]) else "fall"
@@ -112,6 +119,9 @@ def main():
             if step % 100 == 0:
                 print("step", step, "faults", sum(c["fault"] for c in S.values()), "episodes", sum(c["episodes"] for c in S.values()), "%.0f s" % (time.time() - t0), flush=True)
     rep = {f: dict(S[f], tall_within_0p5m=sum(1 for a, b, _ in near[f] if b > 0.6), faults_listed=near[f][:12], depth_pairs=pairs[f][:20]) for f in fams}
+    if FBF_FAM:
+        for nm in sorted(routes):
+            print('ROUTE %-52s %s | %s' % (nm[-52:], dict(routes[nm]), ' '.join('%s@wp%d/%d,%.0fs' % (o[:4], w, n_, t_) for o, w, n_, t_ in wp_at[nm][:5])), flush=True)
     json.dump(dict(checkpoint=ckpt, iteration=int(ck["it"]), per=per, steps=steps, families=rep), open(out, "w"), indent=1)
     import numpy as np
     np.savez_compressed(out.replace(".json", "_walks.npz"), walks=np.array(walks, dtype=object), joint_names=np.array(list(env.x2.joint_names)))
