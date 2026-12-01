@@ -23,8 +23,15 @@ the current yaw every step, so the heading error never shrinks):
         commanded side; turn_drift stays.
   end   once s_proj + L reaches the route end the target is the final waypoint and every normal final-goal rule applies (arrival,
         2 s stand cap, success at the route end, curriculum, replay cut at 0.2 m).
-Phases: walk segments of WALK_S seconds; at a segment end (not in the end state, at most MAX_PH stop / turn phases per episode) a stop
-with P_STOP, a turn with P_TURN, else another walk segment. Time spent in stop / turn phases is added to the route's time limit.
+  side  (ACP_PAD_SIDEBACK=1; user-approved 2026-11-30 late) lateral stick: goal (0, +-1, clamp(held yaw - yaw)) (pad_goal below, the
+        mapping node.py PadGoal must use for vy); reward target = position + L x the held heading's left / right unit vector, refreshed
+        every step (never reached, never a station). move2goal's speed band is replaced by slow_term: 1 for 0.15-0.30 m/s toward the
+        target, half at 0.40, 0 from 0.48 (pelvis speed), times a held-heading gate (1 within 0.15 rad of the held yaw, 0 beyond
+        0.35) and a yaw-rate gate (1 below 0.3 rad/s, 0 above 0.6): turning to face the target and walking, spinning, or standing
+        earn 0. Same stability multiplier and contact terms; standatgoal 0 (target 1 m away). SIDE_S seconds (a few steps).
+  back  the same with goal (-1, 0, clamp(held yaw - yaw)) (backward stick, vx < -v_walk) and target = position - L x heading.
+Phases: walk segments of WALK_S seconds; at a segment end (not in the end state, at most MAX_PH stop / turn / side / back phases per
+episode) a stop with P_STOP, a turn with P_TURN, a side step with P_SIDE, a back step with P_BACK, else another walk segment. Time spent in stop / turn phases is added to the route's time limit.
 Recorder: pad episodes are flagged; TileReplay admits a pad episode only while pad samples stay <= REPLAY_CAP of the buffer.
 Pure torch; unit tests: acp/pad_routes_test.py.
 """
@@ -45,6 +52,18 @@ WIN = 1.5                             # m, projection window ahead of the last p
 CUT, MIN_LEAD = 0.04, 0.3             # m: chord-to-route tolerance of the look-ahead line; shortest look-ahead on bends / at corners
 WALK_S, STOP_S, TURN_S = (2.0, 6.0), (1.0, 3.0), (2.0, 6.0)   # seconds
 P_STOP, P_TURN, MAX_PH = 0.3, 0.3, 2
+# side / back steps (ACP_PAD_SIDEBACK=1, off by default; user-approved 2026-11-30 late). Defaults give ~15 % of pad phase time each
+# (pad_sideback_test on a 6 m route: walk 0.60, stop 0.05, turn 0.11, side 0.13, back 0.11; without side / back: 0.76 / 0.09 / 0.15).
+SIDEBACK = os.environ.get("ACP_PAD_SIDEBACK", "0") == "1"
+if SIDEBACK:
+    P_STOP = float(os.environ.get("ACP_PAD_STOP_P", "0.2"))
+    P_TURN = float(os.environ.get("ACP_PAD_TURN_P", "0.2"))
+    MAX_PH = int(os.environ.get("ACP_PAD_MAX_PH", "6"))
+P_SIDE = float(os.environ.get("ACP_PAD_SIDE_P", "0.3")) if SIDEBACK else 0.0
+P_BACK = float(os.environ.get("ACP_PAD_BACK_P", "0.3")) if SIDEBACK else 0.0
+SIDE_S, BACK_S = (2.0, 4.0), (2.0, 4.0)   # seconds: a few steps (about 3-6) at the slow band
+SL_RISE, SL_FADE = (0.03, 0.15), (0.32, 0.48)   # m/s: slow band rises to 1 at 0.15 toward the target, half at 0.40 pelvis speed, 0 at 0.48
+HEAD_TOL, RATE_TOL = (0.15, 0.35), (0.3, 0.6)   # rad, rad/s: held-heading and yaw-rate gates of the side / back phases
 TURN_B = (0.3, 1.0)                   # rad, |b| of a turn phase (PadGoal: u x bearing_max)
 STOP_CAP = 100                        # steps of stable stand per stop phase that still pay (2 s)
 STILL_HOLD = 40                       # steps (0.8 s) both feet must have been planted before a stop pays (coordinator 2026-11-30)
@@ -53,7 +72,7 @@ W_TURN = float(os.environ.get("ACP_PAD_TURN_W", "15.0"))       # per second at f
 FAMS = [x for x in os.environ.get("ACP_PAD_FAMS", "flat_turns,corridor,ext_slopes").split(",") if x]   # every level
 LEVEL_MAX = int(os.environ.get("ACP_PAD_LEVEL_MAX", "4"))      # other families: levels 0..4
 DT = 0.02
-WALK, STOP, TURN = 0, 1, 2
+WALK, STOP, TURN, SIDE, BACK = 0, 1, 2, 3, 4
 
 
 def wrap(a):
@@ -148,6 +167,39 @@ def stop_cap(n_stable, stop, stable, inside, still=None, cap=STOP_CAP, hold=STIL
     return pay, n_stable + (stop & stable & inside & planted).long()
 
 
+def _smooth(a, b, x):
+    t = ((x - a) / (b - a)).clamp(0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def slow_term(v_to, speed, head_err, yaw_rate):
+    """Side / back phase replacement of move2goal's speed band: slow band toward the target x held heading x no yaw rate."""
+    band = _smooth(*SL_RISE, v_to) * (1.0 - _smooth(*SL_FADE, speed))
+    return band * (1.0 - _smooth(*HEAD_TOL, wrap(head_err).abs())) * (1.0 - _smooth(*RATE_TOL, yaw_rate.abs()))
+
+
+def pad_goal(vx, vy, wz, yaw, hold, v_walk=0.05, bmax=BMAX, dead=0.05, glen=1.0, wz_max=1.0):
+    """Reference pad mapping (vx, vy, wz) -> ((gx, gy, dpsi), new hold) with side and back steps: node.py PadGoal for turn / walk /
+    stand, plus lateral stick |vy| > v_walk -> (0, sign(vy) glen, held error) and backward stick vx < -v_walk -> (-glen, 0, held
+    error); priority turn > forward > side > back > stand. hold is re-anchored only while turning (as PadGoal). The training
+    observation (PadState.obs_goal) is exactly this; node.py PadGoal must use it before a model trained with ACP_PAD_SIDEBACK=1
+    is given lateral / backward stick (deploy change: sim + dry run first, RULES.md 4)."""
+    u = max(-1.0, min(1.0, wz / wz_max))
+    if abs(u) > dead or hold is None:
+        hold = yaw
+    e = max(-bmax, min(bmax, math.atan2(math.sin(hold - yaw), math.cos(hold - yaw))))
+    if abs(u) > dead:
+        b = u * bmax
+        return (0.0, 0.0, b) if vx <= v_walk else (glen * math.cos(b), glen * math.sin(b), b), hold
+    if vx > v_walk:
+        return (glen * math.cos(e), glen * math.sin(e), e), hold
+    if abs(vy) > v_walk:
+        return (0.0, math.copysign(glen, vy), e), hold
+    if vx < -v_walk:
+        return (-glen, 0.0, e), hold
+    return (0.0, 0.0, e), hold
+
+
 def goal_terms_mirror(g_xy, g_v, g_h, g_psi, d_foot, d_tilt, d_q, station, pay, mult):
     """Mirror of env.py's move2goal / standatgoal (raw, per step, before the weights 40 / 20) for the CPU reward table and tests."""
     sag = g_xy * g_h * g_psi * torch.exp(-(d_foot + d_tilt + d_q) / 3) * station
@@ -163,6 +215,7 @@ class PadState:
         self.mask = z(torch.bool)
         self.phase, self.timer, self.nph, self.t, self.extra, self.sc = z(torch.long), z(torch.long), z(torch.long), z(torch.long), z(torch.long), z(torch.long)
         self.L, self.s, self.b, self.hold, self.psi_t = z(), z(), z(), z(), z()
+        self.sdir = z()                                                    # side phase: +1 left, -1 right (0 otherwise)
         self.still = torch.full((N,), 10 ** 6, dtype=torch.long, device=dev)   # steps since the last foot lift-off (stop pay)
         self.final = z(torch.bool)
         self.anchor, self.carrot = torch.zeros(N, 3, device=dev), torch.zeros(N, 3, device=dev)
@@ -222,23 +275,36 @@ class PadState:
         r = torch.rand(len(ids), device=self.dev, generator=self.gen)
         can = (ph == WALK) & end & ~fin & (self.nph[ids] < MAX_PH)
         to_stop, to_turn = can & (r < P_STOP), can & (r >= P_STOP) & (r < P_STOP + P_TURN)
-        to_walk = ((ph != WALK) & end) | ((ph == WALK) & end & ~to_stop & ~to_turn)
+        p2 = P_STOP + P_TURN
+        to_side, to_back = can & (r >= p2) & (r < p2 + P_SIDE), can & (r >= p2 + P_SIDE) & (r < p2 + P_SIDE + P_BACK)
+        to_walk = ((ph != WALK) & end) | ((ph == WALK) & end & ~to_stop & ~to_turn & ~to_side & ~to_back)
         bt = self._u(len(ids), *TURN_B) * torch.where(torch.rand(len(ids), device=self.dev, generator=self.gen) < 0.5, -1.0, 1.0)
-        ph = torch.where(to_stop, STOP, torch.where(to_turn, TURN, torch.where(to_walk, WALK, ph)))
+        ph = torch.where(to_stop, STOP, torch.where(to_turn, TURN, torch.where(to_side, SIDE, torch.where(to_back, BACK, torch.where(to_walk, WALK, ph)))))
         tm = torch.where(to_stop, self._steps(len(ids), STOP_S), torch.where(to_turn, self._steps(len(ids), TURN_S),
                          torch.where(to_walk, self._steps(len(ids), WALK_S), tm)))
-        self.nph[ids] += (to_stop | to_turn).long()
+        if SIDEBACK:
+            tm = torch.where(to_side, self._steps(len(ids), SIDE_S), torch.where(to_back, self._steps(len(ids), BACK_S), tm))
+            sd = torch.where(torch.rand(len(ids), device=self.dev, generator=self.gen) < 0.5, -1.0, 1.0)
+            self.sdir[ids] = torch.where(to_side, sd, torch.where(to_back | to_walk, torch.zeros_like(sd), self.sdir[ids]))
+        self.nph[ids] += (to_stop | to_turn | to_side | to_back).long()
         self.phase[ids], self.timer[ids] = ph, tm
-        new_hold = to_stop | to_turn
+        new_hold = to_stop | to_turn | to_side | to_back
         self.anchor[ids] = torch.where(new_hold.unsqueeze(-1), torch.cat((pi[:, :2], point_at(self.pts[ids], self.cum[ids], self.npt[ids], s)[:, 2:]), -1), self.anchor[ids])
-        self.hold[ids] = torch.where(to_stop, yi, self.hold[ids])
+        self.hold[ids] = torch.where(to_stop | to_side | to_back, yi, self.hold[ids])
         self.b[ids] = torch.where(to_turn, bt, self.b[ids])
         self.sc[ids] = torch.where(new_hold, torch.zeros_like(self.sc[ids]), self.sc[ids])
-        self.psi_t[ids] = torch.where(ph == TURN, yi + self.b[ids], torch.where(ph == STOP, self.hold[ids], self.psi_t[ids]))
+        self.psi_t[ids] = torch.where(ph == TURN, yi + self.b[ids], torch.where((ph == STOP) | (ph == SIDE) | (ph == BACK), self.hold[ids], self.psi_t[ids]))
         self.extra[ids] += (ph != WALK).long()
         rf = ((self.t[ids] % REFRESH) == 0) | to_walk | self.final[ids]
         if bool(rf.any()):
             self._refresh(ids[rf], pi[rf])
+        sb = (ph == SIDE) | (ph == BACK)
+        if bool(sb.any()):                                 # side / back: target L ahead along the held frame's lateral / backward axis
+            i2, h = ids[sb], self.hold[ids][sb]
+            sdv = self.sdir[i2]
+            dx = torch.where(ph[sb] == SIDE, -sdv * torch.sin(h), -torch.cos(h))
+            dy = torch.where(ph[sb] == SIDE, sdv * torch.cos(h), -torch.sin(h))
+            self.carrot[i2] = torch.stack((pi[sb, 0] + self.L[i2] * dx, pi[sb, 1] + self.L[i2] * dy, self.anchor[i2, 2]), -1)
         return ids
 
     def wp_index(self, ids):
@@ -257,9 +323,10 @@ class PadState:
         g = self.carrot - p
         brg = torch.atan2(g[:, 1], g[:, 0])
         walk = self.phase == WALK
-        xyz = torch.where(walk.unsqueeze(-1), self.carrot, self.anchor)
+        mv = walk | (self.phase == SIDE) | (self.phase == BACK)          # moving phases: the target; side / back hold the heading
+        xyz = torch.where(mv.unsqueeze(-1), self.carrot, self.anchor)
         psi = torch.where(walk, brg, self.psi_t)
-        st = (~walk).float()
+        st = (~mv).float()
         return torch.cat((xyz, psi.unsqueeze(-1), st.unsqueeze(-1)), -1), a
 
     def obs_goal(self, p, yaw):
@@ -268,6 +335,13 @@ class PadState:
         bw = wrap(torch.atan2(g[:, 1], g[:, 0]) - yaw).clamp(-BMAX, BMAX)
         bs = wrap(self.hold - yaw).clamp(-BMAX, BMAX)
         walk, stop = self.phase == WALK, self.phase == STOP
-        b = torch.where(walk, bw, torch.where(stop, bs, self.b))
+        side, back = self.phase == SIDE, self.phase == BACK
+        b = torch.where(walk, bw, torch.where(stop | side | back, bs, self.b))
         n = walk.float()
-        return torch.stack((n * b.cos(), n * b.sin(), b), -1), self.active()
+        gx = torch.where(back, -torch.ones_like(b), n * b.cos())                 # pad_goal: back (-1, 0, e), side (0, +-1, e)
+        gy = torch.where(side, self.sdir, n * b.sin())
+        return torch.stack((gx, gy, b), -1), self.active()
+
+    def sideback(self):
+        """(N,) bool: active pad envs in a side or back phase."""
+        return self.active() & ((self.phase == SIDE) | (self.phase == BACK))

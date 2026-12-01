@@ -32,15 +32,19 @@ from . import core  # noqa: E402
 class PadGoal:
     """(vx, vy, wz) from the pad + the pelvis yaw -> ACP goal (gx, gy, dpsi) in the heading frame."""
 
-    def __init__(self, v_walk=0.05, bearing_max=1.0, turn_dead=0.05, goal_len=1.0):
+    def __init__(self, v_walk=0.05, bearing_max=1.0, turn_dead=0.05, goal_len=1.0, sideback=False):
         self.v_walk, self.bmax, self.dead, self.glen = v_walk, bearing_max, turn_dead, goal_len
+        # sideback (--pad-sideback, default off = unchanged): lateral stick -> (0, +-L, held error), backward stick -> (-L, 0, held
+        # error), the training mapping of ACP_PAD_SIDEBACK=1 models (models/acp/code/acp/pad_routes.pad_goal; priority turn >
+        # forward > side > back > stand). Only for a model trained with it; sim + dry run before any live use (RULES.md 4).
+        self.sideback = sideback
         self.hold = None
 
     def reset(self):
         self.hold = None
 
     def __call__(self, cmd, yaw):
-        vx, _, wz = (float(c) for c in cmd)
+        vx, vy, wz = (float(c) for c in cmd)
         u = max(-1.0, min(1.0, wz / WZ_MAX))
         if abs(u) > self.dead or self.hold is None:
             self.hold = yaw
@@ -49,6 +53,11 @@ class PadGoal:
         else:
             e = math.atan2(math.sin(self.hold - yaw), math.cos(self.hold - yaw))
             b = max(-self.bmax, min(self.bmax, e))
+        if self.sideback and abs(u) <= self.dead and vx <= self.v_walk:
+            if abs(vy) > self.v_walk:
+                return np.array([0.0, math.copysign(self.glen, vy), b])
+            if vx < -self.v_walk:
+                return np.array([-self.glen, 0.0, b])
         n = self.glen if vx > self.v_walk else 0.0
         return np.array([n * math.cos(b), n * math.sin(b), b])
 
@@ -64,7 +73,7 @@ class ACPNode(hnode.HikingNode):
         self.q0 = dict(zip(c.joints, c.q0))
         self.kp, self.kd = dict(zip(c.joints, c.kp)), dict(zip(c.joints, c.kd))
         self.cam = (a.cam_pitch, a.cam_roll)
-        self.pad_goal = PadGoal(a.v_walk, a.bearing_max, goal_len=a.goal_len)
+        self.pad_goal = PadGoal(a.v_walk, a.bearing_max, goal_len=a.goal_len, sideback=a.pad_sideback)
         self.goal_near = tuple(float(v) for v in a.goal_near.split(",")) if a.goal_near else None
         self.goal_pause = tuple(float(v) for v in a.goal_pause.split(",")) if a.goal_pause else None
         self.pause_until, self.pause_armed = 0.0, True
@@ -222,6 +231,8 @@ def _args(ap):
                     help="SIM EXPERIMENT 'LEN,DIST': walk goal shortened to LEN while the planner map shows a 5 cm+ step up within DIST m "
                          "ahead (2026-11-30). Not for the robot before a sim run and a dry run")
     ap.add_argument("--bearing-max", type=float, default=1.0, help="goal bearing (rad) at full turn stick")
+    ap.add_argument("--pad-sideback", action="store_true", help="lateral / backward stick -> side / back step goals (only for models "
+                    "trained with ACP_PAD_SIDEBACK=1; default off = the old mapping; sim + dry run before live use)")
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--goal-from-pad", action="store_true",
                     help="SIM TEST only: a pad packet's 'goal' (gx, gy, dpsi, as the eval computes it) replaces the stick mapping")

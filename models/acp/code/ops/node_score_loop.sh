@@ -9,6 +9,7 @@
 #   NODE=<login@address> NODE_EVAL=<node eval dir> NODE_RUN=<node run dir> RUN_NAME=s3_all8 bash node_score_loop.sh
 # LABELS: optional "it=label,it=label" (e.g. 23250=pre-restart code).
 set -u
+NODE=${NODE:-$(bash "$(dirname "$(readlink -f "$0")")/../../../../agentic/scripts/node_addr.sh" "${NODE_NAME:-acp8}" 2>/dev/null)}   # address: agentic/config/nodes.local.json (node_addr.sh)
 SRC=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd); W=$(cd "$SRC/../../.." && pwd)
 RN=${RUN_NAME:-s3_all8}; M=${MIRROR:-$HOME/acp_local_runs/node_$RN}
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=20"

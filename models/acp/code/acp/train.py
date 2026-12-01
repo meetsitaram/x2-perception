@@ -25,6 +25,9 @@ from acp import prof as PROF
 from acp import arms as ARMS
 from acp import dist as D                  # multi-GPU switch ACP_DIST=1 (acp/dist.py); off: every D call is the old expression
 from acp import zones as ZONES
+# POOL>
+from acp import pool as POOL               # planner pool redesign ACP_POOL_Q / _BATCH / _ARCHIVE (acp/pool.py); off: old code path
+# <POOL
 from acp.env import DT, AcpEnv, G, W
 
 # Table S6
@@ -212,6 +215,9 @@ def main():
         print(f"[resume] {latest_src} at iteration {it0}, lr {lr:.2e}, mean phase {float(env.phase.mean()):.3f}", flush=True)
     print(f"[env] envs {N} actor {env.actor_dim} critic {env.critic_dim} actions {A}", flush=True)
     pl = popt = replay = None
+    # POOL>
+    pool_arch = None                                             # per-route archive (ACP_POOL_ARCHIVE)
+    # <POOL
     s2_start = it0
     if args.stage >= 2:
         env.csi = False                                           # Stage 2: initial phase U(0, 0.98)
@@ -242,7 +248,23 @@ def main():
         if args.stage == 3 and args.s3_paper:                    # paper stage-3 buffer: types = reference sets + goal families
             ns0 = len(data.set_names)
             clip_type = torch.where(data.is_goal, ns0 + data.goal_family.clamp(min=0), data.clip_set)
+            # POOL>
+            _TR = P.TileReplay                                   # ACP_POOL_Q: the next line builds a QTileReplay (no second buffer)
+            if POOL.Q_ON:
+                P.TileReplay = P.QTileReplay
+            # <POOL
             replay = P.TileReplay(D.split(args.replay), hd, dev, clip_type)
+            # POOL>
+            P.TileReplay = _TR
+            if POOL.Q_ON:                                        # per-route quality key, rank weights, target weights
+                print(f"[pool] ACP_POOL_Q on: per-route Q = contacts + 0.2 x instability, keep {replay.keep} walks per route, "
+                      f"sampling 2^-rank within a route, targets near contact events x{POOL.EV_W}", flush=True)
+                if POOL.ARCHIVE_ON:
+                    pool_arch = POOL.RouteArchive(os.path.join(args.run, "pool_archive"), D.rank, D.world, clip_type, dev)
+                    nl = pool_arch.load()
+                    print(f"[pool] ACP_POOL_ARCHIVE on: best {POOL.ARCH_K} walks per route, rank-local, {nl} walks loaded "
+                          f"({pool_arch.size} samples), archive share of planner samples {POOL.ARCH_SHARE}", flush=True)
+            # <POOL
             replay_names = list(data.set_names) + ["goal_" + f for f in data.goal_families]
             env.paper_s3 = True
             print(f"[stage 3] paper rules on: TileReplay over {int(replay.n_sets)} types ({len(data.goal_families)} goal families), "
@@ -359,8 +381,23 @@ def main():
         env.app_w.lam.update(_as.get("lam", {})); env.app_w.ema.update(_as.get("ema", {}))
     if zsched is not None:
         print(f"[zone] stage {env.zones.stage} (SX {env.zones.SX}, SZ {env.zones.SZ}, W {env.zones.W}); stages {ZONES.STAGES}; auto {ZONES.AUTO}", flush=True)
+    # POOL>
+    if POOL.BATCH_ON and args.stage == 3:                         # route batches, rotated every POOL.ROTATE iterations (iteration-based)
+        env.pool_batch = POOL.RouteBatch(env, seed=args.seed, rank=D.rank)
+        print(f"[pool] ACP_POOL_BATCH on: rotate every {POOL.ROTATE} its, ~{POOL.ENVS_PER_ROUTE:g} envs per route, "
+              f"{POOL.RANDOM_SHARE:g} of goal resets on random routes", flush=True)
+    if POOL.ARCHIVE_ON and pool_arch is None:
+        print("[pool] ACP_POOL_ARCHIVE needs ACP_POOL_Q and the stage-3 paper buffer: archive off", flush=True)
+    # <POOL
     for it in range(it0, args.iters):
         _pt0 = PROF.begin(it)
+        # POOL>
+        if (env.pool_batch is not None or pool_arch is not None) and POOL.rotation_due(it, it0):
+            if pool_arch is not None and it > it0:                # save each route's best walks before the batch changes
+                pool_arch.merge(replay); pool_arch.save()
+            if env.pool_batch is not None:
+                env.pool_batch.rotate(it // POOL.ROTATE)
+        # <POOL
         it_zf = it_zh = None
         it_acc = {}
         it_fam = None                                             # per goal family: episodes, successes, falls, progress, planned-target checks
@@ -541,9 +578,18 @@ def main():
             if D.all_true(replay.size >= D.split(1000)) and not args.freeze_planner:
                 pl.train()
                 pidx = replay.indices(10 * PB)                           # one draw per iteration (balanced or uniform)
+                # POOL>
+                if isinstance(replay, P.QTileReplay):                   # live replay + archive share, per-target weights
+                    pbat = POOL.planner_batch(replay, pool_arch, pidx)
+                # <POOL
                 pstat["upd_share"] = replay.set_share(pidx)
                 for b in range(10):
                     lp, la, lo = P.planner_loss(pl, *replay.take(pidx[b * PB:(b + 1) * PB]))
+                    # POOL>
+                    if isinstance(replay, P.QTileReplay):                # the mixed batch with per-target weights (planner_batch);
+                        sb = slice(b * PB, (b + 1) * PB)                 # replaces the loss above (one extra small forward, no backward)
+                        lp, la, lo = P.planner_loss_w(pl, *(x[sb] for x in pbat[:5]), pbat[5][sb])
+                    # <POOL
                     popt.zero_grad(set_to_none=True); lp.backward(); D.allreduce_grads(pl.parameters()); popt.step()
                     pstat["aff"] += float(la) / 10; pstat["occ"] += float(lo) / 10; pstat["updates"] += 1
                 pl.eval()
@@ -662,6 +708,9 @@ def main():
                          "planner/recorded_episodes": D.total(env.rec.episodes), "planner/recorded_successes": D.total(env.rec.successes),
                          "planner/fed_to_tracker_share": round(ps[2] / max(ps[3], 1.0), 4),
                          "planner/target_vs_reference_m": round(ps[0] / max(ps[1], 1.0), 4)})
+            if getattr(env, "pad", None) is not None and env.rec is not None:   # PAD: pad-driven recorded episodes / successes (all ranks)
+                mrow["planner/recorded_pad_episodes"] = D.total(getattr(env.rec, "pad_ep", 0))
+                mrow["planner/recorded_pad_successes"] = D.total(getattr(env.rec, "pad_succ", 0))
         mrow.update({"err/base_pos_m": round(fa["e_pos"] / STEPS, 5), "err/base_rot_rad": round(fa["e_rot"] / STEPS, 5),
                      "err/joint_pos_rad_mean_abs": round(fa["e_joint"] / STEPS, 5), "err/contact_pos_base_m": round(fa["e_contact_pos"] / STEPS, 5),
                      "err/contact_placement_at_onset_m": round(fa["place_sum"] / max(fa["place_n"], 1.0), 5), "contact_onsets": int(fa["place_n"]),
@@ -690,6 +739,17 @@ def main():
                         mrow[nm + replay_names[i]] = round(float(sh[i]), 4)
             if getattr(replay, "episodic", False):
                 mrow.update({"planner/replay_" + k: v for k, v in replay.stats.items()})
+            # POOL>
+            plg_ = getattr(env.rec, "plog", None)
+            if plg_ is not None and isinstance(replay, P.QTileReplay):   # this rank's pushed walks since start: mean Q, contacts, instability
+                nw_ = max(float(plg_[0]), 1.0)
+                mrow.update({"pool/walks": int(plg_[0]), "pool/q_mean": round(float(plg_[1]) / nw_, 4), "pool/contacts_mean": round(float(plg_[2]) / nw_, 4),
+                             "pool/instability_mean": round(float(plg_[3]) / nw_, 4), "pool/routes_in_replay": len(replay.tile_eps)})
+                if pool_arch is not None:
+                    mrow.update({"pool/" + k: v for k, v in pool_arch.stats.items()})
+                if env.pool_batch is not None:
+                    mrow.update({"pool/batch_" + k: v for k, v in env.pool_batch.stats.items()})
+            # <POOL
         PROF.pop(); mrow.update(PROF.end(_pt0))
         metf.write(json.dumps(D.fix_row(mrow)) + "\n"); metf.flush()
         if tbw is not None and n % args.log_every == 0:

@@ -503,3 +503,15 @@ adds a ring of 10 collision spheres per foot (toe 3, heel 3, side 4; 1.5 cm abov
 terrain foot box, in training (ACP_BOX_SOLREF=0.01, ACP_FOOT_RING=1), eval (eval/x2.py), harvest and the deploy sim; every gate refuses
 a mismatch. Eval / deploy-sim numbers from before this change are not directly comparable (boxes were 0.02, softer; eval and deploy sim
 had no front-of-foot collider at all).
+
+## 2026-11-30 (late) New reference: release pair (s3_v2 23,000) under the current physics (solid courses, floor contact, foot ring)
+Eval agent, desktop; gates passed, no override (realism sha b95e8ccd). Output, scripts and logs: eval/out/baseline_release_20261130/
+(apparatus/, apparatus_table.txt, table.py, run_apparatus.sh; deploy_sim/ from models/acp/code/ops/desk_score_next1.sh).
+Apparatus "ours", 50 seeds 2000-2049, ACP_GOAL_R 0.2, ACP_LOOKAHEAD 0.3 (headline = strict for all; Wilson 95 % CI):
+- perfect maps (acp:ACPHandover): 42 / 50 (71-92 %); falls: 4x4s 7, ramps 1. Pre-change reference was 48-49 / 50: the new contact costs ~6 on the 4x4s.
+- waist student fine_y3_last, clean depth, no delay: 42 / 50 (71-92 %); falls: stairs 4, 4x4s 3, landing 1.
+- fine_y3_last, D435 noise + 60-120 ms delay + hidden mount error (score_delay_dr.sh rel condition): 46 / 50 (81-97 %); falls 4x4s 3, ramps 1.
+  The three are within each other's CIs (50 trials each); clean (no side hit) 0 / 50 in all three.
+Deploy sim (perfect maps, strike perturbation on), grades good / mixed / bad: beams10 square-on walks 1/1/8, 1/1/8, 0/2/8;
+angled 20 deg 0/0/10, 0/1/9; stairs2 risers 1/5/14 of 20; blocks12 1/0/11; map use: occupancy flip share 0.70,
+landing shift mean 3.8 cm (p90 10 cm). Flat 3 walks + turns: see deploy_sim/flat/flat_agg.txt and next1_summary output (finished after this entry).

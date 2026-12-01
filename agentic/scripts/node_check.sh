@@ -6,7 +6,7 @@ python -c "
 import json
 n = json.load(open('agentic/config/nodes.local.json'))
 for k, ip in n['nodes'].items():
-    print(k, ip, n['ssh_user'], n['ssh_key'])
+    print(k, ip, (n.get('logins') or {}).get(k) or n['ssh_user'], (n.get('ssh_keys') or {}).get(k) or n['ssh_key'])   # per-node login / key (acp8)
 " | tr -d '\r' > /tmp/pa_nodes.txt
 while read -r name ip user key; do
   key="${key/#\~/$HOME}"

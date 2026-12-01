@@ -25,6 +25,9 @@ from acp import prof as PROF
 from acp import next_terms as NT    # next-run terms (toe-only contact, capped obstacle reward, turns, stairs down); default off
 from acp import zones as ZONES      # privileged approach-side buffer zones (reward and metrics only; ACP_ZONE)
 from acp import latency as LAT      # late height maps (ACP_MAP_DELAY, off)
+# POOL>
+from acp import pool as POOL        # planner pool redesign: per-route quality, route batches, archive (ACP_POOL_*, off)
+# <POOL
 # PAD>
 from acp import pad_routes as PR     # gamepad-style goal routes (ACP_PAD_ROUTES, off)
 # <PAD
@@ -122,6 +125,9 @@ if PR.ON:                                        # gamepad-style routes: turn-ra
     G["pad_turn"] = PR.W_TURN
     for _k in ("pad", "pad_walk", "pad_stop", "pad_turn_ph", "pad_rate", "pad_v"):
         G["dbg_" + _k] = 0.0
+    if PR.SIDEBACK:                              # side / back step phases (ACP_PAD_SIDEBACK): share of envs, speed toward the target
+        for _k in ("pad_side", "pad_back", "pad_sb_v"):
+            G["dbg_" + _k] = 0.0
 # <PAD
 # Stage-3 paper rules (env.paper_s3 = True, set by the trainer with --s3-paper; state/acp.md 17k):
 S3_SUCC_XY, S3_SUCC_Z = 0.5, 0.1     # success / replay admission: within 0.5 m horizontally and 0.1 m vertically of the goal (Table S4, S5)
@@ -268,6 +274,10 @@ class AcpEnv:
                     if pt_ >= 0:
                         gp[g_] = k_ + 2 * pt_
         self.geom_part = gp
+        # POOL>
+        self.pool_toe = POOL.ring_toe_parts(m, bid, dev) if POOL.Q_ON else None   # foot-ring toe spheres (ACP_POOL_Q contact events)
+        self.F_ring, self.pool_ev, self.pool_batch = None, None, None
+        # <POOL
         self.F_part_xy = torch.zeros(N, 4, device=dev); self.F_part_z = torch.zeros(N, 4, device=dev)
         self.torso = bid("torso_link")
         # arm terms (acp/next_terms.py 8-10): Pico arm library, Pico ranges, forearm bodies, gait-phase state, arm-trunk self-contact
@@ -497,6 +507,12 @@ class AcpEnv:
             oks = (act & ~env0 & ~env1 & (t0 ^ t1) & (armn >= 4) & (armn <= 7)).float()
             ia = w * 2 + (armn.clamp(min=4) - 4) % 2                          # 4, 6 -> left; 5, 7 -> right
             self.F_arm_self = torch.zeros(self.N * 2, device=self.dev).index_add_(0, ia, fn.abs() * oks).view(self.N, 2)
+        # POOL>
+        if getattr(self, "pool_toe", None) is not None:                 # foot-ring toe spheres vs terrain: total contact force per foot
+            rt_ = self.pool_toe[torch.where(env0, g[:, 1], g[:, 0])]
+            okr = (ok & (rt_ >= 0)).float()
+            self.F_ring = torch.zeros(self.N * 2, device=self.dev).index_add_(0, w * 2 + rt_.clamp(min=0), (fz + fxy) * okr).view(self.N, 2)
+        # <POOL
         return Fz, Fxy
 
     def _scan(self, p, R, gx, gy):
@@ -557,6 +573,12 @@ class AcpEnv:
                 picked = torch.where(use_a, pool.gather(1, ka.unsqueeze(-1)).squeeze(-1), clip[gsel])
                 self.rt_stats += torch.stack((use_a.float().sum(), self.rt_fail[picked].sum(), (self.rt_fail[pool] * (w > 0)).sum(-1).div(cnt.float()).sum(), torch.tensor(float(len(gi)), device=self.dev)))
                 clip[gsel] = picked
+        # POOL>
+        if getattr(self, "pool_batch", None) is not None and bool(gsel.any()):   # ACP_POOL_BATCH: most goal resets on batch routes
+            clip = clip.clone()
+            clip[gsel] = self.pool_batch.pick(self.g_fam[ids[gsel]], self.g_level[ids[gsel]], clip[gsel], self.gen,
+                                              rec=(ids[gsel] < self.rec.n) if self.rec is not None else None)
+        # <POOL
         fc_ = getattr(self, "force_clip", None)                    # harvest: the route of each env is fixed (inert unless set)
         if fc_ is not None and bool(gsel.any()):
             clip = clip.clone(); clip[gsel] = fc_[ids[gsel]]
@@ -639,6 +661,10 @@ class AcpEnv:
                 fin = d.goal_wp[cl, (d.goal_n[cl] - 1).clamp(min=0)]
                 d0 = torch.where(gsel, (fin[:, :2] - p[:, :2]).norm(dim=-1), (m.root_p[m.clip_end[cl]][:, :2] - p[:, :2]).norm(dim=-1))
             self.rec.start(ids, cl, d0)                               # source clip, for balanced replay sampling
+            # POOL>
+            if getattr(self, "pool_ev", None) is not None:
+                self.pool_ev.reset(ids[ids < self.rec.n])
+            # <POOL
         # PAD>
         if getattr(self, "pad", None) is not None:                    # gamepad-style route: drawn per episode among eligible goal envs
             cl_ = self.motion.clip_id[self.f[ids]]
@@ -936,6 +962,9 @@ class AcpEnv:
                 pad_.still = torch.where((c_meas[:, :2] > 0.5).all(-1), pad_.still + 1, torch.zeros_like(pad_.still))
                 pay_s, pad_.sc = PR.stop_cap(pad_.sc, pst_, (g_h * g_psi) > 0.5, g_xy > 0.5, pad_.still)
                 pay = torch.where(pst_, pay_s, pay)
+                if PR.SIDEBACK:                                       # side / back phase: slow band, heading held, no yaw rate
+                    psb_ = pad_.sideback()
+                    g_v = torch.where(psb_, PR.slow_term(v_to, speed, pad_.hold - psi, w[:, 2]), g_v)
             # <PAD
             mult = torch.ones_like(g_xy)
             if NT.STABLE_MULT or NT.STABLE_WALK:                      # torso_link roll / pitch / rate, pelvis sideways speed
@@ -1045,6 +1074,10 @@ class AcpEnv:
                 tg["dbg_pad_turn_ph"] = ptn_.float()
                 tg["dbg_pad_rate"] = w[:, 2] * torch.sign(pad_.b) * ptn_.float()
                 tg["dbg_pad_v"] = speed * (pa_ & (pad_.phase == PR.WALK)).float()
+                if PR.SIDEBACK:
+                    tg["dbg_pad_side"] = (pa_ & (pad_.phase == PR.SIDE)).float()
+                    tg["dbg_pad_back"] = (pa_ & (pad_.phase == PR.BACK)).float()
+                    tg["dbg_pad_sb_v"] = v_to * (pa_ & pad_.sideback()).float()
             # <PAD
             if SIDEHIT:
                 foot = ((Fxy[:, :2] - 0.5 * Fz[:, :2] - 20.0) / 100.0).clamp(0.0, 1.0).sum(-1)
@@ -1109,6 +1142,10 @@ class AcpEnv:
         self.c_prev = c_now
         if self.paper_s3 and self.rec is not None:                    # positive mechanical work of the recorded episodes (eviction)
             self.rec.add_work((torch.relu(tau_app * qd).sum(-1) * DT)[: self.rec.n])
+        # POOL>
+        if POOL.Q_ON and self.paper_s3 and self.rec is not None:     # per-walk contact events and stability of the recorded envs
+            self.rec.pool_step(*POOL.step_events(self, Fz, Fxy, c_meas, R, self.rec.n))
+        # <POOL
         clip = m.clip_id[f]
         timeout = (torch.where(gm, self.ep_step >= self.data.goal_T[clip], f >= m.clip_end[clip]) | bad) & ~term   # per-route time (data.goal_T; 750 by default)
         # PAD>

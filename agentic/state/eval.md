@@ -1252,3 +1252,9 @@ HOW TO RESUME (2026-11-15, batch 2)
 - Output: ~/acp_s3_v6/renders/stones_L0_031000/ (table.txt, failures.json, first_off_stone.json, targets_at.txt, clips/*.mp4 + *_sheet.jpg).
 HOW TO RESUME: nothing is running. Scripts are in that folder: run_walks.sh / walk_stones.py (walks), analyse.py, firstgap.py, targets_at.py,
 gapvis.py, render_stones.py + R.sh + queue_renders.sh (renders).
+
+## 2026-11-30 late: release baseline under current physics (eval/out/baseline_release_20261130/, EVAL.md entry same date)
+Apparatus /50: perfect 42, fine_y3_last clean 42, robot-like 46 (all falls mostly 4x4s; clean 0). Deploy sim: beams mostly BAD (8/10 per walk), angled 9-10 BAD, stairs 14/20 BAD, blocks 11/12 BAD.
+Went wrong: deploy-sim set queued ~15 min behind someone's orphan deploy sim (pair_024500 + student, started 16:02); it cleared by itself.
+Open: deploy-sim "final pelvis z ~0.08" at walk ends not checked (fall vs frame) - check with sim_record before quoting falls.
+HOW TO RESUME: unit eval-baseline-desk (systemd --user) finishes the 3 flat walks + next1_summary (marker deploy_sim.DONE); nothing else running.

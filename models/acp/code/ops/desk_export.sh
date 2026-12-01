@@ -5,6 +5,9 @@
 set -e
 D=$1; C=$2; W=$(cd "$(dirname "$0")/../../../.." && pwd); PY=$HOME/acp_local/env/bin/python
 CK=$D/$(ls "$D" | grep tracker_ckpt_ | head -1)
+# ACP_FLAGS_FILE (fresh run, 2026-11-30): the run's env flags file (e.g. <run>/flags.env); sourced so the hand-over check (obs_check)
+# is recorded on the body / contact model the run trained with (ACP_FOOT_RING, ACP_BOX_SOLREF, ...). Unset: unchanged.
+[ -n "${ACP_FLAGS_FILE:-}" ] && { set -a; . <(grep -v "^#" "$ACP_FLAGS_FILE"); set +a; }
 export CUDA_VISIBLE_DEVICES= ACP_PLANT=mc_20261024 ACP_TOOLS_DIR=$HOME/acp_local/tools PYTHONPATH=$C
 export X2_EXCLUDE_PAIRS=$("$PY" -c "import torch,sys; print(torch.load(sys.argv[1], map_location='cpu', weights_only=False).get('x2_exclude_pairs') or '')" "$CK" | tail -1)
 cd "$C"

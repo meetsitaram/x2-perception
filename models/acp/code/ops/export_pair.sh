@@ -7,6 +7,9 @@ set -u
 T=/mnt/filesystem-g4/tracks/acp; PY=$HOME/acp_env/bin/python
 RUN=$1; IT=$2; P=$(printf %06d "$IT"); NAME=$(basename "$RUN"); CK=$RUN/ckpt_$P.pt
 D=${PAIR_OUT:-$T/eval/pair_${NAME}_${P}}; mkdir -p "$D"; [ -f "$D/DONE" ] && exit 0
+# ACP_FLAGS_FILE (fresh run, 2026-11-30): the run's env flags file (e.g. <run>/flags.env); sourced so the hand-over check (obs_check)
+# is recorded on the body / contact model the run trained with (ACP_FOOT_RING, ACP_BOX_SOLREF, ...). Unset: unchanged.
+[ -n "${ACP_FLAGS_FILE:-}" ] && { set -a; . <(grep -v "^#" "$ACP_FLAGS_FILE"); set +a; }
 export CUDA_VISIBLE_DEVICES= ACP_PLANT=mc_20261024
 cd "${ACP_CODE:-$T/code}"
 GR=0.3; case "$NAME" in s3_*) GR=0.2;; esac

@@ -54,6 +54,11 @@ Status: **keep** (part of the method), **experiment** (decide by a measurement, 
 | `PLANNER_INIT` | unset | - | planner weights to start from | 2026-11 | tool |
 | `ACP_SMOKE_PREFILL` | unset | - | smoke-test helper | 2026-11 | tool |
 | `NJMAX` / `NCONMAX` | 450 / 64 | 450 / 64 | constraint and contact buffers per world (supervise.sh) | 2026-11 | keep; raise NJMAX at a restart (nefc overflow warnings) |
+| `ACP_FOOT_RING` | 0 | (fresh run: 1) | ring of collision spheres per foot replaces the terrain foot box (config/sim_realism.yaml contact.foot_ring; gate-enforced) | 2026-11-30 | keep (user "Add them") |
+| `ACP_BOX_SOLREF` | 0.01 with ACP_HF_FIX | (fresh run: 0.01) | solid boxes get the floor's contact stiffness | 2026-11-30 | keep (user "apply same as the floor") |
+| `ACP_PAD_SIDEBACK` | 0 | (fresh run: 1) | side / back step phases in the pad routes (needs ACP_PAD_ROUTES); deploy node.py `--pad-sideback` maps the stick the same way | 2026-11-30 | experiment (judge on deploy-sim pad tests) |
+| `ACP_POOL_Q` / `ACP_POOL_BATCH` / `ACP_POOL_ARCHIVE` | 0 | (fresh run: 1 / 1 / 1) | planner pool: per-route quality ranking, route batches rotated every 250 iterations, persistent per-route archive (docs/PLANNER_POOL_DESIGN.md; stage 3 only) | 2026-12-01 | experiment (user-approved for the Nebius run) |
+| data cfg key `include_family` | absent | (fresh run stage 1-3 cfgs) | one harvested pickle split into equal-share sets by manifest family (acp/data.py load_sets) | 2026-11-30 | keep |
 
 ## Data import (tools/import_extended_v5.py; re-run the import after changing one)
 

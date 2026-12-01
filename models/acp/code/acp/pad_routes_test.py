@@ -75,12 +75,14 @@ def drive(wp, nwp, spawn, yaw0, v=0.4, steps=2500, phases=False, seed=0):
 
 
 def strip(path):
+    """the file without its PAD blocks and the POOL agent's '# POOL>' ... '# <POOL' blocks (planner pool redesign, 2026-11-30 late,
+    off unless ACP_POOL_*): both off = the code before either change."""
     out, skip = [], False
     for l in open(path).read().split("\n"):
         t = l.strip()
-        if t == "# PAD>":
+        if t in ("# PAD>", "# POOL>"):
             skip = True; continue
-        if t == "# <PAD":
+        if t in ("# <PAD", "# <POOL"):
             skip = False; continue
         if not skip:
             out.append(l)

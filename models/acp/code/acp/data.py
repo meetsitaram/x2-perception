@@ -68,12 +68,25 @@ def load_sets(cfg_path: str):
     cfg = json.load(open(cfg_path))
     d = cfg["dir"]
     clips, props, set_of = {}, {}, {}
+    _pkl, _man = {}, {}                                   # one load per file when several sets share it (include_family)
     for si, s in enumerate(cfg["sets"]):
-        data = joblib.load(os.path.join(d, s["pkl"]))
+        pp = os.path.join(d, s["pkl"])
+        data = _pkl[pp] if pp in _pkl else _pkl.setdefault(pp, joblib.load(pp))
         pr = json.load(open(os.path.join(d, s["props"]))) if s.get("props") else {}
         sh = np.array(list(s.get("shift", [0.0, 0.0])) + [0.0])
         dropped = 0
+        # family split (fresh run 2026-11-30, LAUNCH agent): "include_family": [...] keeps only the clips whose family in the
+        # manifest.json beside the props file (or "manifest") is listed, so one harvested pickle can be several equal-share sets.
+        # Without the key nothing changes. The set name (logs / metrics) becomes "<pkl>@<first family>".
+        fam_of = None
+        if s.get("include_family"):
+            mp = s.get("manifest") or os.path.join(os.path.dirname(os.path.join(d, s["props"])), "manifest.json")
+            if mp not in _man:
+                _man[mp] = {c_["clip"]: c_.get("family") for c_ in json.load(open(mp))["clips"]}
+            fam_of = _man[mp]
         for name, c in data.items():
+            if fam_of is not None and fam_of.get(name) not in s["include_family"]:
+                continue
             # style filter (data set 2e, 2026-11-12): drop clips whose name contains one of the words (case-insensitive)
             if s.get("exclude_name") and any(w in name.lower() for w in s["exclude_name"]):
                 dropped += 1
@@ -172,7 +185,7 @@ class Dataset:
             w += mult * float(s["weight"]) * ln / ln.sum().clamp(min=1)
         self.clip_w = w / w.sum()
         self.clip_set = sid
-        self.set_names = [s["pkl"].replace(".pkl", "") for s in cfg["sets"]]
+        self.set_names = [s["pkl"].replace(".pkl", "") + ("@" + s["include_family"][0] if s.get("include_family") else "") for s in cfg["sets"]]
         self.grounded = self._ground([si for si, s in enumerate(cfg["sets"]) if s.get("ground_stance")])
         self.armfix = self._armfix(cfg, os.path.dirname(os.path.abspath(cfg_path)))
         self._goals(cfg)
@@ -203,6 +216,9 @@ class Dataset:
         self.is_goal = torch.zeros(C, dtype=torch.bool, device=dev)
         gt = cfg.get("_goal_tiles")
         self.goal_families = list(gt["families"]) if gt else []
+        # defined without goal tiles too (fresh run 2026-11-30): env.step reads goal_T[clip] under torch.where for every env, so a
+        # stage-1 / stage-2 cfg without goal tiles crashed at the first step (AttributeError 'goal_T'; found by ops_g8/fresh/cpu_smoke.sh)
+        self.goal_T = torch.full((C,), 750, dtype=torch.long, device=dev)
         if not gt:
             return
         by = {f"s{len(cfg['sets']) - 1}/{t['name']}": t for t in gt["tiles"]}

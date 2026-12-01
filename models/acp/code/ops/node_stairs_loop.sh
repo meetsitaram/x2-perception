@@ -5,6 +5,7 @@
 # models/acp/all8_progress_stairs.png (release baseline: models/acp/stairs/baseline_release). Shares the deploy-sim flock.
 #   RUN_NAME=s3_all8 LABELS="23250=pre-restart code" bash node_stairs_loop.sh
 set -u
+NODE=${NODE:-$(bash "$(dirname "$(readlink -f "$0")")/../../../../agentic/scripts/node_addr.sh" "${NODE_NAME:-acp8}" 2>/dev/null)}   # address: agentic/config/nodes.local.json (node_addr.sh)
 SRC=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd); W=$(cd "$SRC/../../.." && pwd)
 RN=${RUN_NAME:-s3_all8}; M=${MIRROR:-$HOME/acp_local_runs/node_$RN}
 export STAIRS_MD=$W/models/acp/all8_stairs.md PLOT_PREFIX=$W/models/acp/all8_progress
