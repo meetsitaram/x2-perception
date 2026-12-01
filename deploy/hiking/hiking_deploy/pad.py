@@ -273,17 +273,51 @@ class ZmqPad(Gamepad):
             return (v + 1.0) / 2.0 if n.startswith("TRIGGER") else v      # triggers rest at -1 on the raw joystick
         return btn, ax
 
+
+class Burst(Script):
+    """SIM EXPERIMENT (user, 2026-11-30: "game pad stick off and on for a short burst to make the robot slow down before the
+    obstacles ... don't make it fully stop, just make it slow down"): the script's stick, but each time the ground-truth pelvis
+    (bridge ZMQ robot_pose, :5570) first comes within DIST m of a beam (x positions BEAMS), the stick goes to 0 for T s and back.
+    The pad's ramp (ACC_V) means the stick passes the walk threshold only near the end of T: a short slow-down, not a stop."""
+
+    def __init__(self, path, dist, T, beams, port=5570):
+        super().__init__(path)
+        import zmq
+        self.s = zmq.Context.instance().socket(zmq.SUB)
+        self.s.setsockopt(zmq.CONFLATE, 1); self.s.setsockopt(zmq.SUBSCRIBE, b"robot_pose")
+        self.s.connect("tcp://127.0.0.1:%d" % port)
+        self.dist, self.T, self.beams, self.done_b, self.until, self.x = dist, T, list(beams), set(), 0.0, None
+        self.log = []
+
+    def poll(self, fire):
+        cur = dict(super().poll(fire))
+        if self.s.poll(0):
+            p = json.loads(self.s.recv().split(b" ", 1)[1]); self.x = float(p["pelvis_qpos_wxyz"][0])
+        now = time.monotonic()
+        if self.x is not None:
+            for k, bx in enumerate(self.beams):
+                if k not in self.done_b and bx - self.dist <= self.x < bx:
+                    self.done_b.add(k); self.until = now + self.T
+                    self.log.append("burst at beam %d (pelvis x %.2f, %.2f m before)" % (k + 1, self.x, bx - self.x))
+                    print(self.log[-1], flush=True)
+        if now < self.until:
+            cur["vx"] = 0.0
+        return cur
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--source", choices=("gamepad", "terminal", "script", "zmq"), default="gamepad",
+    ap.add_argument("--source", choices=("gamepad", "terminal", "script", "zmq", "burst"), default="gamepad",
                     help="zmq: the robot's pad via SONIC's PC2 pad daemon (it keeps the Bluetooth pairing and the ritual)")
     ap.add_argument("--script")
+    ap.add_argument("--burst", default="0.8,1.0", help="burst source: DIST,T (m before a beam, s of stick off)")
+    ap.add_argument("--burst-beams", default=",".join("%.1f" % (1.0 + 1.5 * k) for k in range(10)), help="beam x positions (m)")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=5690)
     a = ap.parse_args()
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setblocking(False)
-    src = (Script(a.script) if a.source == "script" else Terminal() if a.source == "terminal"
+    src = (Burst(a.script, *[float(v) for v in a.burst.split(",")], [float(v) for v in a.burst_beams.split(",")]) if a.source == "burst"
+           else Script(a.script) if a.source == "script" else Terminal() if a.source == "terminal"
            else ZmqPad() if a.source == "zmq" else Gamepad())
     tty = a.source == "terminal"
     if tty:
@@ -298,7 +332,7 @@ def main():
                 try: os.remove(RESET_FLAG)
                 except OSError: pass
                 fire.add("reset")
-            if (a.source == "script" and src.done()) or getattr(src, "quit", False):
+            if (a.source in ("script", "burst") and src.done()) or getattr(src, "quit", False):
                 break
             tgt = dict(vx=cur["vx"], vy=cur["vy"], wz=cur["wz"])
             if not cur["deadman"] or cur["estop"]:

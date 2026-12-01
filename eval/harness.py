@@ -29,6 +29,7 @@ import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import x2 as X  # noqa: E402
+import strike_phys  # noqa: E402
 from adapters.base import Adapter, Command, View  # noqa: E402
 from apparatus import Apparatus  # noqa: E402
 
@@ -130,6 +131,7 @@ def load_adapter(name: str, checkpoint=None) -> Adapter:
 class Trial:
     def __init__(self, x: X.X2, app: Apparatus | None, adapter: Adapter, nominal_mass, nominal_inertia):
         self.x, self.m, self.app, self.adapter = x, x.model, app, adapter
+        solid_gate(self.m, app)                         # refuses a course with a height-field obstacle (user 2026-11-30)
         self.d = mujoco.MjData(self.m)
         self.view = View(x, self.d, app)
         self.pelvis = self.m.body("pelvis").id
@@ -164,7 +166,10 @@ class Trial:
             a, dv = float(rng.uniform(0, 2 * math.pi)), float(rng.uniform(*protocol["push_dv"]))
             pushes.append((t, dv * math.cos(a), dv * math.sin(a)))
         self.pushes, self.rand = pushes, r
+        _keep = strike_phys.keep_friction(m)
         m.geom_friction[:, 0] = r["friction"]              # MuJoCo takes the larger of the two geoms', so all get it
+        strike_phys.keep_friction(m, _keep)                 # DIAGNOSIS (default: no such geoms): 4x4 face plates keep their own
+        self._strike = strike_phys.Pert(seed)
         m.body_mass[:] = self.mass0 * r["mass_scale"]
         m.body_inertia[:] = self.inertia0 * r["mass_scale"]
         k = (m.body_mass[self.torso] + r["torso_payload"]) / m.body_mass[self.torso]
@@ -222,6 +227,12 @@ class Trial:
             if r[0] <= x <= r[2] and r[1] <= y <= r[3]:
                 return z["cls"]
         return "other"
+
+    def _face_top(self, x, y):
+        if self.app is None:
+            return 0.0
+        i, j = self.app.cell(x, y)
+        return float(self.app.grid[max(i - 3, 0):i + 4, max(j - 3, 0):j + 4].max())
 
     def _relief(self, x, y):
         if self.app is None:
@@ -506,6 +517,8 @@ class Trial:
                     v6 = np.zeros(6)
                     mujoco.mj_objectVelocity(m, d, mujoco.mjtObj.mjOBJ_XBODY, body, v6, 0)
                     spd = float(math.hypot(v6[3], v6[4]))
+                    if self._strike.on and (nz < SIDE_NZ):
+                        self._strike.maybe(self, body, c.pos, fw, v6, cls, self._face_top(c.pos[0], c.pos[1]))
                     self._agg(agg, "foot_side", side, fw, fn, c.pos, dict(on="wall" if on_wall else "terrain", cls=cls, nz=round(nz, 2),
                               swing=bool(self.load[body] < STANCE_ON or spd > 0.3), foot_speed=round(spd, 2)))
             elif group in ("shin", "knee", "thigh"):
@@ -577,6 +590,7 @@ class Trial:
                     self.push_done.append(float(d.time))
                     d.qvel[0] += vx
                     d.qvel[1] += vy
+                self._strike.apply(m, d)
                 mujoco.mj_step(m, d)
                 trunk |= self._contacts()
             self._beams()
@@ -983,6 +997,42 @@ def kinematic(app: Apparatus, out: pathlib.Path, speed=0.6):
     return res
 
 
+_SOLID_OK = {}
+
+
+def solid_gate(m, app, record=None):
+    """the course about to be simulated (the compiled model: what the robot walks on) must have every obstacle solid: no step of a
+    colliding height field outside a box (config/sim_realism.yaml solid_obstacles; eval/solid_course.py builds them). Raises
+    sim_realism.RealismError (main exits 3); the only way past is the printed SIM_REALISM_OVERRIDE="solid_obstacles=off"."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config"))
+    import sim_realism as SR
+    key = (id(m), getattr(app, "name", None))
+    if key in _SOLID_OK:
+        return _SOLID_OK[key]
+    import phys_floor
+    if app is not None and phys_floor.mode() != "solid_prims":
+        msg = ("eval course %s: PHYS_FLOOR=%s is not the solid-obstacle physics (eval/solid_course.py; old cell boxes / raw raster lose "
+               "rotated edges)" % (getattr(app, "name", None), phys_floor.mode()))
+        if not SR.solid_override():
+            SR.write_record(record, dict(entry="eval_solid", course=getattr(app, "name", None), phys_floor=phys_floor.mode(), passed=False))
+            raise SR.RealismError("sim realism refused: " + msg + ". Override: " + SR.SOLID_OVERRIDE_HINT)
+        SR._red("SIM REALISM OVERRIDE: " + msg)
+    n = SR.check_mjcf_scene(m, record=record, label="eval course %s" % (getattr(app, "name", None) or "flat"))
+    _SOLID_OK[key] = n
+    return n
+
+
+def _sim_realism(out):
+    """config/sim_realism.yaml must load (user 2026-11-30, every sim); its sha256 goes into the run's output folder. The course
+    geometry is audited by solid_gate() on the compiled model (every Trial; main exits 3 on refusal)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config"))
+    import sim_realism as SR
+    try:
+        return SR.require("eval_harness", {}, record=os.path.join(out, "realism.txt"))
+    except SR.RealismError as e:
+        print("\033[1;31m%s\033[0m" % e, flush=True); sys.exit(3)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--adapter", default="zero")
@@ -1000,6 +1050,7 @@ def main():
                     "partial.json and exit with code 3; run the same command again to continue")
     ap.add_argument("--label", default=None, help="a line for the summary and render labels (what this run is)")
     a = ap.parse_args()
+    os.makedirs(a.out, exist_ok=True); _sim_realism(a.out)
     import memcap
     memcap.guard(cap_gb=6, need_free_gb=12, low_priority=True)
     out = pathlib.Path(a.out)
@@ -1009,6 +1060,11 @@ def main():
         return
     adapter = load_adapter(a.adapter, a.checkpoint)
     x = X.build(app, adapter.plant(X.joint_names_of(X.robot_dir() / "mjcf" / "x2_ultra.xml")))
+    import sim_realism as SR
+    try:
+        solid_gate(x.model, app, record=os.path.join(a.out, "realism.txt"))
+    except SR.RealismError as e:
+        print("\033[1;31m%s\033[0m" % e, flush=True); sys.exit(3)
     trial = Trial(x, app, adapter, x.model.body_mass.copy(), x.model.body_inertia.copy())
     protocol = RANDOM if a.protocol == "randomised" else NOMINAL
     (out / "traj").mkdir(parents=True, exist_ok=True)

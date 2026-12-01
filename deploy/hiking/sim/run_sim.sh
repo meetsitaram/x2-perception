@@ -28,6 +28,12 @@ NAME=x2hiking
 ACP_DIR="${ACP_DIR:-$HOME/projects/x2-perception/release/ckpt/acp}"
 ACP_STUDENT="$(readlink -f "${ACP_STUDENT:-$REPO/models/acp_depth/runs/fine_v3/student.pt}")"
 SCENE=park; VIEWER=1; PAD=gamepad; DEPTH=sim; POLICY=hiking
+# sim default (user, 2026-11-29): the robot stands up and the policy starts at launch and after every reset, so the pad can drive
+# at once; ACP_NODE_ARGS= (set, empty) restores the damped start with the L1+L2+R1+R2 / Y ritual
+export ACP_NODE_ARGS="${ACP_NODE_ARGS---assist-on-start}"
+# sim realism defaults (user, 2026-11-29): solid 4x4 boxes (SIM_SOLID_BEAMS, make_scene.py; a scene built before 2026-11-29 has
+# height-field 4x4s: move scenes/<name> aside to rebuild), the training's strike perturbation (SIM_STRIKE_PERT, SIM_STRIKE_P 0.4, SIM_STRIKE_RELEASE 1: let go when the foot slides / is pushed up the face,
+# bridge_run.py) and the camera delay measured on the robot (SIM_DEPTH_LATENCY_MS 80; the student's own time comes on top)
 # Our apparatus is drawn (and collides) as its CAD model with its real materials when a current export is there
 # (models/acp_depth/runs/park_app: plywood, cedar rails, door, gantry); the eval's wall boxes in one stretched wood texture looked
 # wrong (user, 2026-11-28: "apparatus texture is completely messed up"). APPARATUS_MODEL=eval PA_APPARATUS_DIR=... restores the boxes.
@@ -80,8 +86,20 @@ docker ps -q --filter "name=^${NAME}(_view|_web)?$" | grep -q . && { echo "stack
 RD="$GWBC/gear_sonic/data/assets/robot_description"
 S="$DEP/logs/$(date +%Y%m%d_%H%M%S)"; mkdir -p "$S"
 SC="$HERE/scenes/$SCENE"
+# sim realism (config/sim_realism.yaml; user 2026-11-30 "make it a hard requirement"): this run's settings must equal the config's;
+# deviate only with SIM_REALISM_OVERRIDE="key=value,..." (printed in red, recorded in $S/realism.txt with the config's sha256)
+python3 "$REPO/config/sim_realism.py" check deploy_sim deploy_sim_enabled=$([ "${SIM_STRIKE_PERT:-1}" = 1 ] && echo true || echo false) \
+  deploy_sim_p="${SIM_STRIKE_P:-0.4}" deploy_sim_release=$([ "${SIM_STRIKE_RELEASE:-1}" = 1 ] && echo true || echo false) deploy_sim_depth_latency_ms="${SIM_DEPTH_LATENCY_MS:-80}" \
+  solid_beams=$([ "${SIM_SOLID_BEAMS:-1}" = 1 ] && echo true || echo false) --record "$S/realism.txt" || exit 3
+# HARD refusal (user 2026-11-30: "How did the deploy sim go past that hard requirement check??" - it only printed a note for scenes
+# built before the gate). The exact scene.xml about to be loaded is audited on EVERY launch (no trust in an old record): any
+# height-field step outside a solid box, a source object without collision geometry (objects.json) or a lost tilt refuses the run (exit 3). Only SIM_REALISM_OVERRIDE="solid_obstacles=off" lets it through, printed in red.
+if [[ -f "$SC/scene.xml" ]]; then
+  "${PAD_PYTHON:-$GWBC/.venv/bin/python}" "$REPO/config/sim_realism.py" scene "$SC/scene.xml" --record "$S/realism.txt" || {   # needs mujoco (system python3 has none: refused every scoring run 2026-11-30)
+    echo -e "\e[31mREFUSED: scene $SCENE has obstacles that are not solid (see $S/realism.txt). Rebuild it with make_scene.py.\e[0m" >&2; exit 3; }
+fi
 DOCK=(docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$HOME:$HOME" -w "$DEP"
-      -e PA_ROBOT_DIR="$RD" -e PA_APPARATUS_DIR="$PA_APPARATUS_DIR" -e PA_TERRAIN_DIR="$TP/terrains/extended_v1" -e APPARATUS_MODEL -e PA_TERRAIN_V4K -e PARK_LEVEL -e PARK_LOOSE --memory "${SIM_MEM:-20g}")
+      -e PA_ROBOT_DIR="$RD" -e PA_APPARATUS_DIR="$PA_APPARATUS_DIR" -e PA_TERRAIN_DIR="$TP/terrains/extended_v1" -e APPARATUS_MODEL -e PA_TERRAIN_V4K -e PARK_LEVEL -e PARK_LOOSE -e SIM_SOLID_BEAMS --memory "${SIM_MEM:-20g}")
 if [[ ! -f "$SC/scene.xml" ]]; then
   echo "[1/3] building scene '$SCENE' ..."
   "${DOCK[@]}" "$IMAGE" python3 "$HERE/make_scene.py" --scene "$SCENE" --out "$SC" > "$S/scene.log" 2>&1 \
@@ -105,7 +123,7 @@ fi
 echo "[2/3] container: bridge + depth + deploy (logs $S)"
 ROSENV=(-e ROS_DOMAIN_ID=73 -e ROS_LOCALHOST_ONLY=1 -e ROS_LOG_DIR="$S/ros" -e PYTHONUNBUFFERED=1 -e PYTHONPATH="$DEP:$REPO/deploy/acp:$PYDEPS")
 # each process logs its exit code to exits.log (on 2026-11-15 a viewer crash took the whole stack down twice, unexplained)
-"${DOCK[@]}" -d --name "$NAME" --network host --ipc shareable "${ROSENV[@]}" -e HIKING_DEBUG -e BRIDGE_IMU -e BRIDGE_START -e BRIDGE_SPAWN -e ACP_NODE_ARGS -e ACP_TRUTH -e ACP_RELAY -e DEPTH="$DEPTH" \
+"${DOCK[@]}" -d --name "$NAME" --network host --ipc shareable "${ROSENV[@]}" -e HIKING_DEBUG -e BRIDGE_IMU -e BRIDGE_START -e BRIDGE_SPAWN -e ACP_NODE_ARGS -e ACP_TRUTH -e ACP_RELAY -e SIM_STRIKE_PERT -e SIM_STRIKE_P -e SIM_STRIKE_RELEASE -e SIM_STRIKE_SEED -e SIM_DEPTH_LATENCY_MS -e SIM_RECORD -e DEPTH="$DEPTH" \
   -e POLICY="$POLICY" -e ACP_DIR="$ACP_DIR" -e ACP_STUDENT="$ACP_STUDENT" -e CAM_PITCH="${CAM_PITCH:-0}" -e CAM_ROLL="${CAM_ROLL:-0}" "$IMAGE" bash -c '
     source /opt/ros/humble/setup.bash && source /ros2_ws/install/setup.bash
     S="$1"; shift; SC="$1"; shift; MODEL="$1"; shift; GWBC="$1"; shift; RD="$1"; shift
@@ -114,7 +132,7 @@ ROSENV=(-e ROS_DOMAIN_ID=73 -e ROS_LOCALHOST_ONLY=1 -e ROS_LOG_DIR="$S/ros" -e P
       --imu-from ${BRIDGE_IMU:-torso} ${BRIDGE_START:---init-pose stand_settled --no-elastic-band} --no-scene-zmq --no-hand-zmq &
     sleep 4
     if [[ "$POLICY" == acp ]]; then
-      run depth python3 "'"$REPO"'/deploy/acp/sim/acp_depth_pub.py" --scene "$SC/scene.xml" --cam-pitch "$CAM_PITCH" --cam-roll "$CAM_ROLL" ${ACP_TRUTH:+--truth-scans} &
+      run depth python3 "'"$REPO"'/deploy/acp/sim/acp_depth_pub.py" --scene "$SC/scene.xml" --cam-pitch "$CAM_PITCH" --cam-roll "$CAM_ROLL" --latency-ms "${SIM_DEPTH_LATENCY_MS:-80}" ${ACP_TRUTH:+--truth-scans} &
       if [[ -n "$ACP_RELAY" ]]; then   # the C++ command relay (deploy/acp/robot/cmd_relay, built in ws_sim) writes the bus
         run relay "'"$REPO"'/deploy/acp/robot/cmd_relay/ws_sim/install/x2p_cmd_relay/lib/x2p_cmd_relay/x2p_cmd_relay" &
         RELAY_ARGS="--relay-prefix /x2p/relay"
@@ -127,7 +145,7 @@ ROSENV=(-e ROS_DOMAIN_ID=73 -e ROS_LOCALHOST_ONLY=1 -e ROS_LOG_DIR="$S/ros" -e P
     fi
     trap "echo \"\$(date +%T) container got TERM/INT\" >> \"$S/exits.log\"; kill 0" TERM INT; wait' _ "$S" "$SC" "$MODEL" "$GWBC" "$RD" > "$S/container.id"
 if (( VIEW )); then   # the viewer in a container of its own: its crash can never stop the robot; it reopens after a crash
-  "${DOCK[@]}" -d --name "${NAME}_view" --network host --ipc "container:$NAME" --runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all -e NVIDIA_DRIVER_CAPABILITIES=all \
+  "${DOCK[@]}" -d --name "${NAME}_view" --network host --ipc "container:$NAME" --runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all -e NVIDIA_DRIVER_CAPABILITIES=all -e WEB_VIEW_CAM \
     "${ROSENV[@]}" "${X11[@]}" -w "$HERE" "$IMAGE" bash -c '
       source /opt/ros/humble/setup.bash && source /ros2_ws/install/setup.bash
       until python3 mirror_view.py --scene "$2/scene.xml" >> "$1/viewer.log" 2>&1; do
@@ -137,7 +155,7 @@ fi
 # deploy/hiking/sim/spawn_page.py shows it beside the map). WEB_VIEW=0 leaves it out.
 if [[ "${WEB_VIEW:-1}" == 1 ]]; then
   "${DOCK[@]}" -d --name "${NAME}_web" --network host --ipc "container:$NAME" --runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all -e NVIDIA_DRIVER_CAPABILITIES=all \
-    -e MUJOCO_GL=egl "${ROSENV[@]}" -w "$HERE" "$IMAGE" bash -c '
+    -e MUJOCO_GL=egl -e WEB_VIEW_CAM "${ROSENV[@]}" -w "$HERE" "$IMAGE" bash -c '
       source /opt/ros/humble/setup.bash && source /ros2_ws/install/setup.bash
       until python3 web_view.py --scene "$2/scene.xml" >> "$1/web_view.log" 2>&1; do
         echo "$(date +%T) web view crashed ($?), restarting" >> "$1/exits.log"; sleep 2; done' _ "$S" "$SC" > /dev/null

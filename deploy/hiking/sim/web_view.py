@@ -14,6 +14,7 @@ import argparse
 import io
 import json
 import math
+import os
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -52,6 +53,8 @@ def main():
     cam = mujoco.MjvCamera()
     cam.type, cam.trackbodyid = mujoco.mjtCamera.mjCAMERA_TRACKING, mir.m.body("pelvis").id
     cam.distance, cam.elevation, cam.azimuth = 3.5, -15.0, 150.0
+    SIDE = os.environ.get("WEB_VIEW_CAM", "") == "side"
+    side = mujoco.MjvCamera(); side.type = mujoco.mjtCamera.mjCAMERA_FREE
     frame = [b""]; cond = threading.Condition(); touched = [0.0]; lock = threading.Lock()
     ray_groups = np.zeros(6, np.uint8); ray_groups[4] = ray_groups[5] = 1   # terrain and walls
     ray_gid = np.zeros(1, np.int32); pelvis_body = mir.m.body("pelvis").id
@@ -121,7 +124,14 @@ def main():
                     cam.distance = max(0.7, hit - 0.25)
                     if hit < 1.6 and not (rx or ry):
                         cam.elevation = float(max(cam.elevation - 40.0 * dt, -70.0))     # squeezed: rise above the obstacle
-            ren.update_scene(mir.d, camera=cam, scene_option=opt)
+            if SIDE and mir.root is not None:     # WEB_VIEW_CAM=side: locked on the robot's right side at foot height (2026-11-30)
+                w, qx, qy, qz = mir.root[3:7]
+                yaw = math.degrees(math.atan2(2 * (w * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz)))
+                side.lookat[:] = [mir.root[0], mir.root[1], mir.root[2] - 0.55]      # foot height under the pelvis (follows a ramp)
+                side.azimuth, side.elevation, side.distance = yaw + 90.0, -5.0, 1.3   # looking along the robot's left: from its right side
+                ren.update_scene(mir.d, camera=side, scene_option=opt)
+            else:
+                ren.update_scene(mir.d, camera=cam, scene_option=opt)
             cam.distance = want
         last = t
         buf = io.BytesIO(); Image.fromarray(ren.render()).save(buf, "JPEG", quality=78)

@@ -136,7 +136,7 @@ function camq(q){fetch('http://localhost:8768/cam?'+q).catch(()=>{});}
 // the picture is one long motion-JPEG request: if it ends (sim restarted, a reset, the page opened before the sim) the <img>
 // stays blank for good, so it is asked for again whenever it has no picture (2026-11-28: the user's view went blank)
 const vw=document.getElementById('view');function review(){vw.src='http://localhost:8768/stream?t='+Date.now();}
-vw.onerror=()=>setTimeout(review,1000);setInterval(()=>{if(!vw.complete||vw.naturalWidth===0)review();},3000);
+vw.onerror=()=>setTimeout(review,1000);setInterval(()=>{if(vw.naturalWidth===0)review();},3000);  // not !vw.complete: a live motion-JPEG <img> never completes, so that reloaded the stream every 3 s (black flicker, 2026-11-29)
 fetch('/meta').then(r=>r.json()).then(m=>{M=m;document.getElementById('sc').textContent=m.scene;cv.width=m.w;cv.height=m.h;img.onload=draw;img.src='/map.png?v='+m.w+'x'+m.h+'_'+Date.now();});
 setInterval(()=>fetch('http://localhost:8768/state').then(r=>r.text()).then(t=>{const p=t.split('|');document.getElementById('state').textContent='Robot state: '+p[0]+(p[1]?'  ('+p[1]+')':'');}).catch(()=>{document.getElementById('state').textContent='Simulator picture not available (is the sim running?)';}),1000);
 setInterval(()=>fetch('/pose').then(r=>r.json()).then(p=>{pose=p.x===undefined?null:p;draw();}).catch(()=>{}),1000);

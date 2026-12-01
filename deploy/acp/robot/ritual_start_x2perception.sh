@@ -18,6 +18,10 @@ X2P=/home/run/x2-perception
 # the camera moves between the two brackets for comparison walks). The student follows the mount: models/student_<mount>.onnx
 # when it exists, else models/student.onnx. A student on the wrong mount draws a wrong map.
 X2P_CAM_MOUNT="${X2P_CAM_MOUNT:-$(cat "$HOME/.x2p_cam_mount" 2>/dev/null || echo waist)}"
+# Walk goal length for stick forward (2026-11-30 test: 0.9 made the pair's approach to a 4x4 cleaner in sim): the one-word file
+# ~/.x2p_goal_len, else 1.0 (as trained)
+GOAL_LEN="$(cat "$HOME/.x2p_goal_len" 2>/dev/null || echo 1.0)"
+case "$GOAL_LEN" in 0.[5-9]*|1|1.0) ;; *) GOAL_LEN=1.0 ;; esac
 case "$X2P_CAM_MOUNT" in waist|chest) ;; *) X2P_CAM_MOUNT=waist ;; esac
 export X2P_CAM_MOUNT
 LOG=$X2P/log/ritual_fired.log
@@ -83,7 +87,7 @@ echo "$(date +%F_%T) GATE PASSED" >> $LOG
 
 if [ $DRY = 1 ]; then
   start_tmux x2p_deploy "$ROSENV && cd $X2P/deploy/acp && $PY -m acp_deploy.node --acp $ACP --student $STUDENT --no-publish \
-    --cam-pitch $CAM_PITCH --cam-roll $CAM_ROLL --accel $ACCEL --blackbox $X2P/log/blackbox --relay-prefix /x2p/relay --imu-on-pelvis 2>&1 | tee -a $X2P/log/deploy.log"
+    --cam-pitch $CAM_PITCH --cam-roll $CAM_ROLL --accel $ACCEL --blackbox $X2P/log/blackbox --relay-prefix /x2p/relay --imu-on-pelvis --goal-len $GOAL_LEN 2>&1 | tee -a $X2P/log/deploy.log"
   start_tmux x2p_face "bash $X2P/deploy/acp/robot/face_depth_feed.sh >> $X2P/log/face.log 2>&1"
   echo "$(date +%F_%T) DRY RUN: MC left running, node observe-only" >> $LOG; rumble 0.5 300 1 0; exit 0
 fi
@@ -132,7 +136,7 @@ else
 fi
 rm -f /dev/shm/x2p_start                      # no stale start request for the new node
 start_tmux x2p_deploy "$ROSENV && cd $X2P/deploy/acp && $PY -m acp_deploy.node --acp $ACP --student $STUDENT --assist-on-start \
-  --cam-pitch $CAM_PITCH --cam-roll $CAM_ROLL --accel $ACCEL --blackbox $X2P/log/blackbox --relay-prefix /x2p/relay --imu-on-pelvis --start-file /dev/shm/x2p_start 2>&1 | tee -a $X2P/log/deploy.log"
+  --cam-pitch $CAM_PITCH --cam-roll $CAM_ROLL --accel $ACCEL --blackbox $X2P/log/blackbox --relay-prefix /x2p/relay --imu-on-pelvis --goal-len $GOAL_LEN --start-file /dev/shm/x2p_start 2>&1 | tee -a $X2P/log/deploy.log"
 start_tmux x2p_face "bash $X2P/deploy/acp/robot/face_depth_feed.sh >> $X2P/log/face.log 2>&1"
 rumble 1.0 400 2 250
 echo "$(date +%F_%T) LIVE: node started (limp, then the assist)" >> $LOG

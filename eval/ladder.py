@@ -131,14 +131,20 @@ def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, bac
             if "box_mass" in z.files and float(z["box_mass"][k]) > 0:      # a loose object: its own body with this mass (eval/x2.py)
                 boxes[-1].update(mass=float(z["box_mass"][k]), friction=float(z["box_friction"][k]), cls="loose",
                                  shape="cylinder" if int(z["box_shape"][k]) == 1 else "box")
-    wedge_pts = []
+    wedge_pts, src_meshes = [], []
     mlab = [labels[int(v)] for v in z["mesh_label"]]
     for mth in range(int(z["mesh_start"][i]), int(z["mesh_start"][i + 1])):
         c, h = z["mesh_aabb_center"][mth].astype(float), z["mesh_aabb_half"][mth].astype(float)
         if mlab[mth].startswith("wedge"):
             wedge_pts += [c - h, c + h]
-        if not bool(z["mesh_in_raster"][mth]) and int(z["mesh_role"][mth]) > 0:     # a cylinder, stone or bush: its box
-            boxes.append(dict(center=c.tolist(), half=np.maximum(h, 1e-3).tolist(), quat=[1.0, 0, 0, 0], geom=-1, label=mlab[mth] + " (mesh as its box)", cls=None))
+        if not bool(z["mesh_in_raster"][mth]) and int(z["mesh_role"][mth]) > 0:     # a cylinder, stone or bush: solid boxes with its
+            # full rotation (eval/solid_course.mesh_prims; until 2026-11-30 its upright bounding box, which lost every tilt)
+            import solid_course as SC
+            v_ = z["mesh_vertices"][z["mesh_vert_start"][mth]:z["mesh_vert_start"][mth + 1]].astype(float)
+            for c_, h_, q_ in SC.mesh_prims(v_, mlab[mth], {}, in_raster=False, ground=-1e9) or []:
+                boxes.append(dict(center=list(c_), half=np.maximum(h_, 1e-3).tolist(), quat=list(q_), geom=-1, label=mlab[mth] + " (mesh as solid boxes)", cls=None))
+        elif bool(z["mesh_in_raster"][mth]):                                         # drawn in the walk raster: a solid in the physics
+            src_meshes.append((z["mesh_vertices"][z["mesh_vert_start"][mth]:z["mesh_vert_start"][mth + 1]].astype(float), mlab[mth]))
     zones = []
     for cls, pts in (("stair", stair_pts), ("wedge", wedge_pts)):
         if pts:
@@ -232,6 +238,21 @@ def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, bac
         course.scan_grid = sg
         course.scan_height = lambda x, y: sg[course.cell(x, y)]
         extra["scan"] += "; tops from height_top (overhanging boards)"
+    # solid physics (eval/solid_course.py, 2026-11-30): what the source draws into the raster (boxes, meshes) becomes solid boxes
+    import solid_course as SC
+    src = []
+    for k in range(int(z["box_start"][i]), int(z["box_start"][i + 1])):
+        lab = labels[int(z["box_label"][k])]
+        if bool(z["box_in_raster"][k]) and lab not in ("ground", "stair_zone"):
+            q_ = [float(v) for v in z["box_quat"][k]]
+            if "box_shape" in z.files and int(z["box_shape"][k]) == 1:
+                src += [dict(center=c_, half=h_, quat=qq, label=lab) for c_, h_, qq in
+                        SC.SP.disc_boxes(z["box_center"][k], SC.quat_R(q_)[:, 2], float(z["box_half"][k][0]), float(z["box_half"][k][2]), 8)]
+            else:
+                src.append(dict(center=z["box_center"][k].tolist(), half=z["box_half"][k].tolist(), quat=q_, label=lab))
+    for v_, lab in src_meshes:
+        src += [dict(center=list(c_), half=list(h_), quat=list(q_), label=lab) for c_, h_, q_ in SC.mesh_prims(v_, lab, {}) or []]
+    course.src_prims = src
     return course
 
 
@@ -284,9 +305,11 @@ def beam_course(name, ttype, tile_id, slanted, before=0.9, after=0.8):
                 yaw = math.degrees(math.atan2(sgn * n[1], sgn * n[0]))
                 extra = dict(c.route, beams=[dict(name=bm["name"], a=bm["a"], b=bm["b"])])
                 extra.pop("name"); extra.pop("sections")
-                return Course("ladder:" + name, c.grid, c.x0, c.y0, c.res, c.boxes, [float(p0[0]), float(p0[1]), yaw],
+                cc = Course("ladder:" + name, c.grid, c.x0, c.y0, c.res, c.boxes, [float(p0[0]), float(p0[1]), yaw],
                               [wp(float(p1[0]), float(p1[1]), name="%.1f m past the %s log (%.0f cm tall)" % (after, "slanted" if slanted else "level", 100 * bm["top"]))], name, extra,
                               pad=not getattr(c, "padded_m", 0))
+                cc.src_prims = getattr(c, "src_prims", None)
+                return cc
     raise RuntimeError("no %s beam with a clear square crossing on %s" % ("slanted" if slanted else "level", tile_id))
 
 

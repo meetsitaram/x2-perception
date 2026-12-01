@@ -32,8 +32,8 @@ from . import core  # noqa: E402
 class PadGoal:
     """(vx, vy, wz) from the pad + the pelvis yaw -> ACP goal (gx, gy, dpsi) in the heading frame."""
 
-    def __init__(self, v_walk=0.05, bearing_max=1.0, turn_dead=0.05):
-        self.v_walk, self.bmax, self.dead = v_walk, bearing_max, turn_dead
+    def __init__(self, v_walk=0.05, bearing_max=1.0, turn_dead=0.05, goal_len=1.0):
+        self.v_walk, self.bmax, self.dead, self.glen = v_walk, bearing_max, turn_dead, goal_len
         self.hold = None
 
     def reset(self):
@@ -49,7 +49,7 @@ class PadGoal:
         else:
             e = math.atan2(math.sin(self.hold - yaw), math.cos(self.hold - yaw))
             b = max(-self.bmax, min(self.bmax, e))
-        n = 1.0 if vx > self.v_walk else 0.0
+        n = self.glen if vx > self.v_walk else 0.0
         return np.array([n * math.cos(b), n * math.sin(b), b])
 
 
@@ -64,7 +64,10 @@ class ACPNode(hnode.HikingNode):
         self.q0 = dict(zip(c.joints, c.q0))
         self.kp, self.kd = dict(zip(c.joints, c.kp)), dict(zip(c.joints, c.kd))
         self.cam = (a.cam_pitch, a.cam_roll)
-        self.pad_goal = PadGoal(a.v_walk, a.bearing_max)
+        self.pad_goal = PadGoal(a.v_walk, a.bearing_max, goal_len=a.goal_len)
+        self.goal_near = tuple(float(v) for v in a.goal_near.split(",")) if a.goal_near else None
+        self.goal_pause = tuple(float(v) for v in a.goal_pause.split(",")) if a.goal_pause else None
+        self.pause_until, self.pause_armed = 0.0, True
         self.seq_used = 0
         self.goal_now = np.zeros(3)
         self.truth, self.true_scans = a.truth_scans, None
@@ -158,6 +161,37 @@ class ACPNode(hnode.HikingNode):
         g = self.pad.get("goal") if self.goal_from_pad else None
         if g is not None and self.pad.get("deadman"):                  # sim test: the eval's own goal (route_pad.py --eval-goal)
             goal = np.asarray(g, float)
+        if self.goal_pause is not None and float(np.hypot(goal[0], goal[1])) > 1e-6 and self.core.scans is not None:
+            # SIM EXPERIMENT (user, 2026-11-30: "like I would take off my finger from the gamepad to be cautious and then command it
+            # again"): when a 5 cm+ step up first comes within DIST m ahead in the planner map, the walk goal is 0 for T s, then back
+            # to normal; re-armed once nothing is within DIST again
+            S = np.asarray(self.core.scans[0], float).reshape(17, 11)
+            floor = float(np.median(S[7:10, 3:8]))
+            ahead = np.where((S[9:17, 3:8] - floor > 0.05).any(1))[0]
+            near = len(ahead) > 0 and 0.1 * (ahead[0] + 1) <= self.goal_pause[0]
+            if near and self.pause_armed:
+                self.pause_until, self.pause_armed = now + self.goal_pause[1], False
+                self.get_logger().info("goal-pause: step up %.1f m ahead -> goal 0 for %.1f s" % (0.1 * (ahead[0] + 1), self.goal_pause[1]))
+                self.stats["pauses"] = self.stats.get("pauses", 0) + 1
+            elif not near:
+                self.pause_armed = True
+            if now < self.pause_until:
+                goal = np.array([0.0, 0.0, goal[2]])
+        if self.goal_near is not None and float(np.hypot(goal[0], goal[1])) > 1e-6 and self.core.scans is not None:
+            # SIM EXPERIMENT (user, 2026-11-30: "near the obstacles reduce the waypoint value and see if the robot takes cautious steps"):
+            # the walk goal is shortened to --goal-near LEN while the planner's map shows a step up of 5 cm or more within DIST m ahead
+            # (17 x 11 planner scan, x -0.8..0.8, y -0.5..0.5 m; rows 9..16 = 0.1..0.8 m ahead, columns 3..7 = +-0.2 m). With
+            # --truth-scans the map is the scene's own (privileged); with the student it is what the robot would see.
+            S = np.asarray(self.core.scans[0], float).reshape(17, 11)
+            floor = float(np.median(S[7:10, 3:8]))
+            ahead = np.where((S[9:17, 3:8] - floor > 0.05).any(1))[0]
+            near = len(ahead) > 0 and 0.1 * (ahead[0] + 1) <= self.goal_near[1]
+            if near != getattr(self, "_near_was", False):
+                self.get_logger().info("goal-near: %s (goal length %.2f)" % ("obstacle within %.1f m" % self.goal_near[1] if near else "clear", self.goal_near[0] if near else 1.0))
+                self._near_was = near
+            if near:
+                goal = np.array([goal[0] * self.goal_near[0], goal[1] * self.goal_near[0], goal[2]])
+            self.stats["near"] = self.stats.get("near", 0) + int(near)
         # the scans come from the student thread (student_loop); before its first map the core falls back to one inline run
         targets, info = self.core.step(imu[0], imu[1], q, qd, goal, depth=None, cam_pitch=self.cam[0], cam_roll=self.cam[1])
         self.goal_now = goal
@@ -178,6 +212,15 @@ def _args(ap):
     ap.add_argument("--cam-pitch", type=float, default=0.0, help="mounted camera's pitch offset from the trained pose (deg, + = down)")
     ap.add_argument("--cam-roll", type=float, default=0.0)
     ap.add_argument("--v-walk", type=float, default=0.05, help="pad vx (m/s) over which ACP walks (at its own pace)")
+    ap.add_argument("--goal-len", type=float, default=1.0,
+                    help="walk goal length for stick forward (default 1.0 as trained; training saw ~0.8-1.2 through its noise). SIM TEST "
+                         "2026-11-30: shorter = slower approach. Not for the robot before a sim run and a dry run")
+    ap.add_argument("--goal-pause", default="",
+                    help="SIM EXPERIMENT 'DIST,T': when a 5 cm+ step up first comes within DIST m ahead, goal 0 for T s (finger off the "
+                         "stick), then walk again (2026-11-30). Not for the robot before a sim run and a dry run")
+    ap.add_argument("--goal-near", default="",
+                    help="SIM EXPERIMENT 'LEN,DIST': walk goal shortened to LEN while the planner map shows a 5 cm+ step up within DIST m "
+                         "ahead (2026-11-30). Not for the robot before a sim run and a dry run")
     ap.add_argument("--bearing-max", type=float, default=1.0, help="goal bearing (rad) at full turn stick")
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--goal-from-pad", action="store_true",

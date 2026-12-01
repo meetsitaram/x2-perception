@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 import mujoco
 import numpy as np
 import phys_floor
+import strike_phys
 
 HERE = pathlib.Path(__file__).resolve().parent
 SIM_DT = 0.0025
@@ -104,6 +105,7 @@ def model_note():
     if os.environ.get("TEST_GROUND_PLANE") == "1":
         s += " | TEST: endless ground plane under the course (depth past the course edge sees floor)"
     s += phys_floor.note()
+    s += strike_phys.note()
     if os.environ.get("DIAG_SCAN_DROP_CLAMP"):
         s += " | DIAGNOSTIC: drops deeper than %s m hidden from the height scans on the landing (not a result)" % os.environ["DIAG_SCAN_DROP_CLAMP"]
     return s
@@ -115,6 +117,15 @@ def _nocontact_walls():
     sole spheres touch the deck twice."""
     v = os.environ.get("APP_NOCONTACT_WALLS", "")
     return {t.strip() for t in v.split(",") if t.strip()}
+
+
+def _sim_realism():
+    import sys as _sys
+    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config")
+    if d not in _sys.path:
+        _sys.path.insert(0, d)
+    import sim_realism
+    return sim_realism
 
 
 def build(app=None, plant_override: dict | None = None, friction: float = 1.0, render_size=(1280, 720),
@@ -172,7 +183,14 @@ def build(app=None, plant_override: dict | None = None, friction: float = 1.0, r
     if app is None:
         g = spec.worldbody.add_geom(name="terrain", type=mujoco.mjtGeom.mjGEOM_PLANE, size=[20, 20, 0.1], material="deck")
     else:
-        z = app.grid
+        # solid physics (user 2026-11-30, "solid objects everywhere"): every obstacle a box with its full rotation, the height field
+        # only smooth ground (eval/solid_course.py); app.grid stays what the scans and the scoring read
+        import solid_course
+        if phys_floor.mode() == "solid_prims":
+            solid_course.ensure(app)
+            z = app.phys_grid
+        else:
+            z = app.grid
         box4 = os.environ.get("TEST_BOX_4X4") == "1" and bool(getattr(app, "route", {}).get("beam_lines") or getattr(app, "route", {}).get("beams"))
         if box4:   # TEST (2026-11-12): the 4x4s as boxes, their cells flattened in the physics height field only (scans keep app.grid)
             z = z.copy()
@@ -209,7 +227,10 @@ def build(app=None, plant_override: dict | None = None, friction: float = 1.0, r
     plates = set()
     if app is not None and phys_floor.enabled():           # OPTION: solid physics floor; the height field is drawn and scanned only
         g.contype, g.conaffinity = 0, 0
-        _, plates = phys_floor.add_to_spec(spec, app, friction)
+        _plan, plates = phys_floor.add_to_spec(spec, app, friction)
+        strike_phys.add_to_spec(spec, _plan, phys_floor.GROUP_PHYS)       # DIAGNOSIS switches, default off
+    elif strike_phys.TOE:
+        strike_phys.add_to_spec(spec, None, phys_floor.GROUP_PHYS)
     spec.add_material(name="wall", rgba=[0.80, 0.66, 0.45, wall_alpha])
     spec.add_material(name="loose", rgba=[0.62, 0.60, 0.56, 1.0])
     for i, b in enumerate(app.boxes if app is not None else []):
@@ -233,6 +254,12 @@ def build(app=None, plant_override: dict | None = None, friction: float = 1.0, r
         if str(i) in _nocontact_walls() or i in plates:     # test variant / solid floor: a box drawn but not in contact (see model_note)
             w.contype, w.conaffinity = 0, 0
         w.friction = [friction, 0.005, 0.0001]
+    for i, b in enumerate(getattr(app, "solid_boxes", None) or [] if app is not None and phys_floor.mode() == "solid_prims" else []):
+        # the solids of eval/solid_course.py: terrain (scored like the floor, as the raster they replace), full rotation
+        w = spec.worldbody.add_geom(name="solid_%d" % i, type=mujoco.mjtGeom.mjGEOM_BOX, size=list(b["half"]), pos=list(b["center"]),
+                                    quat=list(b["quat"]), material="deck")
+        w.group, w.contype, w.conaffinity = GROUP_TERRAIN, 1, 1
+        w.friction = [friction, 0.005, 0.0001]
     spec.add_texture(name="sky", type=mujoco.mjtTexture.mjTEXTURE_SKYBOX, builtin=mujoco.mjtBuiltin.mjBUILTIN_GRADIENT,
                      rgb1=[0.70, 0.78, 0.88], rgb2=[0.25, 0.28, 0.33], width=256, height=256)
     spec.visual.global_.offwidth, spec.visual.global_.offheight = render_size
@@ -247,6 +274,11 @@ def build(app=None, plant_override: dict | None = None, friction: float = 1.0, r
         q = np.zeros(4)
         mujoco.mju_mat2Quat(q, np.stack((xa, ya, np.cross(xa, ya)), 1).ravel())    # MuJoCo cameras look along -z
         cam.quat = q
+    # contact (config/sim_realism.yaml contact, user 2026-11-30 late): the floor and every obstacle get the training floor's contact
+    # (solref 0.01, priority 1: "apply same as the floor"), the feet the training foot collider (foot ring) for obstacle faces
+    _SR = _sim_realism()
+    _SR.add_foot_colliders(spec)
+    _SR.apply_contact_spec(spec)
     dress_info = dress(spec) if dress is not None else None
     m = spec.compile()
     jid = [mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, n) for n in names]

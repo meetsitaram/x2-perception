@@ -43,7 +43,8 @@ def main():
         status[0], status[1] = m.data, time.monotonic()
     node.create_subscription(String, "/x2_hiking/status", on_status, 10)
     threading.Thread(target=rclpy.spin, args=(node,), daemon=True).start()
-    hud_t, cam_t = [0.0, 0.0], [time.monotonic(), 0.0]   # cam_t: last frame, last right-stick use
+    hud_t, cam_t = [0.0, 0.0], [time.monotonic(), 0.0]
+    SIDE = os.environ.get("WEB_VIEW_CAM", "") == "side"   # cam_t: last frame, last right-stick use
     with mujoco.viewer.launch_passive(mir.m, mir.d, show_left_ui=False, show_right_ui=False) as v:
         for g in (4, 5):        # terrain and walls (eval/x2.py groups); the viewer shows only groups 0-2 by default
             v.opt.geomgroup[g] = 1
@@ -70,6 +71,13 @@ def main():
                 with v.lock():
                     v.cam.azimuth -= 120.0 * rx * dt
                     v.cam.elevation = float(np.clip(v.cam.elevation + 60.0 * ry * dt, -85.0, -2.0))
+            elif SIDE and mir.root is not None:              # WEB_VIEW_CAM=side: locked on the robot's right side at foot height (2026-11-30)
+                w, qx, qy, qz = mir.root[3:7]
+                yaw = math.degrees(math.atan2(2 * (w * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz)))
+                with v.lock():
+                    v.cam.type = mujoco.mjtCamera.mjCAMERA_FREE
+                    v.cam.lookat[:] = [mir.root[0], mir.root[1], mir.root[2] - 0.55]      # foot height under the pelvis (follows a ramp)
+                    v.cam.azimuth, v.cam.elevation, v.cam.distance = yaw + 90.0, -5.0, 1.3
             elif t - cam_t[1] > 1.5 and mir.root is not None:   # idle: ease in behind the robot, as in games
                 w, qx, qy, qz = mir.root[3:7]
                 yaw = math.degrees(math.atan2(2 * (w * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz)))
