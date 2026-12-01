@@ -14,7 +14,8 @@ pays a Gaussian field around the face's approach-side edge (the core: the face f
 Descents and the far side never qualify (no rise ahead). SX_eff = min(SX, spare / 2), spare = (tread - FOOT_L) / 2 the room left on
 each side of a centred foot on the tread it stands on (`tread` = from the face back to the previous step): a stair tread keeps a legal
 foothold that pays at most exp(-4) = 0.02 (user: the earlier attempt "did hurt stair climbs"). On open ground spare is large: SX.
-Penalty (a goal reward term, weight W <= 0, per foot, in [0, 1]) ONLY for a foot in swing (user, 2026-11-29: "this penalty only should be
+Penalty (a goal reward term, weight W <= 0, per foot, in [0, 1]) ONLY for a foot in the RISING part of its swing (lift-off until its
+vertical speed first falls below -0.1 m/s; user, 2026-11-29: "only in the rising swing"), for a foot in swing (user, 2026-11-29: "this penalty only should be
 for the swing - but shouldn't penalize stepping on the 4x4 - which is very important and good in most situations"): max over its points
 of the field. A planted foot is never penalised. Over the top the field vanishes: a point above a surface with no rise ahead has no
 face (0); once the foot's toe is over the top (landing on it), its heel / mid points count only if they are below the top by more than
@@ -34,8 +35,19 @@ import torch
 
 ON = os.environ.get("ACP_ZONE", "0") == "1"
 # stages "SX:SZ:W,..." (m, m, reward weight); stage 0 = no zone (identical to the run without it). Widths grow, the weight stays modest.
-STAGES = [tuple(float(v) for v in s.split(":")) for s in os.environ.get(
-    "ACP_ZONE_STAGES", "0:0:0,0.02:0.01:-2,0.03:0.015:-2,0.04:0.02:-2,0.05:0.025:-2,0.06:0.03:-2,0.08:0.04:-2").split(",") if s]
+def _parse(txt):
+    out = []
+    for x in [y for y in txt.split(",") if y]:
+        t = [float(v) for v in x.split(":")]
+        assert len(t) in (3, 4)
+        out.append(tuple(t) if len(t) == 4 else (*t, 0.0))
+    return out
+
+
+# 4th field (optional, default 0 = OFF): strike cost in reward units for one strike of severity 1 (a trip costs the same again, a
+# graze half); user, 2026-11-29: "even the real robot recovers - but the strike and trip has to be penalized"
+STAGES = _parse(os.environ.get(
+    "ACP_ZONE_STAGES", "0:0:0:0,0.01:0.005:-4:1,0.02:0.01:-4:2,0.03:0.015:-4:3,0.04:0.02:-4:4,0.06:0.03:-4:4,0.08:0.04:-4:4"))
 START = int(os.environ.get("ACP_ZONE_STAGE", "0"))           # stage at the first start (later starts resume from zone_state.json)
 AUTO = os.environ.get("ACP_ZONE_AUTO", "1") == "1"           # advance / hold / step back by the guards
 STAGE_IT = int(os.environ.get("ACP_ZONE_STAGE_IT", "400"))   # minimum iterations in a stage before it is judged
@@ -44,17 +56,93 @@ TOL_SUCC = float(os.environ.get("ACP_ZONE_TOL_SUCC", "0.02"))      # goal succes
 TOL_STAIR = float(os.environ.get("ACP_ZONE_TOL_STAIR", "0.03"))    # stairs families' success (episode-weighted)
 TOL_LVL = float(os.environ.get("ACP_ZONE_TOL_LVL", "0.3"))         # stairs families' mean curriculum level
 TOL_STILL = float(os.environ.get("ACP_ZONE_TOL_STILL", "0.01"))    # share of goal steps standing still away from a station
+WIN_MAX = 400                                                      # rows kept for readings (zone_ctrl.txt may ask for up to this)
 CUM = 1.5                                                          # against the stage-0 baseline the tolerances are 1.5 x
 
+# Strike perturbation (user, 2026-11-30: "The strike perturbation: this one works - I like them as they are able to produce real world
+# bumps"; eval/strike_phys.py, docs/FINDINGS.md 2026-11-30): on a qualifying strike the struck foot is held by a viscous force
+# -c v_foot (z <= 0: never lifts or pushes the foot on), capped at fmax, for T s, written to xfrc_applied every physics substep.
+# Qualifying: the zones strike event (swing foot front, mostly horizontal force, not landing) at least 1.2 cm below the face top, the
+# foot moving into the face (along the direction of travel) faster than 0.15 m/s and not descending (vz > -0.1 m/s); one per swing,
+# 0.35 s refractory after a hold. Per strike: c U(400, 800) N s/m, fmax U(150, 300) N, T U(0.05, 0.30) s (was 200-400 N, 0.05-0.45 s before 2026-11-30 late); fires on PERT_P of
+# qualifying strikes so both outcomes are seen. Faces: families in PERT_FAMS (beams, logs, boxes, blocks); stair risers only with
+# PERT_RISER=1 (families with "stair" in the name, T at most 0.15 s), OFF.
+# Release (ACP_STRIKE_RELEASE=1; user, 2026-11-30 late: "We should let go early if the force commanded by the robot is close to
+# vertical, where in the real world it goes sliding along the face"): at every substep of a hold, the held foot's velocity is checked
+# and the hold ends at once (force 0 that substep, refractory starts) when the foot moves mostly upward: v_z > PERT_REL_VZ (0.1 m/s)
+# and within PERT_REL_DEG (30 deg) of vertical (v_z >= |v| cos 30), OR the robot's own push on the foot is mostly upward: the leg's
+# actuator minus bias torques mapped to the foot through the leg Jacobian (robot_push, F = J^-T tau) has F_z > PERT_REL_F (40 N) within
+# 30 deg of vertical (this path releases a foot the hold has brought nearly to rest: the hold is viscous, it slows but never locks).
+# A foot pushing mostly horizontally into the face stays held. Same rule: bridge_run.py _StrikePert (SIM_STRIKE_RELEASE),
+# eval/strike_phys.py (STRIKE_RELEASE); config/sim_realism.yaml training_release / deploy_sim_release.
+# Approach terms (2026-11-30, user: "the failures should come as reward/penalty numbers from the code"): acp/approach_terms.py,
+# computed here from the same privileged geometry, ON with ACP_APPROACH=1 (env.py adds them to the goal reward).
+APPROACH_ON = os.environ.get("ACP_APPROACH", "0") == "1"
+LT_WIN = 50                                                    # steps (1 s): the other foot crossed within this -> a trail-foot crossing
+APP_FAM_COLS = ("near_steps", "speed_sum", "pace_sum", "over_v0", "over_050", "lead_n", "lead_gap", "lead_fbl", "trail_n", "trail_gap",
+                "trail_fbl")
+CLUTTER = os.environ.get("ACP_APPROACH_CLUTTER", "beam_fields,beam_pile,loose_debris,gauntlet,wedge_field,homes,street_front,tight_spots,blocks").split(",")
+from acp import approach_terms as AT  # noqa: E402
+from acp import next_terms as NT  # noqa: E402   (toe-only contact, capped obstacle reward, stairs-down terms; default off)
+PERT_ON = os.environ.get("ACP_STRIKE_PERT", "0") == "1"
+PERT_P = float(os.environ.get("ACP_STRIKE_PERT_P", "0.4"))
+PERT_STAGE = int(os.environ.get("ACP_STRIKE_PERT_STAGE", "0"))   # fires only from this zone stage on (no restart needed to switch on)
+PERT_FAMS = os.environ.get("ACP_STRIKE_PERT_FAMS", "ext_single_beams,ext_beam_fields,ext_beam_pile,ext_log_corridors,logs,logs_sq,corridor,blocks,ext_blocks").split(",")
+PERT_RISER = os.environ.get("ACP_STRIKE_PERT_RISER", "0") == "1"
+# swing_brush charged only in these goal families (exact names, comma list; empty = every family, the desktop s4x4 behaviour).
+# 2026-11-30 s3_all8 restart/logsq_brush: with the term on in every family, stair falls rose within 150 iterations (stairs_up
+# 0.50 -> 0.75, ext_nosed_stairs 0.46 -> 0.67, ext_stairs 0.39 -> 0.56) while the 4x4 families held: a swing toe on a riser is
+# charged like a beam brush, and a flight of brushed risers costs more than a fall (LEDGER row 33).
+SB_FAMS = [x for x in os.environ.get("ACP_SWING_BRUSH_FAMS", "").split(",") if x]
+# 2026-11-30 late (user-approved, real strikes docs/findings/real_20261130_s3all8_27000/strike_cmp_out.txt: real stops p90 0.25 s,
+# tilt rise median ~4 / p90 ~9 / max 17 deg): fmax 200-400 -> 150-300 N, hold 0.05-0.45 -> 0.05-0.30 s; c and P unchanged.
+PERT_C, PERT_F, PERT_T, PERT_T_RISER = (400.0, 800.0), (150.0, 300.0), (0.05, 0.30), 0.15
+PERT_REFRACT = 0.35
+PERT_RELEASE = os.environ.get("ACP_STRIKE_RELEASE", "0") == "1"
+PERT_REL_DEG, PERT_REL_VZ, PERT_REL_F = 30.0, 0.1, 40.0
+
+
+def up_slide(v, deg=PERT_REL_DEG, vz_min=PERT_REL_VZ):
+    """(..., 3) foot velocities -> bool: moving mostly upward (v_z > vz_min and within deg of vertical): the foot slides up the face.
+    The same test on a force (vz_min = PERT_REL_F) says the robot pushes the foot mostly upward."""
+    vz = v[..., 2]
+    return (vz > vz_min) & (vz >= v.norm(dim=-1) * math.cos(math.radians(deg)))
+
+
+def robot_push(p_foot, anchor, axis, tau, lam=1e-5):
+    """The force the leg's own actuators put through the foot (world frame), from the joint torques via the leg Jacobian.
+    p_foot (..., 3) foot body origin; anchor / axis (..., J, 3) hinge anchors and unit axes of the J leg joints; tau (..., J) actuator
+    minus bias (gravity, Coriolis) torques. Static balance M qacc = tau + J^T F_ext = 0 gives the push on the world F = J^-T tau (the
+    6-D foot wrench; damped least squares for a straight knee); the force part is returned. With the foot held still this is what the
+    robot commands: a push up the face shows here before the foot moves."""
+    Jt = torch.cat((torch.cross(axis, p_foot.unsqueeze(-2) - anchor, dim=-1), axis), -1)          # (..., J, 6) = J^T
+    A = Jt.transpose(-1, -2) @ Jt + lam * torch.eye(6, dtype=Jt.dtype, device=Jt.device)
+    return torch.linalg.solve(A, (Jt.transpose(-1, -2) @ tau.unsqueeze(-1)))[..., :3, 0]
+
+
+def leg_chain(m, body):
+    """hinge joint ids from a foot body up to the floating base (MuJoCo model)"""
+    js = []
+    while body > 0:
+        for j in range(int(m.body_jntadr[body]), int(m.body_jntadr[body] + m.body_jntnum[body])):
+            if int(m.jnt_type[j]) == 3:
+                js.append(j)
+        body = int(m.body_parentid[body])
+    return js
+
 RISE, RISE_MAX = 0.04, 0.45
-DS, N_LONG, N_SHORT = 0.02, 21, 16          # long ray 0-0.40 m (toe centre: metrics), short rays 0-0.30 m (toe corners, heel)
+DS, N_LONG, N_SHORT = 0.01, 41, 31          # long ray 0-0.40 m (toe centre: metrics), short rays 0-0.30 m (toe corners, heel); 1 cm
 BACK_DS, N_BACK = 0.04, 15                  # behind the toe 0.04-0.60 m: the tread length
 FOOT_L = 0.22                               # foot collision box length (heel -0.072 to toe 0.148 in the ankle frame)
 TOE_X, HEEL_X, HALF_Y, SOLE_Z = 0.148, -0.072, 0.065, -0.073
 NEAR = (0.05, 0.10, 0.15)                   # metric: crossing swings that came this close to the edge
 NB = 40                                     # histogram bins: toe-to-face 0-0.40 m by 1 cm; margin -0.10-0.30 m by 1 cm
 COLS = ("goal_steps", "still_steps", "cross_toe", "near05", "near10", "near15", "margin_toe_sum", "cross_heel", "margin_heel_sum", "strikes",
-        "lift_df_sum", "lift_df_n", "pen_swing_sum", "land_after_cross", "touch_near", "touch_in_band", "land_on_top")
+        "lift_df_sum", "lift_df_n", "pen_swing_sum", "land_after_cross", "touch_near", "touch_in_band", "land_on_top",
+        "fld_first_all", "fld_first_rise", "fld_last_all", "fld_last_rise",
+        "grazes", "trips", "strike_sev_sum", "grade_clean", "grade_low", "grade_failed",
+        "pert_fired", "strikes_nopert", "trips_pert", "trips_nopert")
+STAGE_REF = ((0.01, 0.005), (0.08, 0.04))   # field sizes for the rising-share metric (first and last default stage)
 INF = 9.0
 
 
@@ -63,7 +151,7 @@ class Zones:
         self.env, dev, N = env, env.dev, env.N
         self.dev = dev
         self.stage = START
-        self.SX, self.SZ, self.W = STAGES[START]
+        self.SX, self.SZ, self.W, self.S = STAGES[START]
         self.pts = torch.tensor([[TOE_X, HALF_Y, SOLE_Z], [TOE_X, -HALF_Y, SOLE_Z], [HEEL_X, 0.0, SOLE_Z], [TOE_X, 0.0, SOLE_Z]], device=dev)
         self.line = torch.stack((torch.linspace(HEEL_X, TOE_X, 5), torch.zeros(5), torch.full((5,), SOLE_Z)), -1).to(dev)
         self.crossed = torch.zeros(N, 2, dtype=torch.bool, device=dev)     # the toe crossed a face during this swing
@@ -74,18 +162,100 @@ class Zones:
         self.arm = torch.zeros(N, 2, 2, dtype=torch.bool, device=dev)   # toe centre / heel saw a face ahead (crossing detection)
         self.arm_base = torch.zeros(N, 2, 2, device=dev)               # ground under the point then
         self.arm_top = torch.zeros(N, 2, 2, device=dev)                # that face's top
+        self.arm_line = torch.zeros(N, 2, 2, device=dev)               # the face's position along the direction of travel
         self.edge_min = torch.full((N, 2), INF, device=dev)        # closest approach of the foot to an edge in the current swing
+        self.face_stance = torch.zeros(N, 2, dtype=torch.bool, device=dev)   # approach: the foot touched a face in stance since its last crossing
+        self.app_raw = None                                         # approach: per-env raw terms of this step (dict of (N,) tensors)
+        self.app_fam = None                                         # approach per family (F, APP_FAM_COLS): pace near faces, lead / trail
+        self.app_counts = torch.zeros(13, device=dev)               # approach: crossings, stance gap < 15 cm, face contact before lift-off,
+                                                                    # stall-eligible goal steps, stall steps, in-place steps, brushed swings,
+                                                                    # descent (NT.DESC_ON): landings, far (heel gap > 9 cm or heel off the
+                                                                    # tread), support < S_MIN, nosing-contact swings, heel gap sum, support sum
+        # next_terms state: capped obstacle reward (held-back liftoff / clearance per foot, toe-tip face contact since lift-off);
+        # descent (tread level the foot left, swing latch, nosing contact this swing)
+        self.cap_pend = torch.zeros(N, 2, 2, device=dev); self.cap_hit = torch.zeros(N, 2, 2, dtype=torch.bool, device=dev)
+        self.d_lift_h = torch.zeros(N, 2, device=dev); self.d_sw = torch.zeros(N, 2, dtype=torch.bool, device=dev)
+        self.d_nflag = torch.zeros(N, 2, dtype=torch.bool, device=dev)
+        self.d_cnt = torch.zeros(N, 2, dtype=torch.long, device=dev)          # control steps in contact since the touchdown (settle)
+        self.s_desc = torch.arange(41, device=dev).float() * 0.01            # descent rays 0-0.40 m from the sole's mid point
+        self.fam_desc = None
+        # swing brush (AT.swing_brush_step): swing latch (lift-off -> loaded still foothold), held-back charge, episode age, brushed
+        # this swing, ground the foot lifted from
+        self.sb_sw = torch.zeros(N, 2, dtype=torch.bool, device=dev); self.sb_flag = torch.zeros(N, 2, dtype=torch.bool, device=dev)
+        self.sb_pend = torch.zeros(N, 2, device=dev); self.sb_age = torch.zeros(N, 2, device=dev); self.lift_h = torch.zeros(N, 2, device=dev)
+        self.sb_ld = torch.zeros(N, 2, device=dev)                      # consecutive steps loaded + still (anywhere; top_now for the settle)
+        self.sb_look = int(round(AT.LOOK_S / 0.02))
+        self.s_nb = torch.tensor([-0.04, 0.0, 0.04], device=dev)       # sole-point neighbourhood along the direction of travel
+        self.WIN = int(round(AT.WIN_S / 0.02))                      # stall / in-place window (control steps)
+        self.ph = torch.zeros(N, self.WIN, 2, device=dev)           # pelvis xy ring buffer
+        self.tdr = torch.zeros(N, self.WIN, device=dev)             # touchdowns per step ring buffer
+        self.ph_ptr = 0; self.ph_n = torch.zeros(N, dtype=torch.long, device=dev)
+        # reward per crossing by grade (user, 2026-11-30: see the reward of clean > bumped > stalled crossings over training): per env
+        # the goal reward of the last ~1 s (decaying sum, 0.98 per step, win_r); at a graded crossing or a stall it goes to its class.
+        # rg[class] = (reward sum, count) for CLEAN, BUMPED (struck / grazed / tripped, still crossed), STALLED (stood > 2 s with the
+        # pelvis within 0.5 m before a face, no crossing); cluttered families left out.
+        self.win_r = torch.zeros(N, device=dev); self.stall_t = torch.zeros(N, dtype=torch.long, device=dev)
+        self.ev = torch.zeros(N, 3, dtype=torch.bool, device=dev); self.rg = torch.zeros(3, 2, device=dev)
+        self.s_pelvis = torch.arange(26, device=dev).float() * 0.04 # approach: pelvis ray 0-1.0 m
+        self.prev_fz = torch.zeros(N, 2, device=dev)               # ankle link height at the previous step (rising swing)
+        self.desc = torch.zeros(N, 2, dtype=torch.bool, device=dev) # the swing's descent has begun (latched until the next lift-off)
         self.df_lift = torch.full((N, 2), INF, device=dev)
+        self.df_lift_a = torch.full((N, 2), INF, device=dev)       # approach: toe-to-face at lift-off with the heel fallback
         self.prev_hit = torch.zeros(N, 2, dtype=torch.bool, device=dev)
+        self.sw_hit = torch.zeros(N, 2, dtype=torch.bool, device=dev)          # a strike / graze / trip since the foot's last graded crossing
+        self.hit_age = torch.full((N, 2), 99, dtype=torch.long, device=dev)   # steps since the foot's last strike / graze event
+        self.trip_t = torch.full((N,), 99, dtype=torch.long, device=dev)      # steps since the last strike (trip window)
+        self.trip_v = torch.zeros(N, 2, device=dev)                            # pelvis velocity at that strike
+        self.trip_c = torch.ones(N, device=dev)                                # pelvis up-axis z at that strike
+        self.trip_p = torch.zeros(N, dtype=torch.bool, device=dev)             # that strike was perturbed
+        # strike perturbation state (per world and foot)
+        self.hold = torch.zeros(N, 2, device=dev)                              # s of hold left
+        self.pfree = torch.zeros(N, 2, device=dev)                             # s of refractory left
+        self.pswing = torch.zeros(N, 2, dtype=torch.bool, device=dev)          # this swing already had a qualifying strike
+        self.pc = torch.zeros(N, 2, device=dev); self.pf = torch.zeros(N, 2, device=dev)
+        self.prev_pxy = torch.zeros(N, 2, 2, device=dev)
+        self.fam_ok = self.fam_riser = None
+        if PERT_ON:
+            import mujoco, warp as wp_
+            m = env.m if hasattr(env, "m") else None
+            self.fb = torch.tensor(env.foot_bids, device=dev)
+            self.xpos_t = wp_.to_torch(env.dd.xpos); self.xfrc_t = wp_.to_torch(env.dd.xfrc_applied)
+            self.pxp = self.xpos_t[:, self.fb].clone()
+            if PERT_RELEASE:                           # leg joints of each foot, for the robot's own push (robot_push)
+                mm = env.x2.model
+                jl = [leg_chain(mm, int(b)) for b in env.foot_bids]
+                self.leg_j = torch.tensor(jl, device=dev)
+                self.leg_d = torch.tensor([[int(mm.jnt_dofadr[j]) for j in c] for c in jl], device=dev)
+                self.xanc_t, self.xaxis_t = wp_.to_torch(env.dd.xanchor), wp_.to_torch(env.dd.xaxis)
+                self.qfa_t, self.qfb_t = wp_.to_torch(env.dd.qfrc_actuator), wp_.to_torch(env.dd.qfrc_bias)
         self.since_cross = torch.full((N, 2), 99, dtype=torch.long, device=dev)
         self.fresh = torch.ones(N, dtype=torch.bool, device=dev)
 
     def set_stage(self, k):
         self.stage = k
-        self.SX, self.SZ, self.W = STAGES[k]
+        self.SX, self.SZ, self.W, self.S = STAGES[k]
 
     def reset(self, ids):
-        self.edge_min[ids] = INF; self.crossed[ids] = False; self.arm[ids] = False; self.df_lift[ids] = INF; self.prev_hit[ids] = False; self.since_cross[ids] = 99; self.fresh[ids] = True
+        self.edge_min[ids] = INF; self.desc[ids] = False; self.crossed[ids] = False; self.arm[ids] = False; self.df_lift[ids] = INF; self.df_lift_a[ids] = INF; self.prev_hit[ids] = False; self.sw_hit[ids] = False; self.hit_age[ids] = 99; self.trip_t[ids] = 99;
+        self.hold[ids] = 0.0; self.pfree[ids] = 0.0; self.pswing[ids] = False; self.since_cross[ids] = 99; self.fresh[ids] = True
+        self.face_stance[ids] = False
+        self.sb_sw[ids] = False; self.sb_flag[ids] = False; self.sb_pend[ids] = 0.0; self.sb_age[ids] = 0.0; self.sb_ld[ids] = 0.0
+        self.win_r[ids] = 0.0; self.stall_t[ids] = 0; self.ev[ids] = False
+        self.ph_n[ids] = 0; self.tdr[ids] = 0.0
+        self.cap_pend[ids] = 0.0; self.cap_hit[ids] = False; self.d_sw[ids] = False; self.d_nflag[ids] = False; self.d_cnt[ids] = 0
+
+    def add_reward(self, r, gm, fam):
+        """After the step's reward: window sums, and the windows that ended in a graded crossing or a stall go to rg."""
+        if not APPROACH_ON:
+            return
+        self.win_r = torch.where(gm, 0.98 * self.win_r + r, self.win_r)   # reward of the last ~1 s (decay 0.98 per 20 ms step)
+        if getattr(self, "fam_clutter", None) is not None:
+            ok = gm & ~self.fam_clutter[fam.clamp(min=0, max=len(self.fam_clutter) - 1)]
+        else:
+            ok = gm
+        e = self.ev & ok.unsqueeze(-1)
+        self.rg[:, 0] += (e.float() * self.win_r.unsqueeze(-1)).sum(0); self.rg[:, 1] += e.float().sum(0)
+        self.ev = torch.zeros_like(self.ev)
 
     def _ray(self, px, py, u, s, clip):
         B, P = px.shape
@@ -130,14 +300,67 @@ class Zones:
         top = torch.where(has, top, h[..., 0])
         return df, top, has
 
-    def step(self, gm, p, R, Rb, P, c_now, c_prev, air, Fz, Fxy, wpt_dist, gxy, speed, fam, F, ep_step, goal_r):
+    def _ray_f(self, px, py, d, s, clip):
+        """Heights along per-foot directions: px, py (n, k), d (n, k, 2) unit, s (S,) -> (n, k, S)."""
+        n, k = px.shape
+        wx = px[..., None] + d[..., 0, None] * s
+        wy = py[..., None] + d[..., 1, None] * s
+        return self._height(wx.reshape(n, -1), wy.reshape(n, -1), clip).view(n, k, len(s))
+
+    def _descent(self, gi, n, fam, clip, Rb, P, wp_, lw, h0_s, zs, lift, touch, N, contact):
+        """Stairs-down terms (next_terms 4), stairs families only (NT.DESC_FAMS). Along each foot's own forward axis from the HEEL
+        back point (the tread under the heel is the landing tread: preflight 2026-11-30, with the sole's mid point a foot standing on
+        the upper tread's nosing with its forefoot overhanging read as a lower-tread landing): the first rise behind = the riser behind
+        that tread (heel_gap), the first drop ahead = its nosing (support = rear foot on the tread)."""
+        if self.fam_desc is None:
+            fams_ = list(getattr(getattr(self.env, "data", None), "goal_families", []) or [])
+            self.fam_desc = torch.tensor([f_ in NT.DESC_FAMS for f_ in fams_] or [False], device=self.dev)
+        fok = self.fam_desc[fam[gi].clamp(max=len(self.fam_desc) - 1)].unsqueeze(-1)            # (n, 1)
+        fa = Rb[gi, :2, :2, 0]
+        fa = fa / fa.norm(dim=-1, keepdim=True).clamp(min=1e-6)                                 # (n, 2, 2) foot forward, horizontal
+        mx, my = wp_[..., 2, 0], wp_[..., 2, 1]                                                 # heel back sole point
+        back = self._ray_f(mx, my, -fa, self.s_desc, clip)
+        fwd = self._ray_f(mx, my, fa, self.s_desc, clip)
+        heel_gap, support = NT.desc_geometry(back, fwd, self.s_desc, 0.0, self._face)
+        h_mid = back[..., 0]                                                                    # ground under the heel
+        self.d_lift_h[gi] = torch.where(lift, torch.maximum(h0_s[..., 2], h_mid), self.d_lift_h[gi])
+        # the landing is judged once the foot has settled: SETTLE_D control steps in contact after the touchdown (preflight 2026-11-30:
+        # at the first touch the heel was often still over the tread above - toe-first landings and nosing scrapes - heel gap median 0.5 cm)
+        cnt = torch.where(touch, torch.ones_like(self.d_cnt[gi]), torch.where(contact & (self.d_cnt[gi] > 0), self.d_cnt[gi] + 1, torch.zeros_like(self.d_cnt[gi])))
+        self.d_cnt[gi] = cnt.clamp(max=1000)
+        dsc = (cnt == NT.SETTLE_D) & NT.is_descent(h_mid, self.d_lift_h[gi]) & fok
+        land_r = torch.where(dsc, NT.desc_land(heel_gap), torch.zeros_like(heel_gap))
+        sup_p = torch.where(dsc, NT.desc_support(support), torch.zeros_like(support))
+        # nosing contact: heel / rear-sole force while the heel point straddles the edge of the tread being left (swing latch from
+        # lift-off until a touchdown away from that nosing)
+        hx, hy = wp_[..., 2, 0], wp_[..., 2, 1]
+        hn = self._ray_f(hx - 0.04 * fa[..., 0], hy - 0.04 * fa[..., 1], fa, self.s_nb + 0.04, clip)   # (n, 2, 3): -4, 0, +4 cm
+        at_n = NT.at_nosing(hn.amax(-1), hn.amin(-1), self.d_lift_h[gi], zs[..., 2])
+        fh = torch.sqrt(self.env.F_part_z[gi, 2:4] ** 2 + self.env.F_part_xy[gi, 2:4] ** 2)
+        in_sw = (self.d_sw[gi] | lift) & fok
+        nose = NT.desc_nosing(fh, at_n & in_sw)
+        self.d_nflag[gi] = torch.where(lift, nose > 0, self.d_nflag[gi] | (nose > 0))
+        self.d_sw[gi] = in_sw & ~(touch & ~at_n)
+        for k_, v_ in (("desc_land", land_r.sum(-1)), ("desc_support", sup_p.sum(-1)), ("desc_nosing", nose.sum(-1))):
+            full = torch.zeros(N, device=self.dev); full[gi] = v_; self.app_raw[k_] = full
+        if getattr(self, "d_dbg", None) is not None:                                           # preflight diagnostics only
+            self.d_dbg.append(torch.stack((heel_gap[dsc], support[dsc], fam[gi].unsqueeze(-1).expand(-1, 2)[dsc].float(),
+                                           (self.d_lift_h[gi] - h_mid)[dsc]), -1).cpu())
+            self.d_prof.append(torch.cat((back[dsc], fwd[dsc], zs[..., 2][dsc].unsqueeze(-1), lw[..., 2][dsc][:, :1] * 0 + lw[..., 0, 2][dsc].unsqueeze(-1),
+                                          lw[..., 4, 2][dsc].unsqueeze(-1)), -1).cpu())   # profiles, heel sole z, heel line z, toe line z
+        far = dsc & (land_r < math.exp(-1.0))
+        self.app_counts[7:13] += torch.stack((dsc.float().sum(), far.float().sum(), (dsc & (support < NT.S_MIN)).float().sum(),
+                                              (dsc & self.d_nflag[gi]).float().sum(), (heel_gap.clamp(-0.2, 0.4) * dsc).sum(),
+                                              (support.clamp(-0.2, 0.4) * dsc).sum()))
+
+    def step(self, gm, p, R, Rb, P, c_now, c_prev, air, Fz, Fxy, wpt_dist, gxy, speed, fam, F, ep_step, goal_r, v=None):
         """Goal envs only. Rb, P: (N, 9, 3, 3) link rotations and (N, 9, 3) link origins (feet = 0, 1). Returns the per-env penalty
         (N,) in [0, 2], per-family sums (F, len(COLS)) and histograms (F, 3, NB)."""
         N = p.shape[0]
         gi = gm.nonzero().squeeze(-1)
         pen = torch.zeros(N, device=self.dev)
         zf = torch.zeros(F, len(COLS), device=self.dev)
-        zh = torch.zeros(F, 3, NB, device=self.dev)
+        zh = torch.zeros(F, 4, NB, device=self.dev)
         if len(gi) == 0:
             return pen, zf, zh
         n = len(gi)
@@ -165,18 +388,35 @@ class Zones:
         dz_s = (zs - top_s).clamp(min=0.0)
         dft = torch.minimum(df_s[..., :2].amin(-1), df_c)                                  # toe (any toe point) to face
         contact = c_now[gi, :2]
+        # approach terms: toe-to-face per foot with the heel fallback (2026-11-30 restart, user: "both feet charged / rewarded
+        # symmetrically"): a toe pressed past the face line reads inf on its own rays (trail foot at -1 cm), the heel's ray still sees
+        # the face; used only while the heel is on its floor (within 3 cm), so a foot standing on the top keeps dft
+        heel_floor = ((zs[..., 2] - h0_s[..., 2]) < 0.03) & (df_s[..., 2] < INF)
+        dft_a = AT.toe_face_distance(dft, df_s[..., 2], heel_floor) if APPROACH_ON else dft
         over = (h0_c - h0_s[..., 2]) > RISE                                                # toe over a top, heel behind its face
-        if self.SX > 0 and self.W != 0:
-            sx = torch.minimum(torch.full_like(spare, self.SX), spare / 2)[..., None]
-            g_app = torch.exp(-(dz_s / self.SZ) ** 2)                                      # approaching: 1 up to the top, then falls
+        lift = c_prev[gi, :2] & ~contact
+        # rising part of the swing (user, 2026-11-29: "on a swing foot only - only in the rising swing"): from lift-off until the foot's
+        # vertical speed first drops below -0.1 m/s (the apex has passed; latched until the next lift-off, so a wobble near the apex or
+        # sim noise does not switch it back on). The ankle link's height is differenced over one control step.
+        fz = P[gi, :2, 2]
+        vz = torch.where(self.fresh[gi].unsqueeze(-1), torch.zeros_like(fz), (fz - self.prev_fz[gi]) / 0.02)
+        self.prev_fz[gi] = fz
+        self.desc[gi] = torch.where(lift, torch.zeros_like(contact), self.desc[gi]) | (~contact & (vz < -0.1))
+        rising = ~contact & ~self.desc[gi]
+
+        def field(SX, SZ):
+            sx = torch.minimum(torch.full_like(spare, SX), spare / 2)[..., None]
+            g_app = torch.exp(-(dz_s / SZ) ** 2)                                           # approaching: 1 up to the top, then falls
             g_ovr = (zs < top_s - 0.01).float()                                            # landing on it: only points below the top
-            fld = torch.exp(-(df_s / sx) ** 2) * torch.where(over[..., None], g_ovr, g_app)   # INF distance -> 0
-            sw = fld.amax(-1) * (~contact).float()                                         # swing only
+            return (torch.exp(-(df_s / sx) ** 2) * torch.where(over[..., None], g_ovr, g_app)).amax(-1) * (~contact).float()   # swing
+
+        if self.SX > 0 and self.W != 0:
+            sw = field(self.SX, self.SZ) * rising.float()                                  # rising swing only
             pen[gi] = sw.sum(-1)
         else:
             sw = torch.zeros(n, 2, device=self.dev)
+        f1, f6 = field(*STAGE_REF[0]), field(*STAGE_REF[1])                                 # metric: field at the first / last size
         # ---- metrics (geometry only)
-        lift = c_prev[gi, :2] & ~contact
         touch = contact & ~c_prev[gi, :2] & (air[gi, :2] >= 5)
         fr = self.fresh[gi].unsqueeze(-1)
         edge = torch.sqrt(df_s.clamp(max=INF) ** 2 + dz_s ** 2).amin(-1)                    # closest point of the foot to the edge
@@ -185,6 +425,7 @@ class Zones:
         em = torch.where(lift, torch.full_like(edge, INF), self.edge_min[gi])
         self.edge_min[gi] = torch.where(~contact, torch.minimum(em, edge), em)
         self.df_lift[gi] = torch.where(lift, torch.where(has_c, df_c, torch.full_like(df_c, INF)), self.df_lift[gi])
+        self.df_lift_a[gi] = torch.where(lift, dft_a.clamp(max=INF), self.df_lift_a[gi])      # approach: lift-off distance, either foot
         h0 = torch.stack((h0_c, h0_s[..., 2]), -1)                                         # (n, 2 feet, toe / heel)
         # crossing of the face line (toe centre, heel): the point saw a face within 10 cm ahead (armed, remembering the ground it was
         # on and the face top) and is now above the face's mid height (the 40 mm raster's faces are 4 cm ramps in the physics)
@@ -193,9 +434,13 @@ class Zones:
         half = ab + 0.5 * (at - ab)
         see = dfp < 0.10
         upd = see & ~(arm & (h0 > half))
+        pc = torch.stack((x[:, sel_c], torch.stack((x[:, 2], x[:, 6]), -1)), -1) * u[:, 0, None, None] \
+            + torch.stack((y[:, sel_c], torch.stack((y[:, 2], y[:, 6]), -1)), -1) * u[:, 1, None, None]   # toe centre / heel along u
+        al = torch.where(upd, pc + dfp.clamp(max=1.0), self.arm_line[gi])                 # the face line along u
         ab = torch.where(upd, h0, ab); at = torch.where(upd, topp, at); arm = arm | see
         half = ab + 0.5 * (at - ab)
-        cross = arm & (h0 > half) & (~contact).unsqueeze(-1) & (ep_step[gi] > 1)[:, None, None]
+        cross = arm & ((h0 > half) | (pc > al + 0.02)) & (~contact).unsqueeze(-1) & (ep_step[gi] > 1)[:, None, None]   # or passed the line
+        self.arm_line[gi] = al
         margin = torch.stack((zc, zs[..., 2]), -1) - at                                    # sole height over the face top at the line
         arm = arm & ~cross & ~((dfp > 0.20) & (h0 <= half))
         self.arm[gi], self.arm_base[gi], self.arm_top[gi] = arm, ab, at
@@ -210,12 +455,203 @@ class Zones:
         on_top = land & (hline > self.base_h[gi] + RISE) & ((lw[..., 2].amin(-1) - hline).abs() < 0.03)
         self.crossed[gi] = self.crossed[gi] & ~touch
         self.since_cross[gi] = torch.where(cross.any(-1), 0, (self.since_cross[gi] + 1).clamp(max=99))
-        near = (df_s.amin(-1) < 0.15) | (df_c < 0.15) | (self.since_cross[gi] < 10)
-        hit = (Fxy[gi, :2] - 0.5 * Fz[gi, :2] - 20.0) > 0                                  # the eval's side-hit force test
-        strike = hit & ~self.prev_hit[gi] & near & ~c_prev[gi, :2]                         # ... on a foot that was in the air: an impact
+        # STRIKE: the front of a foot that was in the air (toe corners / centre within 3 cm of a rising face, more than 1 cm below its
+        # top) meets terrain with a mostly horizontal force (Table 3 stumbling test). GRAZE: the same force with a sole point at the top
+        # edge (within 3 cm of the face, from 1 cm below to 2 cm above the top). Not events: a landing (vertical force dominates, or the
+        # foot is in the descending part of its swing with the sole within 1.5 cm of the ground under it: toe meeting the next riser), standing on or pushing off a top (the foot was in contact). One event per onset, then 5
+        # steps refractory. Severity = clip((F_xy - F_z) / 150 N, 0.2, 1).
+        dfr = torch.cat((df_s[..., :2], df_c.unsqueeze(-1)), -1); zr = torch.cat((zs[..., :2], zc.unsqueeze(-1)), -1)
+        tr_ = torch.cat((top_s[..., :2], top_c.unsqueeze(-1)), -1)
+        front = ((dfr <= 0.03) & (zr < tr_ - 0.01)).any(-1)
+        edge_pt = ((df_s <= 0.03) & (zs >= top_s - 0.01) & (zs <= top_s + 0.02)).any(-1)
+        horiz = Fxy[gi, :2] > 1.1 * Fz[gi, :2] + 1.0
+        airb = ~c_prev[gi, :2]
+        landing = self.desc[gi] & ((zs - h0_s).amin(-1) < 0.015)                            # coming down, sole within 1.5 cm of its ground
+        hit = horiz & airb & (front | edge_pt) & ~landing
+        age = self.hit_age[gi]
+        ev = hit & ~self.prev_hit[gi] & (age >= 5)
+        strike = ev & front
+        graze = ev & ~front
+        sev = ((Fxy[gi, :2] - Fz[gi, :2]) / 150.0).clamp(0.2, 1.0)
+        self.hit_age[gi] = torch.where(ev, 0, (age + 1).clamp(max=99))
         self.prev_hit[gi] = hit
+        near = (df_s.amin(-1) < 0.15) | (df_c < 0.15) | (self.since_cross[gi] < 10)
+        # ---- strike perturbation (ACP_STRIKE_PERT)
+        pxy = P[gi, :2, :2]
+        vxy = torch.where(fr.unsqueeze(-1), torch.zeros_like(pxy), (pxy - self.prev_pxy[gi]) / 0.02)
+        self.prev_pxy[gi] = pxy
+        fired = torch.zeros(n, 2, dtype=torch.bool, device=self.dev)
+        if PERT_ON:
+            if self.fam_ok is None:
+                fams = list(self.env.data.goal_families)
+                self.fam_ok = torch.tensor([f in PERT_FAMS for f in fams], device=self.dev)
+                self.fam_riser = torch.tensor([PERT_RISER and "stair" in f for f in fams], device=self.dev)
+            into = (vxy * u[:, None, :]).sum(-1)
+            low = ((dfr <= 0.03) & (zr < tr_ - 0.012)).any(-1)
+            fg_ = fam[gi]
+            okf = (self.fam_ok[fg_] | self.fam_riser[fg_]).unsqueeze(-1)
+            self.pswing[gi] = torch.where(lift, torch.zeros_like(contact), self.pswing[gi])
+            qual = strike & low & (into > 0.15) & (vz > -0.1) & ~self.pswing[gi] & (self.pfree[gi] <= 0) & (self.hold[gi] <= 0) & okf
+            qual = qual & (self.stage >= PERT_STAGE)
+            self.pswing[gi] = self.pswing[gi] | qual
+            g = self.env.gen
+            fired = qual & (torch.rand(n, 2, device=self.dev, generator=g) < PERT_P)
+            T = PERT_T[0] + (PERT_T[1] - PERT_T[0]) * torch.rand(n, 2, device=self.dev, generator=g)
+            T = torch.where(self.fam_riser[fg_].unsqueeze(-1), T.clamp(max=PERT_T_RISER), T)
+            cc = PERT_C[0] + (PERT_C[1] - PERT_C[0]) * torch.rand(n, 2, device=self.dev, generator=g)
+            ff = PERT_F[0] + (PERT_F[1] - PERT_F[0]) * torch.rand(n, 2, device=self.dev, generator=g)
+            h_old = self.hold[gi]
+            h_new = torch.where(fired, T, (h_old - 0.02).clamp(min=0.0))
+            ended = (h_old > 0) & (h_new <= 0)
+            self.pfree[gi] = torch.where(ended, torch.full_like(h_new, PERT_REFRACT), (self.pfree[gi] - 0.02).clamp(min=0.0))
+            self.hold[gi] = h_new
+            self.pc[gi] = torch.where(fired, cc, self.pc[gi]); self.pf[gi] = torch.where(fired, ff, self.pf[gi])
+        # TRIP: within 0.3 s of a strike the pelvis velocity changes by >= 0.3 m/s or its tilt by >= 5 degrees (the eval's stumble rule)
+        trip = torch.zeros(n, dtype=torch.bool, device=self.dev)
+        if v is not None:
+            vg, cz = v[gi, :2].to(self.trip_v.dtype), R[gi, 2, 2].to(self.trip_c.dtype)
+            any_s = strike.any(-1)
+            tt = torch.where(any_s, 0, (self.trip_t[gi] + 1).clamp(max=99))
+            tv = torch.where(any_s.unsqueeze(-1), vg, self.trip_v[gi]); tc = torch.where(any_s, cz, self.trip_c[gi])
+            self.trip_p[gi] = torch.where(any_s, fired.any(-1), self.trip_p[gi])
+            dtilt = (torch.acos(cz.clamp(-1, 1)) - torch.acos(tc.clamp(-1, 1))).abs()
+            trip = (tt > 0) & (tt <= 15) & (((vg - tv).norm(dim=-1) >= 0.3) | (dtilt >= 0.0873))
+            ka = getattr(self.env, "kick_age", None)                                       # a training push in the window: not a trip
+            if ka is not None:                                                             # (as the eval leaves pushes out)
+                trip = trip & ~(ka[gi] <= tt)
+            tt = torch.where(trip, torch.full_like(tt, 99), tt)                                # one trip per strike
+            self.trip_t[gi], self.trip_v[gi], self.trip_c[gi] = tt, tv, tc
+        # crossing grades (user, 2026-11-29): clean crossing / low quality crossing (struck, grazed or tripped but got over) / failed
+        # (fell or did not get over: end(), below). Graded at the touchdown that ends a swing in which the toe crossed a face.
+        # a foot's strike / graze (or a trip) stays pending until that foot's next crossing is graded: a foot that hits the face,
+        # steps back and then gets over makes that crossing low quality
+        hs = self.sw_hit[gi] | ev | trip.unsqueeze(-1)
+        land_g = land                                                                        # touch & crossed (before the clear above)
+        g_clean, g_low = land_g & ~hs, land_g & hs
+        self.sw_hit[gi] = hs & ~land_g
+        if self.S > 0:
+            pen_s = (strike.float() * sev).sum(-1) + 0.5 * (graze.float() * sev).sum(-1) + trip.float()
+            self.strike_pen = torch.zeros(N, device=self.dev); self.strike_pen[gi] = pen_s
+        else:
+            self.strike_pen = None
+        if APPROACH_ON:
+            # (1) stance_near_face: a foot on the floor whose toe front is within 15 cm of a face ahead (dft = toe to face; inf on a top)
+            st_ = AT.stance_near_face(dft_a, contact)
+            # (2) face_contact_any_phase: the foot's front against a face (toe point within 3 cm of it, below its top) with a horizontal
+            # force over 20 N, in any phase; scaled by that force
+            front_any = ((dfr <= 0.03) & (zr < tr_ - 0.01)).any(-1) | ((dft_a <= 0.03) & (zc < top_s[..., 2] - 0.01))   # + heel fallback
+            # ACP_TOE_ONLY: the force on the toe-tip spheres only (heel / rear-sole contacts are never charged; NT.face_force)
+            f_toe = self.env.F_part_xy[gi, :2] if NT.TOE_ONLY else Fxy[gi, :2]
+            fforce = NT.face_force(front_any, Fxy[gi, :2], f_toe, NT.TOE_ONLY)
+            fc_ = AT.face_contact_any_phase(fforce)
+            # (3) planned_near_face: the planner's planned landing for each foot, on the floor within 15 cm in front of a face
+            pl_ = torch.zeros(n, 2, device=self.dev)
+            pw = getattr(self.env, "plan_w", None); pm = getattr(self.env, "plan_m", None)
+            if pw is not None and pm is not None:
+                tx, ty = pw[gi, :2, 0], pw[gi, :2, 1]
+                hp = self._ray(tx, ty, u, self.s_short, clip)
+                dpl, _, hasp = self._face(hp, self.s_short)
+                pl_ = AT.planned_near_face(dpl, pm[gi, :2] & hasp)
+            # (4) liftoff_distance and (5) clearance: per crossing (toe crossing event): where the swing left the floor; sole over the top
+            ct_ = cross[..., 0]
+            lf_ = torch.where(ct_ & (self.df_lift_a[gi] < INF), AT.liftoff_distance(self.df_lift_a[gi].clamp(max=1.0)), torch.zeros_like(dft))
+            cl_ = torch.where(ct_, 0.5 * AT.clearance(margin[..., 0]), torch.zeros_like(dft)) + torch.where(cross[..., 1], 0.5 * AT.clearance(margin[..., 1]), torch.zeros_like(dft))
+            if NT.CAP_ON:                       # (next_terms 2) held back until the foot is past (heel crossing / touchdown), paid only
+                rel_ = (cross[..., 1] | touch).unsqueeze(-1).expand(-1, -1, 2)     # if no toe-tip face contact since lift-off
+                paid_, self.cap_pend[gi], self.cap_hit[gi] = NT.cap_step(self.cap_pend[gi], self.cap_hit[gi], torch.stack((lf_, cl_), -1),
+                                                                         (fforce > 0).unsqueeze(-1).expand(-1, -1, 2), rel_,
+                                                                         lift.unsqueeze(-1).expand(-1, -1, 2))
+                lf_, cl_ = paid_[..., 0], paid_[..., 1]
+            # (6) pace_near_obstacle: pelvis speed over AT.V0 (0.40 m/s, full at 0.60) within 1 m before a face
+            hpv = self._ray(p[gi, 0:1], p[gi, 1:2], u, self.s_pelvis, clip)
+            dpv, _, _ = self._face(hpv, self.s_pelvis)
+            pc_ = AT.pace_near_obstacle(speed[gi], dpv[:, 0])
+            # (7) stall / (8) in-place stepping over the last 2 s (AT.stall_inplace): pelvis progress along the current waypoint direction
+            pxy = p[gi, :2]; k_ptr = self.ph_ptr
+            prog = ((pxy - self.ph[gi, k_ptr]) * u).sum(-1)
+            tdn = touch.float().sum(-1)
+            tds = self.tdr[gi].sum(-1) - self.tdr[gi, k_ptr] + tdn
+            self.ph[gi, k_ptr] = pxy; self.tdr[gi, k_ptr] = tdn
+            self.ph_ptr = (k_ptr + 1) % self.WIN
+            self.ph_n[gi] = (self.ph_n[gi] + 1).clamp(max=10 ** 6)
+            elig = (self.ph_n[gi] > self.WIN) & ((hd * u).sum(-1) > AT.COS_FWD) & (dist > goal_r)
+            gs_ = getattr(self.env, "g_succ", None)                 # route finished (paper success latch): nothing left to walk to
+            if gs_ is not None:
+                elig = elig & ~gs_[gi]
+            stl_, inp_ = AT.stall_inplace(prog, tds, elig, dist, goal_r)
+            self.app_counts[3:6] += torch.stack((elig.float().sum(), stl_.sum(), inp_.sum()))   # rates weighted by the near-goal scale
+            self.app_raw = {}
+            for k_, v_ in (("stance_near_face", st_.sum(-1)), ("face_contact_any_phase", fc_.sum(-1)), ("planned_near_face", pl_.sum(-1)),
+                           ("liftoff_distance", lf_.sum(-1)), ("clearance", cl_.sum(-1)), ("pace_near_obstacle", pc_),
+                           ("stall", stl_), ("in_place", inp_)):
+                full = torch.zeros(N, device=self.dev); full[gi] = v_; self.app_raw[k_] = full
+            # constraint rates for the multipliers: per crossing, stance gap < 15 cm and face contact in stance before its lift-off
+            fsn = self.face_stance[gi] | (contact & (fforce > 0))
+            # the rates that drive the multipliers leave out cluttered families (user, 2026-11-30: "these new metrics can be terrible in
+            # fields with several obstacles scattered around"): ACP_APPROACH_CLUTTER, family-name substrings
+            if getattr(self, "fam_clutter", None) is None:
+                fams_ = list(getattr(getattr(self.env, "data", None), "goal_families", []) or [])
+                self.fam_clutter = torch.tensor([any(c_ in f_ for c_ in CLUTTER) for f_ in fams_] or [False], device=self.dev)
+            cnt_ = ct_ & ~self.fam_clutter[fam[gi].clamp(max=len(self.fam_clutter) - 1)].unsqueeze(-1)
+            self.app_counts[:3] += torch.stack((cnt_.float().sum(), (cnt_ & (self.df_lift_a[gi] < 0.15)).float().sum(), (cnt_ & fsn).float().sum()))
+            # per-family approach pace and lead / trail rates (2026-11-30 restart/pace; train.py logs approach/*/<family>). Lead / trail:
+            # a crossing is the trail foot's when the other foot crossed (toe or heel) within the last LT_WIN steps (1 s; consecutive
+            # beams are > 1.2 m apart = > 2.4 s at 0.5 m/s), the lead's otherwise; both in the same step: the right foot is the trail.
+            if self.app_fam is None or self.app_fam.shape[0] != F:
+                self.app_fam = torch.zeros(F, len(APP_FAM_COLS), device=self.dev)
+            led, trl = AT.lead_trail(ct_, self.since_cross[gi].flip(-1), LT_WIN)
+            gap_ = self.df_lift_a[gi] < 0.15
+            nr_ = (dpv[:, 0] >= 0) & (dpv[:, 0] <= AT.R_PACE)
+            sp_ = speed[gi]
+            acols = torch.stack((nr_.float(), sp_ * nr_, pc_, (nr_ & (sp_ > AT.V0)).float(), (nr_ & (sp_ > 0.5)).float(),
+                                 led.float().sum(-1), (led & gap_).float().sum(-1), (led & fsn).float().sum(-1),
+                                 trl.float().sum(-1), (trl & gap_).float().sum(-1), (trl & fsn).float().sum(-1)), -1)
+            self.app_fam.index_add_(0, fam[gi], acols)
+            self.face_stance[gi] = fsn & ~ct_
+            # (9) swing_brush: a foot-obstacle contact during swing that does not become a loaded foothold on the top within 0.1 s
+            # (AT.swing_brush_step). Obstacle = ground within 4 cm (along u) of a sole point higher than the ground the foot lifted
+            # from by RISE; contact = any force on the foot (> 5 N, horizontal included: a far-face scrape has ~no vertical force).
+            h0m = h0.amin(-1)
+            lift_sb = lift & ~self.sb_sw[gi]                               # a lift-off from a foothold (not the end of a brush)
+            self.lift_h[gi] = torch.where(lift_sb | fr, h0m, self.lift_h[gi])
+            hn = self._ray(x - 0.04 * u[:, 0:1], y - 0.04 * u[:, 1:2], u, self.s_nb + 0.04, clip).amax(-1).view(n, 2, 4).amax(-1)
+            obst = (hn - self.lift_h[gi]) > RISE
+            ftot = torch.sqrt(Fz[gi, :2] ** 2 + Fxy[gi, :2] ** 2)
+            touch_any = ftot > 5.0
+            spd = vxy.norm(dim=-1)
+            still_ = (spd <= AT.V_SB) & (vz > -AT.VZ_SB)
+            loaded = touch_any & (Fz[gi, :2] >= AT.F_LOAD) & still_
+            top_now = (hline > self.lift_h[gi] + RISE) & ((lw[..., 2].amin(-1) - hline).abs() < 0.03)
+            sw_ = (self.sb_sw[gi] | lift_sb) & ~fr
+            ld = torch.where(loaded, self.sb_ld[gi] + 1, torch.zeros_like(self.sb_ld[gi])); self.sb_ld[gi] = ld
+            conf = ld >= int(round(AT.SETTLE_S / 0.02))                    # a foothold: loaded + still for 0.15 s (anywhere)
+            cand = AT.swing_brush_candidate(sw_, touch_any, obst, loaded, fforce)
+            sb_ch, self.sb_pend[gi], self.sb_age[gi], rel = AT.swing_brush_step(self.sb_pend[gi], self.sb_age[gi], cand, conf & top_now & sw_,
+                                                                                 AT.swing_brush_value(ftot), self.sb_look,
+                                                                                 hold=loaded & ~conf & top_now & sw_)
+            first = rel & ~self.sb_flag[gi]
+            self.sb_flag[gi] = torch.where(lift_sb, rel, self.sb_flag[gi] | rel)
+            self.sb_sw[gi] = sw_ & ~conf
+            if AT.SB_ON:                                                   # reward term only when switched on (ACP_SWING_BRUSH)
+                if getattr(self, "fam_sb", None) is None:                  # families charged (ACP_SWING_BRUSH_FAMS; empty = all)
+                    fams_ = list(getattr(getattr(self.env, "data", None), "goal_families", []) or [])
+                    self.fam_sb = torch.tensor([(not SB_FAMS) or f_ in SB_FAMS for f_ in fams_] or [True], device=self.dev)
+                sb_ok = self.fam_sb[fam[gi].clamp(max=len(self.fam_sb) - 1)].float()
+                self.app_raw["swing_brush"] = torch.zeros(N, device=self.dev); self.app_raw["swing_brush"][gi] = sb_ch.sum(-1) * sb_ok
+            okc = ~self.fam_clutter[fam[gi].clamp(max=len(self.fam_clutter) - 1)].unsqueeze(-1)
+            self.app_counts[6] += (first & okc).float().sum()
+            if NT.DESC_ON:
+                self._descent(gi, n, fam, clip, Rb, P, wp_, lw, h0_s, zs, lift, touch, N, contact)
         self.fresh[gi] = False
         still = (dist > goal_r) & (speed[gi] < 0.1)
+        if APPROACH_ON:                                             # grade events of this step for the reward-by-grade log (add_reward)
+            near_ = still & (dpv[:, 0] < 0.5)
+            st_t = torch.where(near_, self.stall_t[gi] + 1, torch.zeros_like(self.stall_t[gi]))
+            stalled = st_t == int(round(2.0 / 0.02))
+            self.stall_t[gi] = st_t
+            evc = torch.zeros(N, 3, dtype=torch.bool, device=self.dev)
+            evc[gi] = torch.stack((g_clean.any(-1) & ~g_low.any(-1), g_low.any(-1), stalled & ~land_g.any(-1)), -1)
+            self.ev = evc
         fg = fam[gi]
         ct, chh = cross[..., 0], cross[..., 1]
         emin = self.edge_min[gi]
@@ -225,7 +661,11 @@ class Zones:
                             (ct & (emin < NEAR[0])).float().sum(-1), (ct & (emin < NEAR[1])).float().sum(-1), (ct & (emin < NEAR[2])).float().sum(-1),
                             (margin[..., 0] * ct).sum(-1), chh.float().sum(-1), (margin[..., 1] * chh).sum(-1), strike.float().sum(-1),
                             torch.where(lifted_ok, self.df_lift[gi], torch.zeros_like(df_c)).sum(-1), lifted_ok.float().sum(-1),
-                            sw.sum(-1), land.float().sum(-1), tn.float().sum(-1), (tn & (df_c < 0.05)).float().sum(-1), on_top.float().sum(-1)), -1)
+                            sw.sum(-1), land.float().sum(-1), tn.float().sum(-1), (tn & (df_c < 0.05)).float().sum(-1), on_top.float().sum(-1),
+                            f1.sum(-1), (f1 * rising.float()).sum(-1), f6.sum(-1), (f6 * rising.float()).sum(-1),
+                            graze.float().sum(-1), trip.float(), (strike.float() * sev).sum(-1),
+                            g_clean.float().sum(-1), g_low.float().sum(-1), torch.zeros(n, device=self.dev),
+                            fired.float().sum(-1), (strike & ~fired).float().sum(-1), (trip & self.trip_p[gi]).float(), (trip & ~self.trip_p[gi]).float()), -1)
         zf.index_add_(0, fg, cols)
         b_td = (df_c / 0.01).long().clamp(0, NB - 1); b_m = ((margin[..., 0] + 0.10) / 0.01).long().clamp(0, NB - 1)
         b_l = (self.df_lift[gi].clamp(max=0.399) / 0.01).long().clamp(0, NB - 1)
@@ -233,7 +673,41 @@ class Zones:
             zh[:, 0].index_put_((fg, b_td[:, f2]), tn[:, f2].float(), accumulate=True)
             zh[:, 1].index_put_((fg, b_m[:, f2]), ct[:, f2].float(), accumulate=True)
             zh[:, 2].index_put_((fg, b_l[:, f2]), lifted_ok[:, f2].float(), accumulate=True)
+            zh[:, 3].index_put_((fg, (sev[:, f2] / 0.025).long().clamp(0, NB - 1)), strike[:, f2].float(), accumulate=True)
         return pen, zf, zh
+
+
+def _apply_pert(self, dt_sub):
+    """Before each physics substep: the held feet get F = -c v (z <= 0), capped at fmax; other feet 0 (only when ACP_STRIKE_PERT)."""
+    xp = self.xpos_t[:, self.fb]
+    v = (xp - self.pxp) / dt_sub
+    self.pxp = xp.clone()
+    if PERT_RELEASE:                                    # foot sliding / pushed up the face: let go this substep (ACP_STRIKE_RELEASE)
+        tau = (self.qfa_t - self.qfb_t)[:, self.leg_d]                                     # (N, 2, 6)
+        Fp = robot_push(xp, self.xanc_t[:, self.leg_j], self.xaxis_t[:, self.leg_j], tau)
+        rel = (self.hold > 0) & (up_slide(v) | up_slide(Fp, vz_min=PERT_REL_F))
+        self.hold = torch.where(rel, torch.zeros_like(self.hold), self.hold)
+        self.pfree = torch.where(rel, torch.full_like(self.pfree, PERT_REFRACT), self.pfree)
+        self.n_released = getattr(self, "n_released", 0) + rel.sum()      # tensor: no host sync per substep
+    F = -self.pc.unsqueeze(-1) * v
+    F[..., 2] = F[..., 2].clamp(max=0.0)
+    nrm = F.norm(dim=-1, keepdim=True).clamp(min=1e-6)
+    F = F * (self.pf.unsqueeze(-1) / nrm).clamp(max=1.0)
+    F = torch.where((self.hold > 0).unsqueeze(-1), F, torch.zeros_like(F))
+    self.xfrc_t[:, self.fb, :3] = F.to(self.xfrc_t.dtype)
+
+
+Zones.apply_pert = _apply_pert
+
+
+def _end(self, gm, done, finished, fam, zf):
+    """Failed crossings: a goal episode that ends without success while a foot has a face armed (seen within 10 cm, not crossed)."""
+    f = gm & done & ~finished & self.arm[..., 0].any(-1)
+    if bool(f.any()):
+        zf[:, COLS.index("grade_failed")].index_add_(0, fam[f], torch.ones(int(f.sum()), device=zf.device))
+
+
+Zones.end = _end
 
 
 def quantile_from_hist(h, q, lo, w):
@@ -257,10 +731,14 @@ class ZoneSchedule:
                        hist=None, last_check=it0)
         if os.path.exists(self.path):
             self.st.update(json.load(open(self.path)))
+            self.st["stages_file"] = None                              # re-apply zone_stages.txt (if any) after a restart
         self.z.set_stage(self.st["stage"])
         self.win = []
 
     def _save(self):
+        from acp import dist as _D
+        if not _D.is_main():                                         # multi-GPU: rank 0 writes the controller state
+            return
         tmp = self.path + ".tmp"
         json.dump(self.st, open(tmp, "w")); os.replace(tmp, self.path)
 
@@ -269,8 +747,23 @@ class ZoneSchedule:
         sa, sb = sum(r[a] for r in rows), sum(r[b] for r in rows)
         return sa / sb if sb > 0 else None
 
+    def _ctrl(self):
+        """<run>/zone_ctrl.txt, re-read live: "stage_it=250 win=100 stage0_it=150" overrides ACP_ZONE_STAGE_IT / ACP_ZONE_WIN (and
+        the minimum of stage 0, which only has to give the controller its base reading)."""
+        p = os.path.join(os.path.dirname(self.path), "zone_ctrl.txt")
+        si, wi = STAGE_IT, WIN
+        if os.path.exists(p):
+            try:
+                kv = dict(x.split("=") for x in open(p).read().split())
+                si, wi = int(kv.get("stage_it", si)), int(kv.get("win", wi))
+                if self.st["stage"] == 0 and "stage0_it" in kv:
+                    si = int(kv["stage0_it"])
+            except Exception:
+                pass
+        return si, min(wi, WIN_MAX)
+
     def reading(self):
-        w = self.win[-WIN:]
+        w = self.win[-self._ctrl()[1]:]
         lv = [r["stair_lvl"] for r in w if r["stair_lvl"] is not None]
         return dict(succ=self._rate(w, "succ", "eps"), stair=self._rate(w, "st_succ", "st_eps"), stair_lvl=sum(lv) / len(lv) if lv else None,
                     still=self._rate(w, "still", "steps"), entry=self._rate(w, "cz", "ct"))
@@ -297,11 +790,14 @@ class ZoneSchedule:
                    st_succ=float(sum(it_fam[i, 1] for i in self.stairs)) if it_fam is not None else 0.0,
                    stair_lvl=sum(lv) / len(lv) if lv else None,
                    still=float(zf[:, 1].sum()), steps=float(zf[:, 0].sum()), ct=float(zf[:, 2].sum()), cz=float(zf[:, 4].sum()))
-        self.win.append(row); self.win = self.win[-WIN:]
+        self.win.append(row); self.win = self.win[-WIN_MAX:]
         h = zh.sum(0).tolist()
         st["hist"] = h if st["hist"] is None else [[a + b for a, b in zip(x, y)] for x, y in zip(st["hist"], h)]
         log = {}
-        if AUTO and len(self.win) >= WIN and it - st["stage_start"] >= STAGE_IT and it - st["last_check"] >= WIN:
+        if it % 10 == 0:
+            self._reread(it)
+        stage_it, win = self._ctrl()
+        if AUTO and len(self.win) >= win and it - st["stage_start"] >= stage_it and it - st["last_check"] >= win:
             st["last_check"] = it
             c = self.reading()
             if st["base"] is None:                                     # first judged window of the first stage = the baseline
@@ -325,8 +821,33 @@ class ZoneSchedule:
             self._save()
         elif it % 50 == 0:
             self._save()
-        log.update({"zone/stage": self.z.stage, "zone/SX": self.z.SX, "zone/SZ": self.z.SZ, "zone/W": self.z.W})
+        log.update({"zone/stage": self.z.stage, "zone/strike_cost": self.z.S, "zone/SX": self.z.SX, "zone/SZ": self.z.SZ, "zone/W": self.z.W})
         return log
+
+    def _reread(self, it):
+        """<run>/zone_stages.txt ("SX:SZ:W,..." as ACP_ZONE_STAGES) replaces the stages NOT yet reached, without a restart; the
+        current and earlier stages are kept as they ran. Applied once per change of the file; logged in the history."""
+        p = os.path.join(os.path.dirname(self.path), "zone_stages.txt")
+        if not os.path.exists(p):
+            return
+        txt = open(p).read().strip()
+        if txt == self.st.get("stages_file"):
+            return
+        try:
+            new = _parse(txt)
+        except Exception as e:
+            print(f"[zone] iteration {it}: zone_stages.txt not read ({e})", flush=True)
+            self.st["stages_file"] = txt
+            return
+        k = self.st["stage"]
+        cur = STAGES[k] if k >= len(new) else (*STAGES[k][:3], new[k][3])   # the current stage keeps its zone, takes the new strike cost
+        STAGES[:] = STAGES[:k] + [cur] + new[k + 1:]
+        self.z.set_stage(k)
+        self.st["stages_file"] = txt
+        self.st["cap"] = min(self.st["cap"], len(STAGES) - 1) if self.st["cap"] < len(STAGES) - 1 else len(STAGES) - 1
+        self.st["history"].append(dict(it=it, action=f"stages from zone_stages.txt: {STAGES}"))
+        print(f"[zone] iteration {it}: stages now {STAGES} (current stage {k} kept)", flush=True)
+        self._save()
 
     def _go(self, it, k, why, c):
         st = self.st
@@ -349,12 +870,24 @@ def family_logs(fams, zf, zh):
                 out[f"zone/cross_within_{int(d * 100):02d}cm" + sfx] = round(float(r[3 + j]) / ct, 4)
             out["zone/margin_toe_mean" + sfx] = round(float(r[6]) / ct, 4)
             out["zone/margin_toe_p10" + sfx] = quantile_from_hist(hh[1], 0.10, -0.10, 0.01)
+            out["zone/margin_toe_p50" + sfx] = quantile_from_hist(hh[1], 0.50, -0.10, 0.01)
             out["zone/strikes_per_crossing" + sfx] = round(float(r[9]) / ct, 4)
+            out["zone/grazes_per_crossing" + sfx] = round(float(r[21]) / ct, 4)
+            out["zone/trips_per_crossing" + sfx] = round(float(r[22]) / ct, 4)
+            out["zone/perturbations_per_crossing" + sfx] = round(float(r[27]) / ct, 4)
+        if float(r[27]) > 0:
+            out["zone/trip_rate_perturbed" + sfx] = round(float(r[29]) / float(r[27]), 4)      # trips per perturbed strike
+        if float(r[28]) > 0:
+            out["zone/trip_rate_unperturbed" + sfx] = round(float(r[30]) / float(r[28]), 4)  # trips per strike without one
+        if float(r[9]) > 0:
+            out["zone/strike_severity_mean" + sfx] = round(float(r[23]) / float(r[9]), 3)
+            out["zone/strike_severity_p90" + sfx] = quantile_from_hist(hh[3], 0.90, 0.0, 0.025)
         if ch > 0:
             out["zone/margin_heel_mean" + sfx] = round(float(r[8]) / ch, 4)
         if float(r[11]) > 0:
             out["zone/lift_toe_to_face_mean" + sfx] = round(float(r[10]) / float(r[11]), 4)
             out["zone/lift_toe_to_face_p10" + sfx] = quantile_from_hist(hh[2], 0.10, 0.0, 0.01)
+            out["zone/lift_toe_to_face_p50" + sfx] = quantile_from_hist(hh[2], 0.50, 0.0, 0.01)
         if float(r[14]) > 0:
             out["zone/touch_within_05cm" + sfx] = round(float(r[15]) / float(r[14]), 4)
             for q in (0.05, 0.10, 0.50):
@@ -363,6 +896,15 @@ def family_logs(fams, zf, zh):
         if float(r[13]) > 0:
             out["zone/landed_on_top_share" + sfx] = round(float(r[16]) / float(r[13]), 4)   # crossings that put the foot on the obstacle
             out["zone/landings_after_crossing" + sfx] = int(r[13])
+        ng = float(r[24] + r[25] + r[26])
+        if ng > 0:
+            out["zone/grade_clean" + sfx] = round(float(r[24]) / ng, 4)
+            out["zone/grade_low_quality" + sfx] = round(float(r[25]) / ng, 4)
+            out["zone/grade_failed" + sfx] = round(float(r[26]) / ng, 4)
+        for j, nm in ((17, "first"), (19, "last")):                     # share of the swing field (at the first / last stage size) in
+            if float(r[j]) > 0:                                         # the rising part of the swing
+                out[f"zone/field_rising_share_{nm}" + sfx] = round(float(r[j + 1]) / float(r[j]), 4)
+                out[f"zone/field_per_step_{nm}" + sfx] = round(float(r[j]) / g, 5)
     put("", zf.sum(0), zh.sum(0))
     for i, f in enumerate(fams):
         if float(zf[i, 0]) > 0:

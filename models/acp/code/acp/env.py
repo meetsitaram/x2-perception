@@ -22,8 +22,12 @@ from gear_sonic.supermimic.kinematics import mtv3, mv3, quat_wxyz_to_mat
 from acp.data import Dataset
 from acp import arms as ARMS
 from acp import prof as PROF
+from acp import next_terms as NT    # next-run terms (toe-only contact, capped obstacle reward, turns, stairs down); default off
 from acp import zones as ZONES      # privileged approach-side buffer zones (reward and metrics only; ACP_ZONE)
 from acp import latency as LAT      # late height maps (ACP_MAP_DELAY, off)
+# PAD>
+from acp import pad_routes as PR     # gamepad-style goal routes (ACP_PAD_ROUTES, off)
+# <PAD
 
 import sys as _sys
 _sys.path.insert(0, os.environ.get("ACP_TOOLS_DIR", "/mnt/filesystem-g4/tools"))
@@ -90,10 +94,35 @@ if TURN_LOOK:
 CLEAN_HINDSIGHT = os.environ.get("ACP_CLEAN_HINDSIGHT", "0") == "1"
 if SIDEHIT:
     G["side_hit"] = -10.0
-if ZONES.ON:                                    # weight set every step from the zone stage (acp/zones.py); stage 0 = 0
+if ZONES.ON:                                    # weights set every step from the zone stage (acp/zones.py); stage 0 = 0
     G["zone"] = 0.0
+    G["strike"] = 0.0
+if ZONES.ON and ZONES.APPROACH_ON:               # approach terms (acp/approach_terms.py); weights from ApproachWeights each step
+    for _t in ZONES.AT.TERMS:
+        G["app_" + _t] = 0.0
 GOAL_R3, GOAL_T, STATION_STEPS = 0.2, 750, 50     # m; 15 s episodes; a station = 1 s inside the arrival disc
-H_TOL, PSI_TOL, V_MIN = 0.2, 0.5, 0.1
+H_TOL, PSI_TOL, V_MIN = 0.2, float(os.environ.get("ACP_PSI_TOL", "0.5")), 0.1   # ACP_PSI_TOL (next run 0.17): standatgoal's heading tolerance
+if NT.TURN_HEAD:                                 # next_terms (3a): heading along the path while walking, reward per second
+    G["turn_head"] = float(os.environ.get("ACP_TURN_HEAD_W", "15.0"))
+if NT.TURN_PROG:                                 # (3b): heading-error reduction at stations, reward per rad
+    G["turn_prog"] = float(os.environ.get("ACP_TURN_PROG_W", "25.0"))
+if NT.STABLE_MULT:                               # (6b) diagnostics only (weight 0): stability score, flat-family walking speed shares
+    for _k in ("s_walk", "walk", "flat_walk", "flat_vsum", "flat_lt03", "flat_03_05", "flat_05_07", "flat_gt07"):
+        G["dbg_" + _k] = 0.0
+if NT.STABLE_WALK:                               # next_terms (6): calm walk (level torso, low sway / wobble) while walking, per second
+    G["stable_walk"] = float(os.environ.get("ACP_STABLE_WALK_W", "10.0"))
+if NT.ARM_STYLE:                                 # next_terms (8)-(10): arm style vs our Pico walks, arm pose band, arm wall contact
+    G["arm_style"] = float(os.environ.get("ACP_ARM_STYLE_W", "1.0"))      # per second; the three together at most 5 % of move2goal
+if NT.ARM_POSE:
+    G["arm_pose"] = -float(os.environ.get("ACP_ARM_POSE_W", "0.5"))
+if NT.ARM_WALL:
+    G["arm_wall"] = -float(os.environ.get("ACP_ARM_WALL_W", "0.5"))
+# PAD>
+if PR.ON:                                        # gamepad-style routes: turn-rate band in pad turn phases; diagnostics (weight 0)
+    G["pad_turn"] = PR.W_TURN
+    for _k in ("pad", "pad_walk", "pad_stop", "pad_turn_ph", "pad_rate", "pad_v"):
+        G["dbg_" + _k] = 0.0
+# <PAD
 # Stage-3 paper rules (env.paper_s3 = True, set by the trainer with --s3-paper; state/acp.md 17k):
 S3_SUCC_XY, S3_SUCC_Z = 0.5, 0.1     # success / replay admission: within 0.5 m horizontally and 0.1 m vertically of the goal (Table S4, S5)
 S3_CUT = 0.2                         # goal segments recorded only up to the first step within 0.2 m of the goal (Table S5)
@@ -180,15 +209,20 @@ class AcpEnv:
         batch = {k: N for k in ("geom_friction", "body_ipos", "actuator_gainprm", "actuator_biasprm", "body_mass",
                                 "body_inertia", "dof_armature")}
         self.wall_g = None
-        if getattr(data, "wall_slots", 0):                                # per-world wall boxes (tall things of the env's own tile)
+        self.pslot_g = None
+        PK = data.terrain.K if getattr(data.terrain, "world_slots", False) else 0      # stage-1 props as per-world boxes (2026-11-30)
+        if getattr(data, "wall_slots", 0) or PK:                          # per-world wall boxes (tall things of the env's own tile)
             batch.update({k: N for k in ("geom_pos", "geom_quat", "geom_size", "geom_rbound", "geom_aabb")})
         with wp.ScopedDevice(str(dev)):
             self.mm = mjw.put_model(m, batch_sizes=batch)
             self.dd = mjw.put_data(m, d, nworld=N, njmax=njmax, nconmax=nconmax)
         self.qpos, self.qvel, self.ctrl = wp.to_torch(self.dd.qpos), wp.to_torch(self.dd.qvel), wp.to_torch(self.dd.ctrl)
         self.friction = wp.to_torch(self.mm.geom_friction)
+        if PK:
+            self.pslot_g = torch.tensor([mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, f"pslot_{i}") for i in range(PK)], device=dev)
         if getattr(data, "wall_slots", 0):
             self.wall_g = torch.tensor([mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, f"wslot_{i}") for i in range(data.wall_slots)], device=dev)
+        if getattr(data, "wall_slots", 0) or PK:
             self.geom_pos, self.geom_quat, self.geom_size = wp.to_torch(self.mm.geom_pos), wp.to_torch(self.mm.geom_quat), wp.to_torch(self.mm.geom_size)
             # MuJoCo Warp (3.17) computes the world pose of world-body geoms once: a moved slot keeps colliding at its old place
             # (2026-11-28: a ball fell through a slot moved under it; the robot fell through stepping stones and, since 2026-11-27,
@@ -222,7 +256,41 @@ class AcpEnv:
             if bid(name) >= 0:
                 b2n[bid(name)] = k
         self.geom_nine = b2n[geom_body]
+        # foot parts for the next-run terms (acp/next_terms.py): 0/1 = left/right toe tip, 2/3 = left/right heel + rear sole, -1 other;
+        # contact_forces() then also fills F_part_xy / F_part_z (N, 4) when ACP_TOE_ONLY or ACP_DESCENT is on
+        self.part_on = NT.TOE_ONLY or NT.DESC_ON
+        gp = torch.full((m.ngeom,), -1, dtype=torch.long, device=dev)
+        for k_, nm_ in enumerate(("left_ankle_roll_link", "right_ankle_roll_link")):
+            b_ = bid(nm_)
+            for g_ in range(m.ngeom):
+                if int(m.geom_bodyid[g_]) == b_ and int(m.geom_contype[g_]) | int(m.geom_conaffinity[g_]):
+                    pt_ = int(NT.foot_part(float(m.geom_pos[g_, 0])))
+                    if pt_ >= 0:
+                        gp[g_] = k_ + 2 * pt_
+        self.geom_part = gp
+        self.F_part_xy = torch.zeros(N, 4, device=dev); self.F_part_z = torch.zeros(N, 4, device=dev)
         self.torso = bid("torso_link")
+        # arm terms (acp/next_terms.py 8-10): Pico arm library, Pico ranges, forearm bodies, gait-phase state, arm-trunk self-contact
+        self.arm_terms = NT.ARM_STYLE or NT.ARM_POSE or NT.ARM_WALL
+        if self.arm_terms:
+            import json as _json
+            import numpy as _np
+            _jn = list(x2.joint_names)
+            self.arm_ji = torch.tensor([_jn.index(n_) for n_ in ARMS.ARM_NAMES], device=dev)
+            _lib = _np.load(NT.arm_data_path("arm_style_reference.npz"))
+            assert [str(x_) for x_ in _lib["arm_joints"]] == ARMS.ARM_NAMES, "arm library joint order"
+            _ap = _lib["arms_phase"]
+            self.arm_tab = torch.tensor(NT.arm_table(_ap, _lib["step_feat_speed_yawrate_dur"][:, 0], _lib["lead_foot"]), device=dev)
+            self.arm_w = torch.tensor([NT.W_PITCH if "shoulder_pitch" in n_ else 1.0 for n_ in ARMS.ARM_NAMES], device=dev)
+            with open(NT.arm_data_path("arm_pico_ranges.json")) as fh_:
+                _lo, _hi, _mg, self.arm_pi, _phi = NT.arm_ranges(_json.load(fh_), ARMS.ARM_NAMES, _ap)
+            self.arm_lo, self.arm_hi, self.arm_m, self.arm_phi = (torch.tensor(x_, device=dev) for x_ in (_lo, _hi, _mg, _phi))
+            self.arm_elb = [bid("left_elbow_link"), bid("right_elbow_link")]
+            self.arm_wrp = [bid("left_wrist_pitch_link"), bid("right_wrist_pitch_link")]
+            self.geom_trunk = (geom_body == self.torso) | (geom_body == bid("pelvis"))
+            self.as_t = torch.zeros(N, device=dev); self.as_T = torch.full((N,), NT.STEP_T0, device=dev)
+            self.as_lead = torch.zeros(N, dtype=torch.long, device=dev)
+            self.F_arm_self = torch.zeros(N, 2, device=dev)
         robot_geom = torch.tensor((m.geom_bodyid > 0) & (m.body_mocapid[m.geom_bodyid] < 0), device=dev)
         self.robot_geom_ids = robot_geom.nonzero().squeeze(-1)
         self.friction[:, ~robot_geom, 0] = 1.0 if eval_mode else 0.3   # max-combined: the robot's value decides
@@ -315,6 +383,11 @@ class AcpEnv:
         self.ref_contact_clip = (torch.tensor([any(k in n for k in REF_CONTACT_SETS) for n in self.motion.names], device=dev)
                                  if REF_CONTACT_SETS else None)
         self.turn_last = torch.full((N,), -1, dtype=torch.long, device=dev)    # TURN_LOOK: the foot that lifted last in this turn (-1 none)
+        self.turn_last_err = torch.full((N,), 9.0, device=dev)                 # ACP_TURN_ALT_PROG: |heading error| at the last turn lift-off
+        self.tp_err = torch.zeros(N, device=dev); self.tp_ok = torch.zeros(N, dtype=torch.bool, device=dev)   # ACP_TURN_PROG: last step
+        self.tp_wp = torch.zeros(N, dtype=torch.long, device=dev)
+        self.flat_fi = [i for i, f_ in enumerate(self.data.goal_families) if f_ in ("flat_turns", "corridor")]   # ACP_STABLE_MULT diagnostics
+        self.gc_s = torch.zeros(N, dtype=torch.long, device=dev); self.gc_i = torch.zeros(N, dtype=torch.long, device=dev)   # ACP_GOAL_STAND_CAP counters
         self.i_wy = list(x2.joint_names).index("waist_yaw_joint") if "waist_yaw_joint" in x2.joint_names else -1
         self.g_reached = torch.zeros(N, dtype=torch.bool, device=dev)
         self.g_best = torch.full((N,), 1e3, device=dev)
@@ -324,21 +397,28 @@ class AcpEnv:
         self.paper_s3 = False                                         # stage-3 paper rules (S3_* above); off = previous behaviour
         self.g_succ = torch.zeros(N, dtype=torch.bool, device=dev)    # paper success latch (0.5 m / 0.1 m)
         self.c_steps = torch.zeros(N, 9, dtype=torch.long, device=dev)  # consecutive measured-contact steps per body (slippage)
+        # PAD>
+        self.pad = PR.PadState(N, dev, self.gen, self.data.goal_wp.shape[1]) if (PR.ON and not eval_mode and hasattr(self.data, "goal_wp")) else None
+        self.pad_fi = [i for i, f_ in enumerate(self.data.goal_families) if f_ in PR.FAMS]
+        # <PAD
         self.arm = None
         if ARMS.ON:                                                   # arm command: 28 more inputs for the actor and both critics
             self.arm = ARMS.ArmCommand(list(x2.joint_names), self.default_q, q_lo, q_hi, N, self.gen, dev, self.body_mass,
                                        [bid("left_wrist_yaw_link"), bid("right_wrist_yaw_link")], eval_mode)
             self.actor_dim += ARMS.DIM; self.critic_dim += ARMS.DIM; self.goal_critic_dim += ARMS.DIM
+        self.foot_bids = [bid("left_ankle_roll_link"), bid("right_ankle_roll_link")]
         self.zones = ZONES.Zones(self) if ZONES.ON else None          # never an input: reward and metrics of goal envs only
+        self.app_w = ZONES.AT.ApproachWeights() if (ZONES.ON and ZONES.APPROACH_ON) else None
         self.mdelay = LAT.MapDelay(N, dev, self.gen) if (LAT.ON and not eval_mode) else None
 
     def setup_goals(self, share):
         """Stage 3: a share of the environments (spread evenly over the ids, so the recorder's first ids hold both kinds)
         become goal environments; families round-robin; levels start at 0."""
         assert bool(self.data.is_goal.any()), "the data cfg has no goal tiles"
-        i = torch.arange(self.N, device=self.dev, dtype=torch.float64)
+        id0 = getattr(self, "id0", 0)                                    # multi-GPU (acp/dist.py): global id of env 0, layout = slice of 1 GPU's
+        i = torch.arange(self.N, device=self.dev, dtype=torch.float64) + id0
         self.goal_env = torch.floor((i + 1) * share) > torch.floor(i * share)
-        k = torch.cumsum(self.goal_env.long(), 0) - 1
+        k = torch.cumsum(self.goal_env.long(), 0) - 1 + (int(torch.floor(torch.tensor(float(id0), dtype=torch.float64) * share)) if id0 else 0)
         # Focus (ACP_GOAL_FAM_W="family:weight,..", integers, default 1 each; user, 2026-11-28, the forked focus run): a family with
         # weight w gets w turns in the repeating family pattern (interleaved, so the recorder's first envs still hold every family)
         fams = list(self.data.goal_families); wts = {f: 1 for f in fams}
@@ -367,11 +447,15 @@ class AcpEnv:
         if self.dev.type == "cpu":                                       # no captured graph on the CPU (small checks only)
             for j in range(DECIMATION):
                 self.ctrl[:] = torch.where(j >= k, ctrl_new, self.ctrl_prev)
+                if self.zones is not None and ZONES.PERT_ON:
+                    self.zones.apply_pert(DT / DECIMATION)
                 mjw.step(self.mm, self.dd)
             self.ctrl_prev.copy_(ctrl_new)
             return
         for j in range(DECIMATION):
             self.ctrl[:] = torch.where(j >= k, ctrl_new, self.ctrl_prev)
+            if self.zones is not None and ZONES.PERT_ON:               # strike perturbation: foot force per substep (outside the graph)
+                self.zones.apply_pert(DT / DECIMATION)
             if self._graph is None:
                 with wp.ScopedDevice(str(self.dev)):
                     mjw.step(self.mm, self.dd)
@@ -400,6 +484,19 @@ class AcpEnv:
         idx = w * 9 + nine.clamp(min=0)
         Fz = torch.zeros(self.N * 9, device=self.dev).index_add_(0, idx, fz).view(self.N, 9)
         Fxy = torch.zeros(self.N * 9, device=self.dev).index_add_(0, idx, fxy).view(self.N, 9)
+        if self.part_on:                                                # toe tip / heel forces per foot (next_terms)
+            rg = torch.where(env0, g[:, 1], g[:, 0])
+            part = self.geom_part[rg]
+            okp = (ok & (part >= 0)).float()
+            ip = w * 4 + part.clamp(min=0)
+            self.F_part_z = torch.zeros(self.N * 4, device=self.dev).index_add_(0, ip, fz * okp).view(self.N, 4)
+            self.F_part_xy = torch.zeros(self.N * 4, device=self.dev).index_add_(0, ip, fxy * okp).view(self.N, 4)
+        if self.arm_terms and NT.ARM_POSE:                              # arm pressed to the body: forearm / hand vs torso / pelvis
+            t0, t1 = self.geom_trunk[g[:, 0]], self.geom_trunk[g[:, 1]]
+            armn = torch.where(t1, self.geom_nine[g[:, 0]], self.geom_nine[g[:, 1]])
+            oks = (act & ~env0 & ~env1 & (t0 ^ t1) & (armn >= 4) & (armn <= 7)).float()
+            ia = w * 2 + (armn.clamp(min=4) - 4) % 2                          # 4, 6 -> left; 5, 7 -> right
+            self.F_arm_self = torch.zeros(self.N * 2, device=self.dev).index_add_(0, ia, fn.abs() * oks).view(self.N, 2)
         return Fz, Fxy
 
     def _scan(self, p, R, gx, gy):
@@ -414,6 +511,23 @@ class AcpEnv:
         return (self.terrain.height(wx, wy, self.motion.clip_id[self.f]) - p[:, 2:3]).clamp(-2.0, 2.0)
 
     # ------------------------------------------------------------ resets
+
+    def _put_slots(self, ids, g, Wb):
+        """Write per-world static box slots g (K geom ids) of worlds ids from Wb (n, K, 10: centre, half extents, quat wxyz)."""
+        ix = ids.unsqueeze(-1)
+        self.geom_pos[ix, g] = Wb[..., :3]
+        self.geom_size[ix, g] = Wb[..., 3:6]
+        self.geom_quat[ix, g] = Wb[..., 6:10]
+        self.geom_rbound[ix, g] = Wb[..., 3:6].norm(dim=-1)
+        self.geom_aabb[ix, g, 0] = 0.0
+        self.geom_aabb[ix, g, 1] = Wb[..., 3:6]
+        qw, qx, qy, qz = Wb[..., 6], Wb[..., 7], Wb[..., 8], Wb[..., 9]          # wxyz -> rotation matrix, world pose of the slots
+        Rw = torch.stack((torch.stack((1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qz * qw), 2 * (qx * qz + qy * qw)), -1),
+                          torch.stack((2 * (qx * qy + qz * qw), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qx * qw)), -1),
+                          torch.stack((2 * (qx * qz - qy * qw), 2 * (qy * qz + qx * qw), 1 - 2 * (qx * qx + qy * qy)), -1)), -2)
+        # MuJoCo Warp computes world-body geom poses once: write geom_xpos / xmat too (see __init__)
+        self.geom_xpos[ix, g] = Wb[..., :3]
+        self.geom_xmat[ix, g] = Rw.to(self.geom_xmat.dtype)
     def reset(self, ids):
         n, m = len(ids), self.motion
         if n == 0:
@@ -443,6 +557,9 @@ class AcpEnv:
                 picked = torch.where(use_a, pool.gather(1, ka.unsqueeze(-1)).squeeze(-1), clip[gsel])
                 self.rt_stats += torch.stack((use_a.float().sum(), self.rt_fail[picked].sum(), (self.rt_fail[pool] * (w > 0)).sum(-1).div(cnt.float()).sum(), torch.tensor(float(len(gi)), device=self.dev)))
                 clip[gsel] = picked
+        fc_ = getattr(self, "force_clip", None)                    # harvest: the route of each env is fixed (inert unless set)
+        if fc_ is not None and bool(gsel.any()):
+            clip = clip.clone(); clip[gsel] = fc_[ids[gsel]]
         if self.eval_mode:
             ph = torch.zeros(n, device=self.dev)
         elif self.csi:
@@ -457,7 +574,7 @@ class AcpEnv:
         frames = m.clip_start[clip] + (ph * (m.clip_len[clip] - 1).float()).long()
         frames = torch.minimum(frames, m.clip_end[clip] - 1)
         p, R, v, w, q, qd = (x.clone() for x in m.ref_state(frames))
-        if self.paper_s3 and not self.eval_mode and bool(gsel.any()):  # Table S2: goal-env reset yaw U(+-0.4 rad) about the spawn
+        if self.paper_s3 and (not self.eval_mode or getattr(self, "harvest_yaw", False)) and bool(gsel.any()):  # Table S2: goal-env reset yaw U(+-0.4 rad) about the spawn
             dy = torch.where(gsel, self._u(n) * S3_YAW, torch.zeros(n, device=self.dev))
             cz, sz, o, z = dy.cos(), dy.sin(), torch.ones_like(dy), torch.zeros_like(dy)
             Rz = torch.stack((torch.stack((cz, -sz, z), -1), torch.stack((sz, cz, z), -1), torch.stack((z, z, o), -1)), -2)
@@ -481,25 +598,18 @@ class AcpEnv:
             self.mocap_pos[ids.unsqueeze(-1), self.slot_mocap] = pos
             self.mocap_quat[ids.unsqueeze(-1), self.slot_mocap] = quat
         if self.wall_g is not None:                                   # this world's tall boxes: the walls, rails, posts of its tile
-            Wb = self.data.goal_walls[clip]                           # (n, K, 10): centre, half extents, quaternion wxyz
-            ix = ids.unsqueeze(-1)
-            self.geom_pos[ix, self.wall_g] = Wb[..., :3]
-            self.geom_size[ix, self.wall_g] = Wb[..., 3:6]
-            self.geom_quat[ix, self.wall_g] = Wb[..., 6:10]
-            self.geom_rbound[ix, self.wall_g] = Wb[..., 3:6].norm(dim=-1)
-            self.geom_aabb[ix, self.wall_g, 0] = 0.0
-            self.geom_aabb[ix, self.wall_g, 1] = Wb[..., 3:6]
-            qw, qx, qy, qz = Wb[..., 6], Wb[..., 7], Wb[..., 8], Wb[..., 9]          # wxyz -> rotation matrix, world pose of the slots
-            Rw = torch.stack((torch.stack((1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qz * qw), 2 * (qx * qz + qy * qw)), -1),
-                              torch.stack((2 * (qx * qy + qz * qw), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qx * qw)), -1),
-                              torch.stack((2 * (qx * qz - qy * qw), 2 * (qy * qz + qx * qw), 1 - 2 * (qx * qx + qy * qy)), -1)), -2)
-            self.geom_xpos[ix, self.wall_g] = Wb[..., :3]
-            self.geom_xmat[ix, self.wall_g] = Rw.to(self.geom_xmat.dtype)
+            self._put_slots(ids, self.wall_g, self.data.goal_walls[clip])     # (n, K, 10): centre, half extents, quaternion wxyz
+        if self.pslot_g is not None:                                  # this world's clip props: every box, full rotation (2026-11-30)
+            self._put_slots(ids, self.pslot_g, self.terrain.world_boxes(clip))
         self.ctrl[ids] = q + self.calib[ids]
         self.ctrl_prev[ids] = self.ctrl[ids]
         self.f[ids], self.ep_step[ids] = frames, 0
         if self.zones is not None:
             self.zones.reset(ids)
+        self.tp_ok[ids] = False; self.turn_last_err[ids] = 9.0
+        self.gc_s[ids] = 0; self.gc_i[ids] = 0
+        if self.arm_terms:
+            self.as_t[ids] = 0.0; self.as_T[ids] = NT.STEP_T0; self.as_lead[ids] = 0
         if self.mdelay is not None:
             self.mdelay.reset(ids)
         look = torch.randint(LOOKAHEAD[0], LOOKAHEAD[1] + 1, (n,), device=self.dev, generator=self.gen)
@@ -529,6 +639,23 @@ class AcpEnv:
                 fin = d.goal_wp[cl, (d.goal_n[cl] - 1).clamp(min=0)]
                 d0 = torch.where(gsel, (fin[:, :2] - p[:, :2]).norm(dim=-1), (m.root_p[m.clip_end[cl]][:, :2] - p[:, :2]).norm(dim=-1))
             self.rec.start(ids, cl, d0)                               # source clip, for balanced replay sampling
+        # PAD>
+        if getattr(self, "pad", None) is not None:                    # gamepad-style route: drawn per episode among eligible goal envs
+            cl_ = self.motion.clip_id[self.f[ids]]
+            el = gsel & (self.g_level[ids] <= PR.LEVEL_MAX)
+            for fi_ in self.pad_fi:
+                el = el | (gsel & (self.g_fam[ids] == fi_))
+            if fc_ is not None:
+                el = el & False                                       # harvest: fixed routes, never pad-driven
+            pm_ = self.pad.reset(ids, el, self.data.goal_wp[cl_], self.data.goal_n[cl_], p, torch.atan2(R[:, 1, 0], R[:, 0, 0]))
+            if self.rec is not None:                                  # flag the episodes being recorded (state 1 = just started)
+                if not hasattr(self.rec, "pad"):
+                    self.rec.pad = torch.zeros(self.rec.n, dtype=torch.bool, device=self.dev)
+                mr = ids < self.rec.n
+                ir = ids[mr]
+                st_ = self.rec.state[ir] == 1
+                self.rec.pad[ir[st_]] = pm_[mr][st_]
+        # <PAD
         self.hist[ids] = self._proprio(S, self.a_prev[ids], ids, noise=not self.eval_mode).unsqueeze(1).expand(-1, HIST, -1)
         if self.arm is not None:
             self.arm.reset(ids, gsel)
@@ -582,9 +709,14 @@ class AcpEnv:
         gm = self.goal_env
         if bool(gm.any()):                                           # stage 3: towards the current waypoint, its heading
             wpt, dist, gxy = self._waypoint(p)
-            gd = mtv3(H, torch.cat((gxy, torch.zeros_like(dist).unsqueeze(-1)), -1))[:, :2] / dist.clamp(min=GOAL_R3).unsqueeze(-1)
+            gd = mtv3(H, torch.cat((gxy, torch.zeros_like(dist).unsqueeze(-1)), -1))[:, :2] / dist.clamp(min=GOAL_R3).unsqueeze(-1) * getattr(self, "goal_scale", 1.0)   # harvest: goal length
             gpsi = torch.remainder(wpt[:, 3] - torch.atan2(R[:, 1, 0], R[:, 0, 0]) + math.pi, 2 * math.pi) - math.pi
             goal = torch.where(gm.unsqueeze(-1), torch.cat((gd, gpsi.unsqueeze(-1)), -1), goal)
+            # PAD>
+            if getattr(self, "pad", None) is not None:                # pad envs (not yet at the route end): PadGoal's (gx, gy, dpsi)
+                pg_, pa_ = self.pad.obs_goal(p, torch.atan2(R[:, 1, 0], R[:, 0, 0]))
+                goal = torch.where(pa_.unsqueeze(-1), pg_ * getattr(self, "goal_scale", 1.0), goal)
+            # <PAD
         goal_clean = goal.clone()
         scan = self._scan(p, R, self.gx_a, self.gy_a)
         if self.mdelay is not None:                                  # late map (ACP_MAP_DELAY): before the noise, as a real late frame
@@ -657,8 +789,17 @@ class AcpEnv:
         if bool(gm.any()):                                           # V_fs (stage 3): no reference; goal, distance, height, time, plan
             wpt, dist, _ = self._waypoint(p)
             dz = p[:, 2] - (wpt[:, 2] + d.stand_root_h)
+            # PAD>
+            if getattr(self, "pad", None) is not None:                # pad envs: remaining route length, time net of stop / turn phases
+                dist = torch.where(self.pad.mask, (self.pad.tot() - self.pad.s).clamp(min=0.0), dist)
+            # <PAD
             self.critic_goal = torch.cat((self._proprio(S, self.a_prev, noise=False), mtv3(R, v), scan17c, goal_clean,
                                           torch.stack((dist, dz, self.ep_step.float() / d.goal_T[m.clip_id[self.f]].float()), -1), self.g_ptgt.flatten(1)), -1)
+            # PAD>
+            if getattr(self, "pad", None) is not None:
+                tf_ = (self.ep_step - self.pad.extra).float() / d.goal_T[m.clip_id[self.f]].float()
+                self.critic_goal[:, self.PROP + 3 + 187 + 3 + 2] = torch.where(self.pad.mask, tf_, self.critic_goal[:, self.PROP + 3 + 187 + 3 + 2])
+            # <PAD
             if ao is not None:
                 self.critic_goal = torch.cat((self.critic_goal, ao), -1)
         return actor, critic
@@ -668,6 +809,12 @@ class AcpEnv:
         cid = self.motion.clip_id[self.f]
         wpt = self.data.goal_wp[cid, self.g_wp.clamp(max=self.data.goal_wp.shape[1] - 1)]
         gxy = wpt[:, :2] - p[:, :2]
+        # PAD>
+        if getattr(self, "pad", None) is not None:                    # pad envs: the moving target / the stop or turn anchor
+            pw_, pa_ = self.pad.waypoint(p)
+            wpt = torch.where(pa_.unsqueeze(-1), pw_, wpt)
+            gxy = wpt[:, :2] - p[:, :2]
+        # <PAD
         return wpt, gxy.norm(dim=-1), gxy
 
     # ------------------------------------------------------------ step
@@ -684,6 +831,7 @@ class AcpEnv:
                 ki = kick.nonzero().squeeze(-1); th = self._u(len(ki)) * math.pi; sp = self._u(len(ki), lo=0.2, hi=0.6)
                 self.qvel[ki, 0] += sp * th.cos(); self.qvel[ki, 1] += sp * th.sin()
                 self.push_t[ki] = torch.randint(250, 501, (len(ki),), device=self.dev, generator=self.gen)
+            self.kick_age = torch.where(kick, torch.zeros_like(self.push_t), getattr(self, "kick_age", torch.full_like(self.push_t, 99)) + 1).clamp(max=99)   # zones: a trip window with a push is not a trip
         self._physics(q_tgt)
         bad, why = self.fault_det.update(self.qpos, self.qvel, wp.to_torch(self.dd.xpos)[:, self.robot_b],
                                          contact_depth_per_world(self.dd, N))     # was: NaN or |qvel| > 200 only
@@ -746,11 +894,21 @@ class AcpEnv:
         tg = {}
         if bool(gm.any()):                                            # ---- stage 3 goal environments (Table 3, stage 3)
             cid = m.clip_id[f]
+            # PAD>
+            pad_ = getattr(self, "pad", None)
+            if pad_ is not None:                                      # phases, projection, target refresh; waypoint index = progress
+                pids_ = pad_.update(p, torch.atan2(R[:, 1, 0], R[:, 0, 0]))
+                if pids_ is not None:
+                    self.g_wp[pids_] = pad_.wp_index(pids_)
+            # <PAD
             wpt, dist, gxy = self._waypoint(p)
             u = gxy / dist.clamp(min=1e-6).unsqueeze(-1)
             v_to, speed = (v[:, :2] * u).sum(-1), v[:, :2].norm(dim=-1)
             g_xy = (dist < GOAL_R3).float()
-            g_v = ((v_to > V_MIN) & (speed <= d.goal_vmax[cid])).float()
+            if NT.SPEED_BAND:                                         # next_terms (5): smooth band, 1 on 0.3-0.5 m/s, 0 from 0.7
+                g_v = NT.speed_band(v_to, speed, d.goal_vmax[cid])
+            else:
+                g_v = ((v_to > V_MIN) & (speed <= d.goal_vmax[cid])).float()
             last = self.g_wp >= d.goal_n[cid] - 1
             station = (wpt[:, 4] > 0.5) | last
             g_h = ((p[:, 2] - (wpt[:, 2] + d.stand_root_h)).abs() < H_TOL).float()
@@ -767,8 +925,31 @@ class AcpEnv:
             else:
                 stumbling = (Fxy[:, :2] > 5 * Fz[:, :2]).any(-1).float()
                 slippage = ((foot_v ** 2).sum(-1) * c_meas[:, :2]).sum(-1)
-            tg = dict(move2goal=(1 - g_xy) * g_v + g_xy,
-                      standatgoal=g_xy * g_h * g_psi * torch.exp(-(d_foot + d_tilt + d_q) / 3) * station.float(),
+            sag = g_xy * g_h * g_psi * torch.exp(-(d_foot + d_tilt + d_q) / 3) * station.float()
+            pay = torch.ones_like(g_xy)
+            if NT.GOAL_STAND_CAP:                                     # next_terms (7): at the final waypoint, at-goal rewards for 2 s of stable stand
+                pay, self.gc_s, self.gc_i = NT.stand_cap(self.gc_s, self.gc_i, gm & last, (g_h * g_psi) > 0.5, g_xy > 0.5)
+                self.cap_last = (gm & last & (g_xy > 0.5), pay)                         # preflight only
+            # PAD>
+            if pad_ is not None:                                      # stop phase: at-goal pay ends after 2 s of stable stand in the phase
+                pst_ = pad_.active() & (pad_.phase == PR.STOP)
+                pad_.still = torch.where((c_meas[:, :2] > 0.5).all(-1), pad_.still + 1, torch.zeros_like(pad_.still))
+                pay_s, pad_.sc = PR.stop_cap(pad_.sc, pst_, (g_h * g_psi) > 0.5, g_xy > 0.5, pad_.still)
+                pay = torch.where(pst_, pay_s, pay)
+            # <PAD
+            mult = torch.ones_like(g_xy)
+            if NT.STABLE_MULT or NT.STABLE_WALK:                      # torso_link roll / pitch / rate, pelvis sideways speed
+                Rt = wp.to_torch(self.dd.xmat)[:, self.torso].reshape(-1, 3, 3)
+                t_roll, t_pitch = NT.torso_roll_pitch(Rt)
+                w_t = wp.to_torch(self.dd.cvel)[:, self.torso, :2].norm(dim=-1)      # world angular velocity, horizontal part
+                v_lat = v[:, 0] * -u[:, 1] + v[:, 1] * u[:, 0]
+                walking_ = (g_xy < 0.5) & (dist > 0.3)
+                if NT.STABLE_MULT:                                    # next_terms (6b): progress and stand rewards x (0.5 + 0.5 s)
+                    s_st = NT.stab_score(t_roll, t_pitch, w_t, torch.where(g_xy > 0.5, speed, v_lat.abs()))
+                    mult = NT.stab_mult(s_st)
+                self.wq_last = (speed, v_to, t_roll, t_pitch, w_t, v_lat, gm & walking_)   # preflight only
+            tg = dict(move2goal=((1 - g_xy) * g_v + g_xy * pay) * mult,
+                      standatgoal=sag * pay * mult,
                       track_planned_contact=t["track_planned_contact"],
                       flat_orientation=R[:, 2, 0] ** 2 + R[:, 2, 1] ** 2,
                       stumbling=stumbling,
@@ -781,6 +962,10 @@ class AcpEnv:
             if TURN_LOOK:
                 err = torch.remainder(wpt[:, 3] - psi + math.pi, 2 * math.pi) - math.pi
                 turning = gm & station & (dist < GOAL_R3) & (err.abs() > TURN_ON)
+                # PAD>
+                if pad_ is not None:                                  # pad turn phase: the turn-style terms apply in the anchor disc
+                    turning = turning | (pad_.active() & (pad_.phase == PR.TURN) & (dist < GOAL_R3))
+                # <PAD
                 lead_t = err.clamp(-LEAD, LEAD)
                 q_wy = q[:, self.i_wy] if self.i_wy >= 0 else torch.zeros_like(err)
                 tg["turn_lead"] = torch.exp(-((q_wy - lead_t) / 0.15) ** 2) * turning.float()
@@ -791,19 +976,96 @@ class AcpEnv:
                 tg["turn_inner"] = torch.where(first, torch.where(inner_up, 1.0, -1.0), 0.0)
                 which = torch.where(lift[:, 0], 0, torch.where(lift[:, 1], 1, -1))   # the foot lifting now (left first if both)
                 alt = turning & self.turn_lifted & (which >= 0) & (self.turn_last >= 0) & (which != self.turn_last)
+                if NT.TURN_ALT_PROG:                                        # (3c) only when the error shrank since the last turn lift-off
+                    alt = alt & NT.alt_progress(err, self.turn_last_err)
+                    self.turn_last_err = torch.where(turning, torch.where(which >= 0, err.abs(), self.turn_last_err), torch.full_like(err, 9.0))
                 tg["turn_alt"] = alt.float()
+                # PAD>
+                if pad_ is not None:                                  # pad turn: the error never shrinks; alternate while yawing the asked way
+                    ptn_ = pad_.active() & (pad_.phase == PR.TURN)
+                    alt_p = turning & self.turn_lifted & (which >= 0) & (self.turn_last >= 0) & (which != self.turn_last) & (w[:, 2] * torch.sign(pad_.b) > 0.2)
+                    tg["turn_alt"] = torch.where(ptn_, alt_p, alt).float()
+                # <PAD
                 self.turn_last = torch.where(turning, torch.where(which >= 0, which, self.turn_last), torch.full_like(self.turn_last, -1))
                 self.turn_lifted = torch.where(turning, self.turn_lifted | lift.any(-1), torch.zeros_like(self.turn_lifted))
                 tg["turn_drift"] = v[:, :2].norm(dim=-1) * turning.float()
+            if NT.TURN_HEAD:                                          # (3a) body heading along the path to the waypoint while walking
+                e_h = NT.wrap(torch.atan2(gxy[:, 1], gxy[:, 0]) - psi)
+                tg["turn_head"] = NT.heading_track(e_h, (g_v > 0.5) & (g_xy < 0.5) & (dist > 0.3))
+            if self.arm_terms:                                        # (8)-(10) arms: style vs Pico, pose band, wall contact
+                qa = q[:, self.arm_ji]
+                if NT.ARM_STYLE:
+                    td = (c_meas[:, :2] > 0.5) & ~self.c_prev[:, :2]          # touchdown this step (left, right)
+                    any_td = td.any(-1)
+                    self.as_T = torch.where(any_td, self.as_t.clamp(NT.STEP_T_MIN, NT.STEP_T_MAX), self.as_T)
+                    lead_new = torch.where(td[:, 0] & ~td[:, 1], 0, torch.where(td[:, 1] & ~td[:, 0], 1, 1 - self.as_lead))
+                    self.as_lead = torch.where(any_td, lead_new, self.as_lead)
+                    self.as_t = torch.where(any_td, torch.zeros_like(self.as_t), self.as_t + DT)
+                    kph = NT.gait_phase(self.as_t, self.as_T, self.arm_tab.shape[2]).long()
+                    tg["arm_style"] = NT.arm_style(qa, self.arm_tab, self.as_lead, NT.speed_bin(speed).long(), kph, self.arm_w) \
+                        * g_v * (g_xy < 0.5).float()
+                if NT.ARM_POSE:
+                    xp_ = wp.to_torch(self.dd.xpos)
+                    Rt_ = wp.to_torch(self.dd.xmat)[:, self.torso].reshape(-1, 3, 3)
+                    fa_ = mtv3(Rt_.unsqueeze(1), xp_[:, self.arm_wrp] - xp_[:, self.arm_elb])      # forearm in the torso frame
+                    fwd_x = fa_[..., 0] / fa_.norm(dim=-1).clamp(min=1e-6)
+                    tg["arm_pose"] = NT.arm_pose(qa, self.arm_lo, self.arm_hi, self.arm_m, self.arm_pi, self.arm_phi, fwd_x,
+                                                 self.F_arm_self > NT.F_PRESS)
+                if NT.ARM_WALL:
+                    tg["arm_wall"] = NT.arm_wall((Fz[:, 4:8] ** 2 + Fxy[:, 4:8] ** 2).sqrt())
+            if NT.STABLE_WALK:                                        # (6) calm walk: torso roll / pitch / rate, pelvis velocity across the path
+                tg["stable_walk"] = NT.stable_walk(t_roll, t_pitch, w_t, v_lat, g_v, walking_)
+            if NT.STABLE_MULT:                                        # diagnostics (weight 0): stability score while walking, and the
+                fl = torch.zeros_like(gm)                             # walking-speed distribution on the flat families (flat_turns, corridor)
+                for fi_ in self.flat_fi:
+                    fl = fl | (self.g_fam == fi_)
+                wk_ = (walking_ & gm).float(); wf_ = wk_ * fl.float()
+                tg["dbg_s_walk"] = s_st * wk_
+                tg["dbg_walk"] = wk_
+                tg["dbg_flat_walk"] = wf_
+                tg["dbg_flat_vsum"] = speed * wf_
+                tg["dbg_flat_lt03"] = (speed < 0.3).float() * wf_
+                tg["dbg_flat_03_05"] = ((speed >= 0.3) & (speed <= 0.5)).float() * wf_
+                tg["dbg_flat_05_07"] = ((speed > 0.5) & (speed <= 0.7)).float() * wf_
+                tg["dbg_flat_gt07"] = (speed > 0.7).float() * wf_
+            if NT.TURN_PROG:                                          # (3b) heading-error reduction at a station (potential-based)
+                e_s = NT.wrap(wpt[:, 3] - psi)
+                at_st = gm & station & (dist < GOAL_R3)
+                ok_ = at_st & self.tp_ok & (self.tp_wp == self.g_wp)
+                tg["turn_prog"] = NT.heading_progress(self.tp_err, e_s, ok_, DT)
+                self.tp_err, self.tp_ok, self.tp_wp = e_s, at_st, self.g_wp.clone()
+            # PAD>
+            if pad_ is not None:                                      # turn-rate band (pad turn phases only) and pad diagnostics
+                pa_ = pad_.active() & gm
+                ptn_ = pa_ & (pad_.phase == PR.TURN)
+                tg["pad_turn"] = PR.turn_term(w[:, 2], pad_.b, ptn_)
+                tg["dbg_pad"] = (pad_.mask & gm).float()
+                tg["dbg_pad_walk"] = (pa_ & (pad_.phase == PR.WALK)).float()
+                tg["dbg_pad_stop"] = (pa_ & (pad_.phase == PR.STOP)).float()
+                tg["dbg_pad_turn_ph"] = ptn_.float()
+                tg["dbg_pad_rate"] = w[:, 2] * torch.sign(pad_.b) * ptn_.float()
+                tg["dbg_pad_v"] = speed * (pa_ & (pad_.phase == PR.WALK)).float()
+            # <PAD
             if SIDEHIT:
                 foot = ((Fxy[:, :2] - 0.5 * Fz[:, :2] - 20.0) / 100.0).clamp(0.0, 1.0).sum(-1)
                 knee = ((Fxy[:, 2:4] + Fz[:, 2:4]) > 5.0).float().sum(-1)
                 tg["side_hit"] = foot + knee
             if self.zones is not None:                               # buffer-zone field (terrain truth; nothing here is observed)
                 tg["zone"], zone_fam, zone_hist = self.zones.step(gm, p, R, Rb9, P9, c_meas > 0.5, self.c_prev, self.air, Fz, Fxy, dist, gxy, v[:, :2].norm(dim=-1),
-                                                                  self.g_fam, len(self.data.goal_families), self.ep_step, GOAL_R3)
+                                                                  self.g_fam, len(self.data.goal_families), self.ep_step, GOAL_R3, v=v)
                 G["zone"] = self.zones.W
+                # strike / trip events (user, 2026-11-29: "the strike and trip has to be penalized"; "this term cannot just be in evals -
+                # it has to go into training"): an event term, cost S reward units for a strike of severity 1 (graze half, trip S)
+                tg["strike"] = self.zones.strike_pen if self.zones.strike_pen is not None else torch.zeros_like(p[:, 0])
+                G["strike"] = -self.zones.S / DT
+                if self.app_w is not None and self.zones.app_raw is not None:   # approach terms (raw values; signed weights in G)
+                    for _t, _v in self.zones.app_raw.items():
+                        tg["app_" + _t] = _v
+                    G.update(self.app_w.weights(DT))
             r = torch.where(gm, DT * sum(G[k] * x for k, x in tg.items()), r)
+            self.tg_last = tg                                         # raw goal terms of this step (preflight / diagnostics only)
+            if self.zones is not None:
+                self.zones.add_reward(r, gm, self.g_fam)
             # waypoints: a pass-through point is reached on entering the disc; a station after 1 s inside; the last one is
             # the goal (success latched once it has been held for a station's time)
             inside = dist < GOAL_R3
@@ -811,6 +1073,10 @@ class AcpEnv:
             held = self.g_stand >= STATION_STEPS
             self.g_reached = self.g_reached | (gm & last & held)
             nxt = gm & ~last & inside & (~station | held)
+            # PAD>
+            if pad_ is not None:
+                nxt = nxt & ~pad_.mask
+            # <PAD
             self.g_wp = self.g_wp + nxt.long()
             self.g_stand = torch.where(nxt, torch.zeros_like(self.g_stand), self.g_stand)
             fin = d.goal_wp[cid, (d.goal_n[cid] - 1).clamp(min=0)]
@@ -845,6 +1111,11 @@ class AcpEnv:
             self.rec.add_work((torch.relu(tau_app * qd).sum(-1) * DT)[: self.rec.n])
         clip = m.clip_id[f]
         timeout = (torch.where(gm, self.ep_step >= self.data.goal_T[clip], f >= m.clip_end[clip]) | bad) & ~term   # per-route time (data.goal_T; 750 by default)
+        # PAD>
+        if getattr(self, "pad", None) is not None:                    # pad envs: stop / turn time is added to the route's time
+            timeout = (torch.where(gm, (self.ep_step - torch.where(self.pad.mask, self.pad.extra, torch.zeros_like(self.pad.extra))) >= self.data.goal_T[clip],
+                                   f >= m.clip_end[clip]) | bad) & ~term
+        # <PAD
         r = torch.where(bad, torch.zeros_like(r), r)                  # the step was computed on a broken state
         done = term | timeout
         ph = (f - m.clip_start[clip]).float() / (m.clip_len[clip] - 1).float().clamp(min=1)
@@ -900,6 +1171,7 @@ class AcpEnv:
                     fs[:, 4 + j].index_add_(0, self.g_fam[gm], ts[gm, j])
             info["goal_fam"] = fs
             if self.zones is not None:
+                self.zones.end(gm, done, finished, self.g_fam, zone_fam)         # crossing grades: failed = ended before getting over
                 info["zone_fam"], info["zone_hist"] = zone_fam, zone_hist
         ids = done.nonzero().squeeze(-1)
         if self.rec is not None:                                      # hindsight buffer admission: reached 90 % of the clip

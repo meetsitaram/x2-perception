@@ -37,9 +37,9 @@ ARM_W, SIG_A = 3.0, 0.35                 # reward weight (per second, as the oth
 SWING_K = 0.7                            # shoulder pitch offset per rad of the opposite hip pitch offset
 POSE_JITTER = 0.15                       # rad, per joint and episode
 MODES = ("swing", "tucked", "carry", "carry_l", "carry_r")
-MODE_P = (0.4, 0.2, 0.2, 0.1, 0.1)
+MODE_P = tuple(float(v) for v in os.environ.get("ACP_ARM_MODE_P", "0.4,0.2,0.2,0.1,0.1").split(","))   # e.g. "0,1,0,0,0": tucked only
 PAYLOAD_MAX = 3.0                        # kg
-SWITCH_P = 1.0 / 250                     # per control step (50 Hz): swing <-> tucked about every 5 s
+SWITCH_P = float(os.environ.get("ACP_ARM_SWITCH_P", str(1.0 / 250)))   # per control step (50 Hz): swing <-> tucked about every 5 s (0: never)
 # poses as absolute angles (rad), left arm; the right arm mirrors roll, yaw and wrist yaw / roll. Shoulder pitch < 0 lifts the arm
 # forward, elbow < 0 bends it, shoulder roll > 0 opens the left arm outwards (X2 joint ranges, x2_ultra.xml).
 TUCKED_L = dict(shoulder_pitch=-0.25, shoulder_roll=0.12, shoulder_yaw=0.35, elbow=-1.45, wrist_yaw=0.0, wrist_pitch=0.0, wrist_roll=0.0)

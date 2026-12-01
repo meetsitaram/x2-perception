@@ -193,9 +193,17 @@ class TileReplay(Replay):
         self.eps = {}                                                         # episode id -> (tile, quality, slots)
         self.next_id = 0
         self.stats = dict(added=0, dropped=0, evicted=0)
+        # PAD>
+        self.pad_cnt, self.eps_pad, self.pad_next = 0, {}, None          # ACP_PAD_ROUTES: samples of pad-driven episodes, capped share
+        self.pad_cap = float(os.environ.get("ACP_PAD_REPLAY_CAP", "0.25"))
+        # <PAD
 
     def _evict(self, eid, freed):
         k, q, sl = self.eps.pop(eid)
+        # PAD>
+        if getattr(self, "eps_pad", None):
+            self.pad_cnt -= len(sl) * int(self.eps_pad.pop(eid, False))
+        # <PAD
         self.tile_eps[k].remove(eid)
         self.tile_cnt[k] -= len(sl)
         self.free[self.nfree:self.nfree + len(sl)] = sl; self.nfree += len(sl)
@@ -229,12 +237,27 @@ class TileReplay(Replay):
         e_c, clip_c, q_c = e.cpu().numpy(), clip.cpu().numpy(), q.float().cpu().numpy()
         cnt = np.bincount(e_c, minlength=len(q_c)); off = np.concatenate(([0], np.cumsum(cnt)))
         freed, src, dst = [], [], []
+        # PAD>
+        pn_ = getattr(self, "pad_next", None)
+        pn_ = pn_.cpu().numpy() if pn_ is not None else None
+        self.pad_next = None
+        # <PAD
         for j in np.nonzero(cnt)[0]:
             k = int(clip_c[off[j]])
+            # PAD>
+            if pn_ is not None and bool(pn_[j]) and self.pad_cnt + int(cnt[j]) > self.pad_cap * (self.cap - self.nfree + int(cnt[j])):
+                self.stats["pad_dropped"] = self.stats.get("pad_dropped", 0) + 1    # pad samples would exceed their share of the buffer
+                continue
+            # <PAD
             sl = self._alloc(int(cnt[j]), k, q_c[j], freed)
             if sl is None:
                 self.stats["dropped"] += 1; continue
             src.append(np.arange(off[j], off[j + 1])); dst.append(sl); self.stats["added"] += 1
+            # PAD>
+            if pn_ is not None:
+                self.eps_pad[self.next_id - 1] = bool(pn_[j]); self.pad_cnt += int(cnt[j]) * int(bool(pn_[j]))
+                self.stats["pad_added"] = self.stats.get("pad_added", 0) + int(bool(pn_[j]))
+            # <PAD
         if freed:
             f = torch.from_numpy(np.concatenate(freed)).to(self.used.device)
             self.used[f] = False; self.clip[f] = -1
@@ -243,6 +266,10 @@ class TileReplay(Replay):
             self.hist[d], self.scan[d], self.goal[d], self.pos[d], self.occ[d] = hist[s].half(), scan[s].half(), goal[s], pos[s], occ[s]
             self.clip[d] = clip[s].long(); self.used[d] = True
         self.size = self.cap - self.nfree
+        # PAD>
+        if pn_ is not None:
+            self.stats["pad_share"] = round(self.pad_cnt / max(self.size, 1), 4)
+        # <PAD
 
     def push(self, *a, **k):
         raise RuntimeError("TileReplay takes whole episodes (push_episodes)")
@@ -374,6 +401,10 @@ class Recorder:
                 self.clip[i][e])
         if getattr(replay, "episodic", False):
             q = self.work[i] / self.d0[i].clamp(min=0.5)                      # positive work per metre of initial goal distance
+            # PAD>
+            if getattr(self, "pad", None) is not None:                       # ACP_PAD_ROUTES: which episodes were pad-driven
+                replay.pad_next = self.pad[i]
+            # <PAD
             replay.push_episodes(*args, e, q)
         else:
             replay.push(*args)

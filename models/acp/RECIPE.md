@@ -28,6 +28,7 @@ from the running command line, the code defaults or `agentic/state/acp.md`; sect
 | Plant | `ACP_PLANT=mc_20261024` (measured kp / kd; armature, effort, default pose, action scale from the plant file) | user rule |
 | Control | dt 0.005 s, 4 substeps, 50 Hz policy, implicitfast, PD position servos built by `assets.build_x2` | ours |
 | Height field | `ACP_HF_FIX=1`: fields chunked to <= 400 x 400 vertices (always on), foot terrain box off the field, field solref 0.01 priority 1 | fix (B8, B10) |
+| Obstacle contact, foot collider | every obstacle geom (boxes, walls, prop / wall slots, MJCF floor plane) solref [0.01, 1] priority 1 = the height field's (`terrain.contact_params`, config/sim_realism.yaml contact); `ACP_FOOT_RING=1`: 10 spheres per foot on the foot outline (toe 3 / heel 3 / side 4, r 1.5 cm, 1.5 cm above the sole, obstacles only) instead of the terrain foot box; same in eval and deploy sim (LEDGER 42) | user rule (2026-11-30 late) |
 | Simcheck | fault detector (`/mnt/filesystem-g4/tools/simcheck/patches/acp.diff`): a body jump truncates the episode with zero reward; `sim_fault_share` in the heartbeat | user rule (TRACK_RULES) |
 | Randomisation | Table S2: kp, kd, armature x U(0.9, 1.1); `ACP_PAPER_DR=1`: planner contact-target noise U(+-0.1 m) on targets fed to the tracker, tracker scan per-step U(+-0.1) + per-episode offset, friction effective (r+1)/2 with robot r ~ U(0.3, 1.2) and ground 1.0, odometry drift per episode (XY 0.05 m disc, Z U(+-0.05)) | paper |
 | Not modelled | restitution (MuJoCo has none), odometry delay 50-100 ms | DN (paper specifies delay) |
@@ -194,3 +195,11 @@ started by `ops/auto_stage3.sh` with `ops/stage3_flags.env` (to_stage3.sh is sup
   between 6,500 and 7,000 pushed eta_obs from 0.35 down to 0.15; eta_hold is 4,409 at 12,447 (eta_rew only 0.28).
 - Tracker restarted from 7,000 at 7,907 (s2_v2 7,000-7,907 discarded) and s2_v3 10,356-10,428 discarded by the fall-back.
 - Evaluations before 2026-11-12 02:20 ran with njmax 300 (overflow); these numbers are not comparable with later ones.
+
+## Approach terms and speed cap (from the s4x4 restart, 2026-11-30; kept only if the run improves, LEDGER row 28)
+- Route speed cap: ACP_VMAX_CAP=0.5 (every family; move2goal pays only at speed <= v_max). No minimum speed.
+- pace_near_obstacle: penalty above 0.40 m/s (full at 0.60) within 1 m before a face, weight 35 / s (2026-11-30 restart/pace, LEDGER row 32; was 0.5 / 0.7, 1 / s). swing_brush is off unless ACP_SWING_BRUSH=1.
+- Constraint multipliers bounded [0.5, 2.0].
+- Toe-to-face distance with the heel fallback (trail foot pressed past the face line is charged).
+- Stall / in-place stepping: -50 / s each over a 2 s window with a forward goal outside the arrival radius.
+- swing_brush (trial, LEDGER row 31): -200 / s per foot for swing contact with an obstacle that does not become a loaded still foothold on the top within 0.15 s; multiplier target 0.10 brushed swings per crossing.

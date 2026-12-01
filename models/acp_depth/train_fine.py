@@ -223,6 +223,12 @@ def main():
             m.load_state_dict(model.state_dict())
             torch.jit.script(m.cpu().eval()).save(str(out / "student.pt"))
             json.dump(dict(best=rec, prop_dim=P, res=[W, H], kind="fine"), open(out / "best.json", "w"), indent=1)
+    # the last epoch too (2026-11-29: fine_y2's "best" was epoch 3 of 300, picked by noise in a 244-episode validation score)
+    torch.save(model.state_dict(), out / "last_state.pt")
+    m = FineStudent(P, H, W)
+    m.load_state_dict(model.state_dict())
+    torch.jit.script(m.cpu().eval()).save(str(out / "student_last.pt"))
+    json.dump(rec, open(out / "last.json", "w"), indent=1)
     print("DONE", json.load(open(out / "best.json"))["best"], flush=True)
 
 

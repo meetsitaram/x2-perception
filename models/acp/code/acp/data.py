@@ -17,9 +17,37 @@ import numpy as np
 import torch
 
 from gear_sonic.supermimic.assets import build_x2
+
+# Speed cap on every goal route (user, 2026-11-30: "0.81 m/s - can we cap max speed to 0.5 m/s somehow?"; "does not like high speeds
+# indoors"): move2goal pays only while the pelvis speed is <= the route's v_max, so the tiles' v_max (logs 2.0, extended 0.8) is clamped
+# here to ACP_VMAX_CAP (default 0.5 m/s; 0 = off, the tiles' own values). No minimum speed (user: "the model can learn to go slow").
+VMAX_CAP = float(os.environ.get("ACP_VMAX_CAP", "0.5") or 0)
+assert VMAX_CAP == 0 or VMAX_CAP > 0.1, "ACP_VMAX_CAP must exceed move2goal's V_MIN 0.1 m/s"
 from gear_sonic.supermimic.kinematics import X2Kinematics, mv3
 from gear_sonic.supermimic.motion import MotionLib
-from gear_sonic.supermimic.terrain import Terrain
+
+
+def wall_order(W, P, return_dist=False):
+    """per-world boxes W (n, 10: centre, half, quat wxyz) sorted by their footprint's distance to the route polyline P (k, 2: spawn +
+    waypoints, sampled every 0.2 m along its legs), nearest first (tools/audit_solid.py wall_order is the same in numpy)"""
+    seg = [P[:1, :2]]
+    for a_, b_ in zip(P[:-1, :2], P[1:, :2]):
+        m_ = max(1, int(math.ceil(float((b_ - a_).norm()) / 0.2)))
+        seg.append(a_ + (b_ - a_) * (torch.arange(1, m_ + 1, device=P.device, dtype=P.dtype) / m_)[:, None])
+    P = torch.cat(seg)
+    w_, x_, y_, z_ = W[:, 6], W[:, 7], W[:, 8], W[:, 9]
+    R = torch.stack([torch.stack([1 - 2 * (y_ * y_ + z_ * z_), 2 * (x_ * y_ - z_ * w_), 2 * (x_ * z_ + y_ * w_)], -1),
+                     torch.stack([2 * (x_ * y_ + z_ * w_), 1 - 2 * (x_ * x_ + z_ * z_), 2 * (y_ * z_ - x_ * w_)], -1),
+                     torch.stack([2 * (x_ * z_ - y_ * w_), 2 * (y_ * z_ + x_ * w_), 1 - 2 * (x_ * x_ + y_ * y_)], -1)], -2)   # (n, 3, 3)
+    d = torch.cat((P[None, :, :2] - W[:, None, :2], torch.zeros_like(P[None, :, :1]).expand(len(W), -1, 1)), -1)   # (n, k, 3), z = 0
+    loc = torch.einsum("nji,nkj->nki", R, d)                       # into box coordinates
+    out = (loc.abs() - W[:, None, 3:6]).clamp(min=0)
+    dist = out[..., :2].norm(dim=-1).amin(1)
+    o = torch.sort(dist, stable=True).indices
+    return (o, dist) if return_dist else o
+from gear_sonic.supermimic.terrain import Terrain, box_top
+
+KEEP_M = float(os.environ.get("ACP_SOLID_KEEP_M", "2.0"))   # a per-world solid this close to the route (footprint) must get a slot (2026-11-30)
 
 BODIES = ("left_foot", "right_foot", "left_knee", "right_knee", "left_hand", "right_hand", "left_elbow", "right_elbow", "pelvis")
 LINKS = ("left_ankle_roll_link", "right_ankle_roll_link", "left_knee_link", "right_knee_link", "left_wrist_roll_link",
@@ -59,7 +87,7 @@ def load_sets(cfg_path: str):
                 dropped += 1
                 continue
             if s.get("exclude_step_over") and name in pr:
-                tops = sorted({0.0} | {round(b_["center"][2] + b_["half"][2], 3) for b_ in pr[name] if b_["center"][2] + b_["half"][2] < 1.5})
+                tops = sorted({0.0} | {round(box_top(b_), 3) for b_ in pr[name] if box_top(b_) < 1.5})   # full rotation (2026-11-30)
                 if any(b2 - b1 > float(s["exclude_step_over"]) for b1, b2 in zip(tops[:-1], tops[1:])):
                     dropped += 1
                     continue
@@ -114,7 +142,9 @@ class Dataset:
         self.kin = X2Kinematics(base.model, dev)
         self.motion = m = MotionLib(clips, self.kin, dev)
         hmap = os.path.join(cfg["dir"], cfg["hmap"]) if cfg.get("hmap") else ""
-        self.terrain = Terrain(m.names, props, dev, hmap)
+        # cfg "prop_world_slots": true (2026-11-30): props as K per-world box geoms (pose, size, full rotation written at reset);
+        # without it the legacy per-size mocap slots, which Terrain refuses above ACP_PROP_SLOTS_MAX instead of dropping props
+        self.terrain = Terrain(m.names, props, dev, hmap, world_slots=bool(cfg.get("prop_world_slots", False)))
         # physics raster (cfg "hmap_phys", 2026-11-27): the floor and what is low; tall things (walls, rails, posts ...) are
         # per-world boxes (cfg "wall_slots", goal tiles' "tile_walls"). The scan raster (cfg "hmap": everything) stays what
         # the height scans read, so walls and rails are seen as before.
@@ -123,7 +153,8 @@ class Dataset:
             zp = np.load(os.path.join(cfg["dir"], cfg["hmap_phys"]))
             raster_phys = dict(x0=float(zp["x0"]), y0=float(zp["y0"]), res=float(zp["res"]), grid=np.nan_to_num(np.maximum(zp["grid"], 0.0)).astype(np.float32))
         self.wall_slots = int(cfg.get("wall_slots", 0)) if cfg.get("hmap_phys") else 0
-        self.x2 = build_x2(plant, prop_slots=self.terrain.slot_half or None, raster=raster_phys, foot_terrain=True, wall_slots=self.wall_slots)
+        self.x2 = build_x2(plant, prop_slots=self.terrain.slot_half or None, raster=raster_phys, foot_terrain=True, wall_slots=self.wall_slots,
+                           prop_world_slots=self.terrain.K if self.terrain.world_slots else 0)
         self.link_idx = self.kin.body_index(list(LINKS))
         self.point = torch.tensor(POINT, device=dev)
         self.corners = torch.tensor(SOLE_CORNERS, device=dev)
@@ -206,7 +237,7 @@ class Dataset:
             self.goal_wp[c, :len(r)] = r
             self.goal_wp[c, len(r):] = r[-1]
             self.goal_n[c] = len(r)
-            self.goal_vmax[c] = float(t["v_max"])
+            self.goal_vmax[c] = min(float(t["v_max"]), VMAX_CAP) if VMAX_CAP > 0 else float(t["v_max"])
             self.goal_level[c] = int(t["level"])
             # episode time per route (ACP_GOAL_T_FAMS, 2026-11-28): the stepping-stone routes are 7.0-8.7 m and cannot be split
             # (a piece would start on a stone), so the 15 s episode timed out good crossings: 30 % "success" at level 0 while the
@@ -220,8 +251,19 @@ class Dataset:
             if W:                                                         # the tile's tall boxes; if more than the slots, those nearest the route
                 W = torch.tensor(W, device=dev, dtype=torch.float32)
                 if len(W) > self.wall_slots:
-                    dmin = (W[:, None, :2] - torch.cat((torch.tensor([t["spawn"][:2]], device=dev), r[:, :2]))[None]).norm(dim=-1).amin(1)
-                    W = W[dmin.argsort()[: self.wall_slots]]
+                    # nearest to the route by footprint, not by centre (2026-11-30, data v5t: long riser boxes and rails have far
+                    # centres but edges on the route); acp/tools/audit_solid.py picks the same way and fails a tile that loses a
+                    # solid within 1 m of its route
+                    o_, d_ = wall_order(W, torch.cat((torch.tensor([t["spawn"][:2]], device=dev), r[:, :2])), return_dist=True)
+                    # 2026-11-30 (user: "no per-tile slot limit silently drops objects near the path: raise limits or fail
+                    # loudly"): a dropped solid must be farther than KEEP_M from the route
+                    if float(d_[o_[self.wall_slots]]) < KEEP_M:
+                        raise RuntimeError(f"goal tile {t['name']}: {int((d_ < KEEP_M).sum())} solids within {KEEP_M} m of the route "
+                                           f"but wall_slots = {self.wall_slots}: raise wall_slots in the data cfg")
+                    W = W[o_[: self.wall_slots]]
+                # zero-thickness source panels (goal_tiles_v5u homes_L3_v0 79-86, homes_L7_v0 77-80: half z = 0) -> 5 mm, the same
+                # floor as tools/props_from_tiles.py (a size-0 box has no collision volume; 2026-11-30 late)
+                W = W.clone(); W[:, 3:6] = W[:, 3:6].clamp(min=0.005)
                 self.goal_walls[c, :len(W)] = W
             f = self.goal_families.index(t["family"])
             self.goal_family[c] = f

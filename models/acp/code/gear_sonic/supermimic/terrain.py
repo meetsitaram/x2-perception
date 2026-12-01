@@ -1,6 +1,6 @@
 """Props and the height scan for terrain-aware SuperMimic (ACP's contact-informed tracker sees a 9 x 7 height scan).
 
-Props: per clip, a list of static boxes (center xyz, half extents xyz, yaw) from a JSON sidecar keyed by clip name
+Props: per clip, a list of static boxes (center xyz, half extents xyz, "quat" wxyz or, in older files, "yaw") from a JSON sidecar keyed by clip name
 (``x2_chains_props.json``: the props each chained motion was generated on). Every clip's boxes are assigned to a fixed
 set of SLOTS (one MuJoCo mocap box each, so all worlds share one model): a slot per distinct box size, as many of each
 as the clip that needs most. A clip leaves unused slots parked far below the floor. Clips with no entry have no props.
@@ -44,10 +44,50 @@ def _grid(device):
     return torch.stack((gx.flatten(), gy.flatten()), -1)    # (63, 2)
 
 
-class Terrain:
-    """Per-clip prop boxes as slot assignments, the slot sizes, and the height scan."""
+PROP_SLOTS_MAX = int(__import__("os").environ.get("ACP_PROP_SLOTS_MAX", "512"))   # legacy per-size mocap slots above this: refuse
 
-    def __init__(self, names: list[str], props: dict | None, device, hmap: str = ""):
+
+def box_quat(b: dict) -> list:
+    """wxyz rotation of a props box: its "quat" when present (full rotation: pitch and roll of tilted solids), else its "yaw"
+    (2026-11-30: stage-1 props stored only the yaw and flattened every tilted wedge, slope, stair stringer and street-front solid)."""
+    if b.get("quat") is not None:
+        q = [float(x) for x in b["quat"]]
+        n = sum(x * x for x in q) ** 0.5
+        return [x / n for x in q]
+    y = float(b.get("yaw", 0.0))
+    return [__import__("math").cos(y / 2), 0.0, 0.0, __import__("math").sin(y / 2)]
+
+
+def quat_mat(q: torch.Tensor) -> torch.Tensor:
+    """(..., 4) wxyz -> (..., 3, 3) rotation (columns = the box axes in the world)."""
+    w, x, y, z = q.unbind(-1)
+    return torch.stack((torch.stack((1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)), -1),
+                        torch.stack((2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)), -1),
+                        torch.stack((2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)), -1)), -2)
+
+
+def box_top(b: dict) -> float:
+    """Highest point of a props box (any rotation): centre z + sum_k |R[2, k]| * half_k."""
+    w, x, y, z = box_quat(b)
+    r2 = (2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y))
+    return float(b["center"][2]) + sum(abs(r) * float(h) for r, h in zip(r2, b["half"]))
+
+
+def is_tilted(q, eps: float = 1e-8) -> bool:
+    return q[1] * q[1] + q[2] * q[2] > eps
+
+
+class Terrain:
+    """Per-clip prop boxes (centre, half extents, full rotation), their physics slots, and the height scan.
+
+    Storage (2026-11-30): per clip, K = the most boxes any clip has: boxes (C, K, 5) = centre xyz, heading yaw (atan2 of the box x
+    axis; diagnostics only), present; bhalf (C, K, 3); quat (C, K, 4) wxyz; rot (C, K, 3, 3) only when some box is tilted (pitch or
+    roll), else None and the height / depth queries take the yaw-only path (same numbers as before the change).
+    Physics: legacy = one MuJoCo mocap box per distinct size (slot_half, slot_of), refused above PROP_SLOTS_MAX slots (the v5t
+    reference set needs 12,962); world_slots=True = K static box geoms per world whose pose AND size the env writes at reset
+    (world_boxes), like the stage-3 wall slots; no prop is ever dropped."""
+
+    def __init__(self, names: list[str], props: dict | None, device, hmap: str = "", world_slots: bool = False):
         self.device = torch.device(device)
         self.raster = None
         if hmap:
@@ -57,103 +97,170 @@ class Terrain:
             self.raster = dict(x0=float(z["x0"]), y0=float(z["y0"]), res=float(z["res"]), grid=grid,
                                t=torch.as_tensor(grid, device=self.device))
         props = props or {}
-        sizes, need = [], []                                          # distinct box sizes and how many of each
-        for boxes in props.values():
-            count = {}
-            for b in boxes:
-                key = tuple(round(float(x), 3) for x in b["half"])
-                if key not in sizes:
-                    sizes.append(key)
-                count[key] = count.get(key, 0) + 1
-            need.append(count)
-        n_of = {k: max(c.get(k, 0) for c in need) for k in sizes}
-        self.slot_half = [k for k in sizes for _ in range(n_of[k])]   # slot -> half extents
-        S = len(self.slot_half)
-        # per clip and slot: center xyz, yaw, present
-        self.boxes = torch.zeros((len(names), max(S, 1), 5), device=self.device)
-        self.boxes[..., 2] = PARK_Z
+        C = len(names)
+        self.K = K = max([len(props.get(n, [])) for n in names] + [0])
+        Kc = max(K, 1)
+        boxes = torch.zeros((C, Kc, 5)); boxes[..., 2] = PARK_Z
+        bhalf = torch.full((C, Kc, 3), 0.01)
+        quat = torch.zeros((C, Kc, 4)); quat[..., 0] = 1.0
+        tilted = False
         for c, name in enumerate(names):
-            used = set()
-            for b in props.get(name, []):
-                key = tuple(round(float(x), 3) for x in b["half"])
-                s = next(i for i, k in enumerate(self.slot_half) if k == key and i not in used)
-                used.add(s)
-                self.boxes[c, s] = torch.tensor([*b["center"], b["yaw"], 1.0], device=self.device)
-        self.half = torch.tensor(self.slot_half if S else [(0.0, 0.0, 0.0)], device=self.device, dtype=torch.float32)
+            for k, b in enumerate(props.get(name, [])):
+                q = box_quat(b)
+                tilted |= is_tilted(q)
+                w, x, y, z = q
+                boxes[c, k] = torch.tensor([*map(float, b["center"]), __import__("math").atan2(2 * (x * y + z * w), 1 - 2 * (y * y + z * z)), 1.0])
+                bhalf[c, k] = torch.tensor([float(v) for v in b["half"]])
+                quat[c, k] = torch.tensor(q)
+        if not tilted:                                   # yaw-only data: the stored yaw is the box's own (exact old path)
+            for c, name in enumerate(names):
+                for k, b in enumerate(props.get(name, [])):
+                    if b.get("quat") is None:
+                        boxes[c, k, 3] = float(b.get("yaw", 0.0))
+        self.boxes, self.bhalf, self.quat = boxes.to(self.device), bhalf.to(self.device), quat.to(self.device)
+        self.tilted = tilted
+        self.rot = quat_mat(self.quat) if tilted else None
+        self.world_slots = bool(world_slots)
+        self.slot_half, self.slot_of = [], None
+        if not self.world_slots and K:
+            sizes, need = [], {}                                      # distinct box sizes and how many of each
+            for boxes_ in props.values():
+                count = {}
+                for b in boxes_:
+                    key = tuple(round(float(x), 3) for x in b["half"])
+                    if key not in need:
+                        sizes.append(key); need[key] = 0
+                    count[key] = count.get(key, 0) + 1
+                for key, v in count.items():
+                    need[key] = max(need[key], v)
+            S = sum(need.values())
+            if S > PROP_SLOTS_MAX:
+                raise RuntimeError(f"props need {S} per-size mocap slots (> ACP_PROP_SLOTS_MAX {PROP_SLOTS_MAX}; {len(sizes)} sizes, at "
+                                   f"most {K} boxes per clip): set \"prop_world_slots\": true in the data cfg (K = {K} per-world slots) "
+                                   "instead of dropping props")
+            self.slot_half = [k for k in sizes for _ in range(need[k])]
+            slot_of = torch.full((C, Kc), -1, dtype=torch.long)
+            for c, name in enumerate(names):
+                used = set()
+                for kk, b in enumerate(props.get(name, [])):
+                    key = tuple(round(float(x), 3) for x in b["half"])
+                    s = next(i for i, k in enumerate(self.slot_half) if k == key and i not in used)
+                    used.add(s); slot_of[c, kk] = s
+            self.slot_of = slot_of.to(self.device)
         self.grid = _grid(self.device)
 
     @staticmethod
-    def load(names: list[str], paths: str, device, hmap: str = "") -> "Terrain":
+    def load(names: list[str], paths: str, device, hmap: str = "", world_slots: bool = False) -> "Terrain":
         """Props from one sidecar or several (comma-separated), merged by clip name; optional course raster."""
         props = {}
         for path in filter(None, paths.split(",")):
             props.update(json.load(open(path)))
-        return Terrain(names, props or None, device, hmap)
+        return Terrain(names, props or None, device, hmap, world_slots)
 
     @property
     def num_slots(self) -> int:
+        """legacy per-size mocap slots (0 in world-slot mode)"""
         return len(self.slot_half)
 
     def mocap(self, clip: torch.Tensor):
-        """(n, S, 3) positions and (n, S, 4) wxyz quaternions of each slot's box for clips `clip`."""
-        b = self.boxes[clip]
-        yaw = b[..., 3]
-        q = torch.stack((torch.cos(yaw / 2), torch.zeros_like(yaw), torch.zeros_like(yaw), torch.sin(yaw / 2)), -1)
-        return b[..., :3], q
+        """(n, S, 3) positions and (n, S, 4) wxyz quaternions of each legacy slot's box for clips `clip` (full rotation)."""
+        S, n = self.num_slots, clip.shape[0]
+        so = self.slot_of[clip]                                           # (n, K), -1 = no box
+        idx = torch.where(so >= 0, so, torch.full_like(so, S))            # absent -> a spare column S, cut below
+        pos = torch.zeros(n, S + 1, 3, device=self.device); pos[..., 2] = PARK_Z
+        q = torch.zeros(n, S + 1, 4, device=self.device); q[..., 0] = 1.0
+        pos.scatter_(1, idx[..., None].expand(-1, -1, 3), self.boxes[clip][..., :3])
+        q.scatter_(1, idx[..., None].expand(-1, -1, 4), self.quat[clip])
+        return pos[:, :S], q[:, :S]
+
+    def world_boxes(self, clip: torch.Tensor) -> torch.Tensor:
+        """(n, K, 10): centre, half extents, quat wxyz of every box of clips `clip` (absent: a 2 cm box at PARK_Z) for the
+        per-world slots."""
+        return torch.cat((self.boxes[clip][..., :3], self.bhalf[clip], self.quat[clip]), -1)
 
     def height(self, wx: torch.Tensor, wy: torch.Tensor, clip: torch.Tensor) -> torch.Tensor:
         """(B, N) ground height at world points (wx, wy) (B, N) for clips `clip` (B,): the highest box top or raster
-        cell under each point (the floor is 0). Row chunks keep the (B, S, N) temporaries ~<= 0.5 GB each: one call on
-        the 65k imagined states x 187 planner points spiked 38.5 GB and spilled the 32 GB card into system RAM."""
-        step = max(1, (2**27) // max(1, self.boxes.shape[1] * wx.shape[1]))
+        cell under each point (the floor is 0); a tilted box's top is where the vertical line leaves it. Row chunks keep the
+        (B, K, N) temporaries ~<= 0.5 GB each: one call on the 65k imagined states x 187 planner points spiked 38.5 GB and
+        spilled the 32 GB card into system RAM."""
+        step = max(1, (2**27 if self.rot is None else 2**25) // max(1, self.boxes.shape[1] * wx.shape[1]))
         if wx.shape[0] > step:
             return torch.cat([self._height(wx[i:i + step], wy[i:i + step], clip[i:i + step])
                               for i in range(0, wx.shape[0], step)])
         return self._height(wx, wy, clip)
 
     def _height(self, wx: torch.Tensor, wy: torch.Tensor, clip: torch.Tensor) -> torch.Tensor:
-        b = self.boxes[clip]                                              # (B, S, 5)
-        cy, sy = torch.cos(b[..., 3]), torch.sin(b[..., 3])
-        dx = wx[:, None, :] - b[..., 0:1]                                 # (B, S, N)
+        b = self.boxes[clip]                                              # (B, K, 5)
+        h = self.bhalf[clip]                                              # (B, K, 3)
+        dx = wx[:, None, :] - b[..., 0:1]                                 # (B, K, N)
         dy = wy[:, None, :] - b[..., 1:2]
-        u = cy[..., None] * dx + sy[..., None] * dy
-        v = -sy[..., None] * dx + cy[..., None] * dy
-        hx, hy, hz = self.half[None, :, 0:1], self.half[None, :, 1:2], self.half[None, :, 2:3]
-        inside = (u.abs() <= hx) & (v.abs() <= hy) & (b[..., 4:5] > 0)
-        top = torch.where(inside, b[..., 2:3] + hz, torch.zeros_like(u)).amax(1)    # (B, N); floor 0
+        hx, hy, hz = h[..., 0:1], h[..., 1:2], h[..., 2:3]
+        if self.rot is None:
+            cy, sy = torch.cos(b[..., 3]), torch.sin(b[..., 3])
+            u = cy[..., None] * dx + sy[..., None] * dy
+            v = -sy[..., None] * dx + cy[..., None] * dy
+            inside = (u.abs() <= hx) & (v.abs() <= hy) & (b[..., 4:5] > 0)
+            top = torch.where(inside, b[..., 2:3] + hz, torch.zeros_like(u)).amax(1)    # (B, N); floor 0
+        else:
+            # vertical line (x, y, t): box-frame point a + t d, a = R^T (dx, dy, -cz), d = R^T e_z = row 2 of R; slab test per axis
+            R = self.rot[clip]                                            # (B, K, 3, 3)
+            BIG = 1e6
+            lo = torch.full_like(dx, -BIG); hi = torch.full_like(dx, BIG)
+            for k in range(3):
+                ak = R[..., 0, k, None] * dx + R[..., 1, k, None] * dy - R[..., 2, k, None] * b[..., 2:3]
+                dk = R[..., 2, k, None].expand_as(ak)
+                hk = h[..., k:k + 1]
+                par = dk.abs() < 1e-6
+                dsafe = torch.where(par, torch.ones_like(dk), dk)
+                t1, t2 = (-hk - ak) / dsafe, (hk - ak) / dsafe
+                inl = ak.abs() <= hk
+                lo = torch.maximum(lo, torch.where(par, torch.where(inl, -BIG, BIG), torch.minimum(t1, t2)))
+                hi = torch.minimum(hi, torch.where(par, torch.where(inl, BIG, -BIG), torch.maximum(t1, t2)))
+            inside = (lo <= hi) & (b[..., 4:5] > 0)
+            top = torch.where(inside, hi, torch.zeros_like(hi)).amax(1)
         if self.raster is not None:
             r = self.raster
             i = torch.round((wx - r["x0"]) / r["res"]).long()
             j = torch.round((wy - r["y0"]) / r["res"]).long()
             nx, ny = r["t"].shape
             ok = (i >= 0) & (i < nx) & (j >= 0) & (j < ny)
-            h = r["t"][i.clamp(0, nx - 1), j.clamp(0, ny - 1)]
-            top = torch.maximum(top, torch.where(ok, h, torch.zeros_like(h)))
+            hr = r["t"][i.clamp(0, nx - 1), j.clamp(0, ny - 1)]
+            top = torch.maximum(top, torch.where(ok, hr, torch.zeros_like(hr)))
         return top
 
     def penetration(self, pts: torch.Tensor, clip: torch.Tensor, margin: float = 0.0) -> torch.Tensor:
         """(B, N) depth of world points pts (B, N, 3) inside the deepest prop box of clips `clip` (B,) (0 outside every
-        box): distance to the box's nearest face. Differentiable in pts (edge-penetration reward). Boxes only, not
-        the raster. margin: the points are spheres of this radius (depth + margin, 0 when the sphere is clear)."""
+        box): distance to the box's nearest face (box frame, full rotation). Differentiable in pts (edge-penetration reward).
+        Boxes only, not the raster. margin: the points are spheres of this radius (depth + margin, 0 when the sphere is clear)."""
         # the deepest box per point without autograd, then its depth recomputed with gradient: same value and gradient
-        # as amax over all boxes, but autograd keeps (B, N) instead of (B, S, N) tensors (stage-2 box slots x 65k
+        # as amax over all boxes, but autograd keeps (B, N) instead of (B, K, N) tensors (stage-2 box slots x 65k
         # imagined states x 18 foot points held ~5 GB through the backward pass)
+        b_all, h_all = self.boxes[clip], self.bhalf[clip]
+        R_all = self.rot[clip] if self.rot is not None else None
         with torch.no_grad():
-            k = self._box_depth(pts.detach(), self.boxes[clip][:, :, None, :], self.half[None, :, None, :]).argmax(1)
-        b = self.boxes[clip].gather(1, k[..., None].expand(-1, -1, 5))  # (B, N, 5): each point's deepest box
-        h = self.half[k]                                                  # (B, N, 3)
-        return torch.relu(self._box_depth(pts, b, h) + margin)
+            k = self._box_depth(pts.detach(), b_all[:, :, None, :], h_all[:, :, None, :],
+                                None if R_all is None else R_all[:, :, None]).argmax(1)
+        b = b_all.gather(1, k[..., None].expand(-1, -1, 5))               # (B, N, 5): each point's deepest box
+        h = h_all.gather(1, k[..., None].expand(-1, -1, 3))
+        R = None if R_all is None else R_all.gather(1, k[..., None, None].expand(-1, -1, 3, 3))
+        return torch.relu(self._box_depth(pts, b, h, R) + margin)
 
     @staticmethod
-    def _box_depth(pts, b, h):
-        """Signed depth of points pts (B, N, 3) in boxes b (..., 5) with half sizes h (..., 3), broadcast over a box
-        axis if b has one (B, S, 1, 5); -1 for parked (absent) boxes."""
-        cy, sy = torch.cos(b[..., 3]), torch.sin(b[..., 3])
+    def _box_depth(pts, b, h, R=None):
+        """Signed depth of points pts (B, N, 3) in boxes b (..., 5) with half sizes h (..., 3) and rotations R (..., 3, 3) (None:
+        yaw b[..., 3] only), broadcast over a box axis if b has one (B, K, 1, 5); -1 for parked (absent) boxes."""
         p = pts[:, None] if b.dim() == 4 else pts
         dx, dy, dz = p[..., 0] - b[..., 0], p[..., 1] - b[..., 1], p[..., 2] - b[..., 2]
-        u = cy * dx + sy * dy
-        v = -sy * dx + cy * dy
-        d = torch.minimum(torch.minimum(h[..., 0] - u.abs(), h[..., 1] - v.abs()), h[..., 2] - dz.abs())
+        if R is None:
+            cy, sy = torch.cos(b[..., 3]), torch.sin(b[..., 3])
+            u = cy * dx + sy * dy
+            v = -sy * dx + cy * dy
+            w = dz
+        else:
+            u = R[..., 0, 0] * dx + R[..., 1, 0] * dy + R[..., 2, 0] * dz
+            v = R[..., 0, 1] * dx + R[..., 1, 1] * dy + R[..., 2, 1] * dz
+            w = R[..., 0, 2] * dx + R[..., 1, 2] * dy + R[..., 2, 2] * dz
+        d = torch.minimum(torch.minimum(h[..., 0] - u.abs(), h[..., 1] - v.abs()), h[..., 2] - w.abs())
         return torch.where(b[..., 4] > 0, d, torch.full_like(d, -1.0))
 
     def scan(self, p: torch.Tensor, R: torch.Tensor, clip: torch.Tensor) -> torch.Tensor:
@@ -169,6 +276,40 @@ class Terrain:
         return (self.height(wx, wy, clip) - p[:, 2:3]).reshape(*lead, SCAN_DIM)
 
 
+def contact_params():
+    """(solref, priority) of the floor and every solid obstacle geom (config/sim_realism.yaml contact; user 2026-11-30 late: boxes get
+    "the same as the floor"). The floor is the height field: ACP_HF_FIX=1 gives it solref [0.01, 1] + priority 1 (add_hfield), else
+    MuJoCo's default [0.02, 1] / 0. ACP_BOX_SOLREF=<timeconst> (the 2026-11-30 night experiment) still overrides the boxes; unset, boxes
+    follow the floor (was: MuJoCo's default 0.02 on boxes, feet sank 1.0-1.2 cm into them at heel strike: state/acp.md 'v5u re-harvest')."""
+    import os
+    floor = ([0.01, 1.0], 1) if os.environ.get("ACP_HF_FIX", "0") == "1" else ([0.02, 1.0], 0)
+    v = os.environ.get("ACP_BOX_SOLREF", "")
+    box = ([float(v), 1.0], 1) if v else floor
+    return floor, box
+
+
+def box_contact(g):
+    """a solid obstacle geom (walls, wall slots, prop slots, per-world prop slots) to contact_params() box contact (= the floor's)"""
+    _, (solref, prio) = contact_params()
+    g.solref = list(solref)
+    g.priority = prio
+    return g
+
+
+def add_world_slots(spec, K: int, prefix: str = "pslot"):
+    """K static box geoms on the world body whose pose and size the env writes per world at reset (geom_pos / quat / size are
+    per-world arrays in MuJoCo Warp; the env also writes geom_xpos / xmat, see acp/env.py). Collide like the props."""
+    import mujoco
+    for i in range(int(K)):
+        g = spec.worldbody.add_geom(name=f"{prefix}_{i}", type=mujoco.mjtGeom.mjGEOM_BOX, size=[0.01, 0.01, 0.01],
+                                    pos=[0.0, 0.0, -50.0 - i], quat=[0.7071068, 0.0, 0.0, 0.7071068], rgba=[0.76, 0.6, 0.42, 1.0])
+        # a non-identity quat at compile: MuJoCo marks a geom whose quat equals its body's as geom_sameframe and then ignores a
+        # geom_quat written later (found by acp/terrain_quat_test.py: the 20 deg box came out flat in mj_ray)
+        g.conaffinity = 1 | TERRAIN_BIT
+        box_contact(g)
+    return spec
+
+
 def add_slots(spec, slot_half, park_z: float = PARK_Z):
     """One mocap body with a box geom per slot (collides with everything, like the floor, and with the terrain foot
     boxes)."""
@@ -178,6 +319,7 @@ def add_slots(spec, slot_half, park_z: float = PARK_Z):
         g = body.add_geom(name=f"prop_slot_{i}", type=mujoco.mjtGeom.mjGEOM_BOX, size=list(half),
                           rgba=[0.76, 0.6, 0.42, 1.0])
         g.conaffinity = 1 | TERRAIN_BIT
+        box_contact(g)
     return spec
 
 
@@ -193,6 +335,7 @@ def add_walls(spec, boxes: list):
         g = spec.worldbody.add_geom(name=f"wall_{i}", type=mujoco.mjtGeom.mjGEOM_BOX, size=b["half"], pos=b["center"],
                                     quat=b["quat"], rgba=[0.7, 0.62, 0.5, 1.0])
         g.conaffinity = 1 | TERRAIN_BIT
+        box_contact(g)
     return spec
 
 
@@ -234,6 +377,5 @@ def add_hfield(spec, raster: dict, base: float = 0.05):
                                         rgba=[0.55, 0.5, 0.45, 1.0])
             g.conaffinity = 1 if fix else (1 | TERRAIN_BIT)
             if fix:
-                g.solref = [0.01, 1.0]
-                g.priority = 1
+                (g.solref, g.priority) = (list(contact_params()[0][0]), contact_params()[0][1])
     return spec

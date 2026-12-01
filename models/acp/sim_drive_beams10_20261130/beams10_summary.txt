@@ -1,0 +1,11 @@
+Per 4x4 (release, perfect maps, no strike bump). Face contacts in time order: foot, time, lowest sole point height then; then each crossing foot: lift-off before face, peak toe height.
+#1 contacts: R 15.92s @3.8cm, L 16.42s @5.1cm | crossings: R lift-off 26.8 cm before face, peak 13.0 cm; L lift-off 8.5 cm before face, peak 16.5 cm
+#2 contacts: none | crossings: L lift-off 38.1 cm before face, peak 21.5 cm; R lift-off 13.7 cm before face, peak 18.3 cm
+#3 contacts: R 21.08s @1.3cm, R 21.57s @-0.0cm | crossings: L lift-off 5.3 cm before face, peak 18.5 cm; R lift-off 6.0 cm before face, peak 24.3 cm
+#4 contacts: L 23.26s @-0.0cm, R 23.55s @2.6cm, R 24.05s @-0.0cm | crossings: L lift-off 45.3 cm before face, peak 20.8 cm; R lift-off 5.3 cm before face, peak 26.0 cm
+#5 contacts: L 25.72s @-0.0cm, R 25.99s @2.4cm, R 26.51s @0.0cm | crossings: L lift-off 47.2 cm before face, peak 18.5 cm; R lift-off 5.8 cm before face, peak 25.2 cm
+#6 contacts: L 28.21s @-0.0cm, R 28.48s @2.5cm, R 28.98s @-0.0cm | crossings: L lift-off 47.9 cm before face, peak 16.7 cm; R lift-off 6.0 cm before face, peak 23.9 cm
+#7 contacts: L 30.68s @-0.1cm, R 30.90s @1.4cm, L 31.03s @3.4cm, R 31.38s @0.0cm | crossings: L lift-off 2.2 cm before face, peak 19.2 cm; R lift-off 5.6 cm before face, peak 26.9 cm
+#8 contacts: L 33.05s @-0.0cm, R 33.30s @2.2cm, R 33.79s @0.0cm | crossings: L lift-off 49.8 cm before face, peak 17.2 cm; R lift-off 4.3 cm before face, peak 23.8 cm
+#9 contacts: R 35.65s @0.7cm, R 35.93s @-0.1cm, R 36.13s @-0.1cm | crossings: L lift-off 7.1 cm before face, peak 17.0 cm; R lift-off 5.5 cm before face, peak 24.6 cm
+#10 contacts: R 38.04s @0.8cm, L 38.17s @5.4cm, R 38.24s @-0.1cm, R 38.55s @-0.0cm | crossings: L lift-off 4.7 cm before face, peak 19.1 cm; R lift-off 5.5 cm before face, peak 26.2 cm

@@ -4,26 +4,34 @@
 # Stop for good: touch <run_dir>/STOP (the supervisor kills the trainer and exits).
 set -u
 RUN=$1; ENVS=${2:-12000}; ITERS=${3:-30000}
-CODE=/mnt/filesystem-g4/tracks/acp/code
+CODE=${ACP_CODE:-/mnt/filesystem-g4/tracks/acp/code}   # a run's frozen copy (2026-11-30: the 8-GPU run uses <run>/code_frozen)
 PY=$HOME/acp_env/bin/python
-HB=/mnt/filesystem-g4/status/acp.json
+HB=${ACP_HB:-/mnt/filesystem-g4/status/acp.json}
 STALL_S=900          # no new log line for this long = stalled (the first iteration compiles: allow START_S)
 START_S=1800
 mkdir -p "$RUN"
-tmux has-session -t acp-backup 2>/dev/null || tmux new -d -s acp-backup "bash $CODE/backup.sh"   # backup loop (backup.sh)
+[ "${ACP_BACKUP:-1}" = 1 ] && { tmux has-session -t =acp-backup 2>/dev/null || tmux new -d -s acp-backup "bash $CODE/backup.sh"; }   # backup loop (backup.sh); ACP_BACKUP=0: none
 LOG=$RUN/train.out
 SUP=$RUN/supervisor.log
 say() { echo "$(date +%FT%T) $*" | tee -a "$SUP"; }
+# sim realism gate before the first start (acp/realism_gate.py; config/sim_realism.yaml): a refusal stops here, never a restart loop
+(cd "$CODE" && "$PY" -m acp.realism_gate --data "${DATA:-cfg/stage1_sets.json}" --run "$RUN") >> "$SUP" 2>&1 || { say "SIM REALISM GATE REFUSED: see $SUP"; exit 3; }
 restarts=0
 while true; do
   [ -f "$RUN/STOP" ] && { say "STOP file found, exiting"; exit 0; }
   if [ -f "$RUN/ckpt_$(printf %06d "$ITERS").pt" ]; then say "run complete"; exit 0; fi
-  if nvidia-smi --query-compute-apps=pid --format=csv,noheader | grep -q .; then
+  if nvidia-smi ${ACP_GPUS:+-i "$ACP_GPUS"} --query-compute-apps=pid --format=csv,noheader | grep -q .; then
     say "GPU is busy with another process, waiting"; sleep 60; continue
   fi
   say "starting trainer (restart $restarts)"
-  cd "$CODE" && OMNI_KIT_ACCEPT_EULA=YES PYTHONUNBUFFERED=1 "$PY" -m acp.train --data "${DATA:-cfg/stage1_sets.json}" --run "$RUN" \
-      --envs "$ENVS" --iters "$ITERS" --njmax "${NJMAX:-450}" --resume ${EXTRA:-} >> "$LOG" 2>&1 &
+  TARGS="--data ${DATA:-cfg/stage1_sets.json} --run $RUN --envs $ENVS --iters $ITERS --njmax ${NJMAX:-450} --resume ${EXTRA:-}"
+  if [ "${ACP_NGPU:-1}" -gt 1 ]; then       # multi-GPU (acp/dist.py): ACP_NGPU=4 ACP_GPUS=0,1,2,3; --envs is then the total over the GPUs
+    # the training flags go to the ranks in ACP_TRAIN_ARGS (torchrun's parser rejects "--run" as an ambiguous prefix of its options)
+    cd "$CODE" && OMNI_KIT_ACCEPT_EULA=YES PYTHONUNBUFFERED=1 ACP_RANK_LOG_DIR="$RUN" ACP_TRAIN_ARGS="$TARGS" \
+      "$(dirname "$PY")/torchrun" --standalone --nproc_per_node "$ACP_NGPU" --no-python bash "$CODE/ops/dist_rank.sh" "$PY" >> "$LOG" 2>&1 &
+  else
+    cd "$CODE" && OMNI_KIT_ACCEPT_EULA=YES PYTHONUNBUFFERED=1 "$PY" -m acp.train $TARGS >> "$LOG" 2>&1 &
+  fi
   pid=$!
   started=$(date +%s)
   while kill -0 $pid 2>/dev/null; do

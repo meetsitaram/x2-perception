@@ -106,9 +106,38 @@ def _add_terrain_feet(spec: mujoco.MjSpec):
         g.mass, g.density = 0.0, 0.0
 
 
+# Foot ring (user 2026-11-30 late, "Add them"; config/sim_realism.yaml contact.foot_ring, constants = config/sim_realism.py FOOT_RING,
+# checked equal by config/test_sim_realism.py): 10 spheres per foot on the foot outline, bottoms TERRAIN_FOOT_LIFT above the sole
+# spheres, colliding with props / walls only (contype TERRAIN_BIT, conaffinity 0). Labelled toe / heel / side in the geom name so
+# contact terms can charge toe spheres only. ACP_FOOT_RING=1 (or foot_ring=True): the ring REPLACES the terrain foot box.
+FOOT_RING_R = 0.015
+_RING_Z = -0.073 + TERRAIN_FOOT_LIFT + FOOT_RING_R
+FOOT_RING = ([("toe", 0.148 - FOOT_RING_R, y, _RING_Z) for y in (-0.05, 0.0, 0.05)] +
+             [("heel", -0.072 + FOOT_RING_R, y, _RING_Z) for y in (-0.05, 0.0, 0.05)] +
+             [("side", x, sy * (0.065 - FOOT_RING_R), _RING_Z) for x in (0.0063, 0.0697) for sy in (1.0, -1.0)])
+
+
+def _add_foot_ring(spec: mujoco.MjSpec):
+    from gear_sonic.supermimic.terrain import TERRAIN_BIT
+
+    bodies = {b.name: b for b in spec.bodies}
+    for side in ("left", "right"):
+        for i, (lab, x, y, z) in enumerate(FOOT_RING):
+            g = bodies[f"{side}_ankle_roll_link"].add_geom(name=f"{side}_ring_{lab}_{i}", type=mujoco.mjtGeom.mjGEOM_SPHERE)
+            g.size, g.pos = [FOOT_RING_R, 0.0, 0.0], [x, y, z]
+            g.contype, g.conaffinity, g.group = TERRAIN_BIT, 0, 3
+            g.mass, g.density = 0.0, 0.0
+
+
+def foot_ring_on() -> bool:
+    import os as _os
+    return _os.environ.get("ACP_FOOT_RING", "0") == "1"
+
+
 def build_x2(plant_name: str | None = None, mjcf_path: pathlib.Path = MJCF_PATH, foot_shells: bool = False,
              prop_slots: list | None = None, raster: dict | None = None, foot_terrain: bool = False,
-             walls: list | None = None, wall_slots: int = 0) -> X2Model:
+             walls: list | None = None, wall_slots: int = 0, prop_world_slots: int = 0,
+             foot_ring: bool | None = None) -> X2Model:
     # foot_shells stays OFF until tested in mujoco_warp and in a local run (operator 2026-10-22: the first Nebius run
     # uses only what local_v2 verified).
     plant = Plant(yaml.safe_load(CFG["plant"].read_text(encoding="utf-8")), CFG["plant"]) if CFG else load_plant(plant_name)
@@ -160,7 +189,22 @@ def build_x2(plant_name: str | None = None, mjcf_path: pathlib.Path = MJCF_PATH,
             g = spec.worldbody.add_geom(name=f"wslot_{i}", type=mujoco.mjtGeom.mjGEOM_BOX, size=[0.01, 0.01, 0.01],
                                         pos=[0.0, 0.0, -50.0 - i], rgba=[0.7, 0.62, 0.5, 1.0])
             g.conaffinity = 1 | TERRAIN_BIT
-    if foot_terrain:
+            from gear_sonic.supermimic.terrain import box_contact
+            box_contact(g)
+    if prop_world_slots:  # stage-1 props as per-world boxes (2026-11-30; terrain.Terrain world_slots): pose, size, full rotation per world
+        from gear_sonic.supermimic.terrain import add_world_slots
+
+        add_world_slots(spec, prop_world_slots)
+    # the MJCF's floor plane (z = 0, under the height field's zero cells) gets the floor contact too (config/sim_realism.yaml contact,
+    # 2026-11-30 late; ACP_HF_FIX=1: solref 0.01 + priority 1 like the height field; else MuJoCo's default, as before)
+    from gear_sonic.supermimic.terrain import contact_params as _cp
+    for g in [g for g in spec.worldbody.geoms if g.type == mujoco.mjtGeom.mjGEOM_PLANE]:
+        g.solref, g.priority = list(_cp()[0][0]), _cp()[0][1]
+    if foot_ring is None:
+        foot_ring = foot_ring_on()
+    if foot_terrain and foot_ring:      # the ring replaces the terrain foot box (config/sim_realism.yaml contact)
+        _add_foot_ring(spec)
+    elif foot_terrain:
         _add_terrain_feet(spec)
     # X2_EXCLUDE_PAIRS=hip (coordinator, shared-model decision 2026-11-12, audit state/ssr_port_audit.md): the pelvis /
     # hip-roll convex hulls overlap up to 10.9 mm while the real meshes keep about 5 mm over the whole hip-roll range,
