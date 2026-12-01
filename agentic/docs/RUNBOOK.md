@@ -39,3 +39,6 @@ Training that stalls without crashing, terrain or import changes: `docs/TROUBLES
 ## 5. Scoring a checkpoint
 `docs/EVAL.md` is the definition; the harness is in `eval/` (`agentic/state/eval.md` says what it can do and which adapters exist). A
 number is a result only when the eval monitor produced it with the common eval, with its trial count.
+
+## Before any training on new or changed terrain data (2026-11-30, after a lost 8-GPU night)
+Enforced in code since 2026-11-30 late: config/sim_realism.yaml is loaded by every sim entry point and acp.train / supervise / desk launchers refuse a data cfg with any height-field-only obstacle in a trained family (python -m acp.realism_gate --data <cfg> --run <run>; result and config sha256 in <run>/launch_flags.txt; deviation only ACP_ALLOW_HEIGHTFIELD / SIM_REALISM_OVERRIDE). Also: Run models/acp/code/tools/audit_solid.py on the exact data files the run will load; paste its per-family table into agentic/state/STATUS.md. Any obstacle family the run targets with height-field-only tiles: do not start. The same for the desktop sim scene (deploy/hiking/sim: make_scene prints "solid ..." per tile).

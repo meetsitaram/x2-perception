@@ -2519,3 +2519,690 @@ faults above the warn level after the 2h data / DR switch; gate B (+400, it 10,7
   12:00 UTC: the 17c goal check is it; repeat with the stage-3 code after (3). (5) Stage 3 only after the base gate (16f), old and
   new data sets side by side.
 - Asked of the eval: the leg-5 traces of 17a d).
+
+## 2026-11-29 Buffer-zone fine-tune s3_v6z (user's decision; agentic/docs/USER_RULES.md "next training work")
+**Design (code: models/acp/code/acp/zones.py, env.py, train.py; launcher ops/run_s3v6z.sh; switches ACP_ZONE* in models/acp/SWITCHES.md).**
+Privileged only: terrain truth (prop boxes + course raster, raster interpolated bilinearly as the physics hfield) in the goal-env
+reward and in metrics; no actor / planner / critic input changed (checkpoints load as before). Per foot, rays along the direction of
+travel (to the waypoint; heading at a station) from sole points of the collision box (toe corners, toe centre, heel), 1 cm steps.
+Face = first rise of 4-45 cm. Field = exp(-(d_f/SX_eff)^2 - (dz/SZ)^2), dz = height over the face top (0 below it); swing foot only
+(user: "this penalty only should be for the swing - but shouldn't penalize stepping on the 4x4"); a foot whose toe is already over the
+top counts only points more than 1 cm below the top. SX_eff = min(SX, spare/2), spare = room left each side of a centred foot on its
+tread, so a stair tread keeps a foothold that pays <= exp(-4). Stages SX:SZ cm 0 / 1:0.5 / 2:1 / 3:1.5 / 4:2 / 6:3 / 8:4, weight -4
+from stage 1 (modest; widths grow). Controller: >= 400 iterations per stage, readings over 150 iterations; advance if goal success
+>= base - 0.02, stairs-family success >= base - 0.03, stairs level >= base - 0.3, still share <= base + 0.01 (and 1.5 x these vs the
+stage-0 baseline); else hold; two failed readings step back; two step-backs from a stage cap it below. State in <run>/zone_state.json.
+Map delay (acp/latency.py, ACP_MAP_DELAY, 60-120 ms both maps) implemented, OFF.
+**Earlier attempt** (2026-11-27, ACP_SIDEHIT): -10 per step per foot pushed sideways / knee contact, i.e. up to -40/s, as large as
+move2goal; on from the start at full weight; it was dropped after 57 iterations for the clean-hindsight planner filter. This design
+pays a smooth field (<= -8/s worst case, ~-1 per low crossing at the widest stage), swing only, grows from 1 cm, guarded.
+**Smoke (runs/s3_v6z_smoke, from s3_v6f 34,500, stopped at 34,621):** stable; stage 0 -> 1 by the controller at 34,580; see the
+LEDGER row 21. Baseline (34,520-34,580, all goal families; 2 cm ray resolution in that run, now 1 cm): crossings 151k / 61 it,
+toe sole over the face top at the face line mean 4.4 cm, p10 -4.5 cm (scuffing / hfield ramp), heel 14 cm; take-off toe-to-face
+median 8.8 cm, p10 1.5 cm; touchdown toe-to-face p10 1.5 cm, p50 13.5 cm, 29 % within 5 cm; crossings landing on the obstacle 59 %;
+still share 0.6 %; goal success 0.69. Per family: tools/zone_summary.py <run> --from --to (on the node).
+**Desktop eval:** models/acp/zone_eval.py on the route walks (hooked into models/acp/pull_eval_s3v5.sh before the walks are deleted);
+4x4 ladder acp_log_L2 with true maps: toe over the top 3.3 cm mean, 0.5 cm p10 (12 crossings).
+
+## HOW TO RESUME (current at 2026-11-29 08:30 UTC node clock = the 2026-11-30 evening of the plan)
+- **8-GPU node (acp8, login ubuntu, jobs as uid 1001 via setpriv; HOME=/opt/acp_home with the venv acp_env).** 4x4 population, all TEST
+  runs: services acp-<run> (trainers), acp-export-<run>, acp-zwatch-<run>, acp-watch (watchdog + selection), acp-evalsched (scoring),
+  acp-score-* (score jobs). Runs in ops_g8/runs.txt (G0 s3_v6z4 fixed; G1-G7 s3_z4_*). Launcher ops_g8/run_g8.sh; frozen code per run
+  (runs/<run>/code_frozen, code_hash.txt). Shared code folder tracks/acp/code is FROZEN (coordinator 2026-11-30): new code -> new runs only.
+- Status: runs/pbt_status.txt (every 2 min); actions runs/pbt_log.md; stage reports runs/<run>/stage_reports.txt; scorecards
+  eval_g8/scorecards.md (baselines s3_v6f 34,500 and release s3_v2 23,000 first). Eval kit: tracks/acp/evalkit (repo subset, assets,
+  students/fine_y1.pt = student_path.txt, pairs/release_s3v2_23000); memcap patched via MEMCAP_GB (torch cu128 needs > 6 GB address space).
+- Old single-GPU ACP node: nothing of ours runs (user may pause it).
+- Morning deliverable (coordinator): best 4x4 pair in the robot format (actor.npz, tracker.onnx via models/acp_depth/export_tracker_onnx.py,
+  planner_attn.onnx, adapter_card.json; deploy/acp/acp_deploy/core.py), checksums, scorecard vs 34,500 and release, copied to
+  ~/acp_robot_candidates/<run>_<it>/ by scp. 4x4-specialised: say so.
+- MEMCAP note (2026-11-30): eval/memcap.py caps every eval process at 6 GB of address space; with torch cu128 loaded (the waist student
+  in the loop) MuJoCo's compile then deadlocks (futex wait, no error). The 8-GPU node's eval-kit copy reads MEMCAP_GB (score_g8.sh sets
+  64); the repo's eval/memcap.py is unchanged, so the desktop keeps 6 GB (its torch build fits). route_eval.py (kit copy of
+  probe_routes_perfect.py) raises its worker cap from 8 to 64 GB for the same reason.
+- Selection rule (coordinator 2026-11-30): G0 fixed; first selection only when all of G1-G7 are in stage >= 2 (one full penalty stage),
+  then at every boundary; rank by 4x4 clean share, within 2 points the fewer strikes per crossing wins. "4x4 works" (accepted): with
+  fine_y1 in the loop on the 4x4 route families clean >= 85 %, strikes per crossing <= half of 34,500's, lift-off p10 >= 5 cm,
+  acp_log_L2 >= 10 / 12 clean, apparatus not worse than 34,500; then report first, stairs only on the user's word (or after 07:00 their
+  time if GPUs would idle).
+- 2026-11-30 ~12:45 node time, morning deliverable in ~/acp_robot_candidates/ (README.txt): recommended = keep release s3_v2 23,000 +
+  fine_w3 (cleanest 4x4 crossings with apparatus 47/50); runner-up s3_v6z4 35,000 + fine_w3 (apparatus 50/50, less clean on 4x4,
+  0/12 clean on the angled log course). No variant beats the release on clean 4x4 crossings yet; s3_z4_r23 (from the release's
+  training checkpoint) is in the population since 10:59. Cards: eval_g8/scorecards.md on the shared filesystem.
+- 2026-11-30 ~15:00 node time: data v5s (4x4 tiles solid; tools/import_extended_v5.py RESTAMP_V2 + STRICT_SOLID fail-loud;
+  tools/audit_solid.py). Switch gates acp-switch-<run> move s3_v6z4 (first, builds the label cache on GPU), s3_z4_r23, ds8, dw8, d85 to
+  v5s at their next checkpoint; controls dp1 (twin dw8), ds1 (twin ds8) stay on v5. acp-twin-lm starts s3_v6z4_lm (late maps the only
+  difference) on GPU5 after s3_v6z4's switch; acp-twinscore scores both twins at every 250-iteration export (card + small delay sweep,
+  eval_g8/twins/). Selection paused (ops_g8/SELECT_OFF); acp-evalsched stopped. Tables: eval_g8/regraded_events.md, late_maps.md;
+  solid vs height field numbers in docs/FINDINGS.md 2026-11-30.
+
+## HOW TO RESUME (current at 2026-11-29 23:00 desktop clock = the 2026-11-30 plan night)
+- Desktop run s4x4 (straight 4x4s only, single 5090): `systemctl --user status acp-s4x4 acp-s4x4-score acp-tb`; run folder ~/acp_local_runs/s4x4
+  (train.out, metrics.jsonl, supervisor.log, tb/, pairs/, scores/, deploy_scores.jsonl); stop: `bash models/acp/code/ops/desk_run.sh stop`.
+- TensorBoard http://127.0.0.1:6006 (ops/tb_serve.sh; node sync with NODE= NODE_RUN= set in the shell, never in files).
+- Progress: models/acp/straight4x4_progress.md + straight4x4_progress_metrics.png / _training.png (re-drawn by score_summary.py per export);
+  baseline release in models/acp/straight4x4_baseline/ (4 good / 4 mixed / 22 bad of 30).
+- What went wrong today: 2-rank data-parallel deadlock at iteration 2 (planner recorder per-family sums ran on one rank only; fixed in
+  train.py with D.any_true + zero fill; the node agent found the same); grader rules as given graded the user's GOOD example MIXED
+  (calibrated: trail lift-off >= 4 cm, clearance > 0 without touch; GRADE_LITERAL=1 for the literal rule); the scorer unit used the
+  system python3 without numpy (pinned SYS_PY); first desk_run start failed on a relative $0 (fixed).
+- Open: verify the first scored export (23,250), check both progress PNGs; stairs deploy-sim course for the node run; toe cap
+  (X2_TOE_BOX) not started; node agent's fix (3) (goal levels carried over by family when the env count changes) not folded in.
+
+## 2026-11-30 8-GPU data-parallel test (test_dist8) and the all-routes run s3_all8 (node acp8, node clock)
+- Tests (tracks/acp/test_dist8; code = the multi-GPU code of worktree agent-a043b39f, init runs/s3_z4_r23/latest.pt it 23,824, stage-3
+  flags of ops_g8/run_g8.sh, data stage3v5s): T1 1 GPU 12,000 envs: 6.0 s/it (600 it/h), 48k steps/s, util 64 %, 28 GB. T2 torchrun
+  8 ranks 96,000 envs: 6.0 s/it (600 it/h), 410k steps/s (8.5x), util 72-80 %, 23.7 GB per GPU; per-rank debug (ACP_DIST_DEBUG=1) kl,
+  value loss, actor / planner weight sums, normaliser sums identical on all 8 ranks for 20 iterations; replay ~24k per rank; checkpoints
+  written once by rank 0 with gathered per-env tensors (96,000). T3 resume 23,850 -> 23,851 and 23,870 -> 23,871 (the restart transient
+  of term / reward is the same as a single-GPU resume). T4 SIGTERM to rank 3: torchrun stopped all ranks (exit -15) in 20 s, the
+  supervisor restarted from latest.pt and finished at 23,890, no hang. T5 ops/export_pair.sh on the 8-rank ckpt_023850: all files,
+  DONE, pair_eval planner_contacts 0.897 (136 episodes). PASS all five after three fixes:
+  1) torchrun rejected the trainer's "--run" (ambiguous prefix of --run-path): test fix `--no-python -- bash`; the merged code passes
+     the flags in ACP_TRAIN_ARGS instead.
+  2) NCCL hang at iteration 3: planner.Recorder creates fam_ep lazily, so D.total in the metrics ran on some ranks only. Merged code:
+     D.any_true guard + zeros on ranks without counters.
+  3) Starting with a different env count (36,000-env checkpoint into 12,000 per rank) reset every goal level to 0 (shape check
+     g_level.shape[0] == N). Fix in acp/train.py: rebuild the checkpoint's goal mask with setup_goals' formula and carry levels per
+     family by name (picks offset by the rank's id0). Retest: goal level mean 8.15 on goal envs (was 0.0). Applied to the merged code.
+  Also: rank logs append (>>) across restarts (ops/dist_rank.sh); supervise.sh takes ACP_CODE / ACP_HB / ACP_BACKUP=0 (it hard-coded the
+  shared code folder, which would have run the frozen shared code).
+- Solid preflight (tools/audit_solid.py v5s on the exact data; table in runs/s3_all8/preflight_solid_v5s.md): every 4x4 / beam / log /
+  block / stepping-stone family 0 tiles with height-field-only obstacles; height-field obstacles remain where v5s did not re-stamp:
+  ext_slopes 809/811, ext_wedges 400/400, ext_wedge_field 240/240, ext_real_stairs 548/984, ext_gauntlet 512/716, ext_street_front
+  221/233, ext_loose_debris 206/618, ext_stairs 82/657, ext_homes 30/89.
+- s3_all8 launched 06:58 UTC: `RUN_NAME=s3_all8 CODE_FROM=$T/test_dist8/code_merged bash $T/ops_g8/run_all8.sh $T/runs/s3_v2/ckpt_023000.pt 12000`
+  (unit acp-s3_all8 = code_frozen/supervise.sh with ACP_NGPU=8, 96,000 envs total, 23,000 -> 35,000; ACP_APPROACH=1, ACP_MAP_DELAY=1
+  steps 5-7, ACP_STRIKE_PERT=1 stage 2, ACP_ZONE=1 default stages, zone_ctrl stage_it=250 win=100 stage0_it=150, family weights of
+  run_g8; frozen code hash cb6308e41f7cdcaa = desktop merged code f71bec2162cb93f7 + fix 3 + debug print + supervisor/rank-log edits).
+  acp-export-s3_all8 (pairs every 250 -> eval/pair_s3_all8_<it>), acp-zwatch-s3_all8. TensorBoard runs/s3_all8/tb (644, readable by ubuntu).
+  First rows: 514-530 it/h (6.75-7.0 s/it), 341-347k steps/s, GPU 78-84 %, 25.1 GB per GPU; goal levels carried (15 -> 23 families,
+  level mean 6.59 on goal envs); approach terms firing (11,008 crossings per iteration, stance_gap 0.76, face_before_lift 0.48,
+  lambdas 0.75 / 0.60); ranks identical at 12 of 12 iterations. Open: gpu_util in metrics rows is -1 (rank-0 nvidia-smi call fails
+  inside the trainer; util read from the heartbeat side instead).
+- 2026-11-29 23:30 (desktop clock): s4x4 23,250 scored end to end: 3 good / 1 mixed / 26 bad of 30 (release 4 / 4 / 22). Pattern: lead foot
+  0 face hits before lift, lead lift-off 11.9 cm, lead clearance 11.7 cm (release 0.33 / 10.4 / 2.5), but the TRAIL foot hits the face
+  before its lift on 0.83 per beam with its last stance at -1.1 cm (pressed against the face), top touches 0.67 per beam; approach 0.81
+  m/s (release 0.62). Training side: pace term only 0.1-0.2 % of the reward (raw 0.03-0.1 per step), lambda_stance at its 1.0 cap from
+  iteration ~23,100; logs_sq tiles carry v_max 2.0 (copied from the logs generator; the progress reward is paid up to v_max, extended
+  tiles use 0.8), the likely reason the approach got faster. Reward per crossing in training: clean 33-34 > bumped 20-25 (1 s window),
+  no stalls. Run left untouched (coordinator); candidate change for the next restart: logs_sq v_max 0.8, plus a look at the trail foot
+  (no trail-specific term: stance_near_face sums both feet but the crossing events fire on the lead).
+- progress_plots.py crashed on a negative error bar from float rounding (clipped at 0); both PNGs now draw.
+- 07:16 UTC check (iteration 23,152, one trainer start, no restarts): 514 it/h, 341k steps/s, GPU 73-93 %, 25.1 GB each; 152 of 152
+  iterations identical on all 8 ranks; replay ~187k per rank; no NCCL / Traceback lines; goal level mean 6.5, goal success 0.78
+  (23,152); approach crossings ~4,500 per iteration, stance_gap EMA 0.72, face_before_lift EMA 0.37, both lambdas at 1.0 (cap) since
+  ~23,040; zone stage 1 reached at ~23,150. Test units acp-dtest / acp-dtest6 stopped.
+
+## 2026-11-29 23:37 desktop clock: s4x4 restarted from 23,500 with speed cap / multipliers 2.0 / trail-foot fix / stall penalty (LEDGER row 28)
+- User 2026-11-30 (via coordinator): cap 0.5 m/s on every route ("0.81 m/s - can we cap max speed to 0.5 m/s"; no minimum speed: "the
+  model can learn to go slow"); multipliers may rise above 1.0; trail foot charged / rewarded like the lead; stalls and in-place
+  stepping "not acceptable.. reward hacking like that happened in the past"; baseline line visible on the dark plots.
+- Changes (models/acp/code, uncommitted, on top of the node agent's fixes): acp/data.py ACP_VMAX_CAP (default 0.5, 0 = off) clamps every
+  route's v_max (move2goal pays only at speed <= v_max; logs tiles had 2.0, extended 0.8) - the node can use it without new data;
+  tools/mk_logs_sq.py v_max 0.5 + tools/preflight_logsq.py checks it (tiles regenerated, only v_max changed, old file
+  ~/acp_local_data/goals/goal_tiles_logs_sq_vmax2_20261129.json); acp/approach_terms.py: pace V0/V1 0.50/0.70, multiplier bounds
+  [0.5, 2.0], toe_face_distance (heel fallback), stall_inplace + terms stall / in_place (-50 / s); acp/zones.py: dft_a / df_lift_a
+  (trail foot: a toe pressed past the face line read inf on its own rays because the box top is under it, so stance_near_face,
+  face_contact and the stance-gap rate never saw it; now min(toe rays, heel ray - 0.22 m) while the heel is on its floor), 2 s ring
+  buffers for progress / touchdowns, routes already finished (g_succ) not eligible, rates weighted by the near-goal scale;
+  acp/train.py logs approach/stall_rate, approach/inplace_rate; progress_plots.py + plot_approach.py INK colour (white on dark),
+  stall / in-place on the freeze-guard panel; ops/desk_run.sh REFREEZE=1 + ACP_VMAX_CAP; new ops/desk_restart_smoke.sh (wait for a
+  checkpoint, stop, 20-it smoke in ~/acp_local_runs/s4x4_smoke, gate, TB marker scalar restart/<tag>, REFREEZE start).
+- Tests: approach_terms_test 37 / 37 (new: trail -1 cm charged 1.0, no liftoff, counted in the gap rate; foot on the top not charged;
+  lead + trail batch 1.25; stall / in-place / slow walk / near-goal scale; lambda passes 1.0 and caps at 2.0); dist_test, s3_rules_test,
+  arms_test PASS. Anti-freeze table (lambda 2, 0.45 m/s): clean +154 > bumped +87 (worst -14) > stalled / in-place -78 then -50 / s
+  (LEDGER row 28).
+- What went wrong: the restart script's cmp of latest.pt vs ckpt_023500 failed (separate saves, same iteration 23,500; now checks 'it');
+  the first smoke crashed at once (app_counts grew 3 -> 6 but the crossing update added 3: fixed with [:3]); the second smoke failed at
+  it 10 writing the default heartbeat /mnt/filesystem-g4 (added --heartbeat); the third smoke passed and the run restarted at 23:33,
+  but its rows showed in-place rates of 0.1-0.18 late in the smoke from envs standing next to a finished route's last station -> fix
+  (g_succ excluded, scale-weighted rates) and a second restart at 23:36:53, again from 23,500. metrics.jsonl therefore holds two short
+  aborted segments 23,501-23,516 (old code) and 23,501-~23,515 (first new code) before the live rows; TB has two markers
+  (restart/20261130_vmax0.5_lam2_trailfoot_stall and ..._b).
+- First rows (23,505-23,540): pace raw 0.32 -> 0.04 per step; stall_rate 0, inplace_rate 0-0.002 (one 0.10 at an iteration with 1 crossing);
+  stance_gap rate 0.68-0.70 (0.35-0.45 before: the trail foot is now counted), face_before_lift 0.41-0.47; lambdas 1.64 / 1.44 and
+  rising (to the 2.0 cap); goal success 0.99 at 23,539. Open: the multiplier EMA takes iterations with 1-4 crossings (right after a
+  restart all goal envs are in step) at full weight - harmless here (rate far above target) but worth a min-crossings guard.
+
+## HOW TO RESUME (current at 2026-11-30 07:17 UTC node clock)
+- Running on acp8: acp-s3_all8 (8-rank trainer, runs/s3_all8, 23,000 -> 35,000, ~23 h at 514 it/h), acp-export-s3_all8 (pairs at
+  multiples of 250 -> tracks/acp/eval/pair_s3_all8_<it>, log eval/export_s3_all8.log), acp-zwatch-s3_all8 (stage_reports.txt).
+  Stop: touch runs/s3_all8/STOP. Launcher ops_g8/run_all8.sh. TensorBoard runs/s3_all8/tb (desktop pulls with ops/tb_serve.sh, NODE_RUN=that dir).
+- Check: supervisor.log restarts, metrics.jsonl rows advancing, [dbg] lines identical across train.out / rank*.out (/tmp/an.py pattern),
+  approach lambdas pinned at 1.0, zone stage reports, first export at 23,250.
+- Code: desktop worktree funny-edison models/acp/code has fix 3 + ACP_DIST_DEBUG line + supervise.sh ACP_CODE/ACP_HB/ACP_BACKUP +
+  dist_rank.sh append (uncommitted).
+- Desktop s4x4 (2026-11-29 23:40 desktop clock): restarted 23:36:53 from 23,500 (code hash combined 214b47cae103a2ad, code_frozen; older
+  copies code_frozen_20261129_2333 / _2336), 23,500 -> 29,000, units acp-s4x4 / acp-s4x4-score / acp-tb unchanged; restart log
+  ~/acp_local_runs/s4x4/restart.log. Next checks: lambdas at 2.0, stance_gap / face rates falling, stall / inplace near 0, pace on the
+  first deploy-sim score at 23,750 (target <= 0.5 m/s), progress PNGs with the white baseline. The node all-routes run can take the
+  same code with ACP_VMAX_CAP=0.5 (default) - restart is the coordinator's call.
+
+
+## 2026-11-30 07:45 UTC: s3_all8 restarted with the desktop code 214b47cae103a2ad (coordinator)
+- Why: desktop-tested changes (data.py v_max cap ACP_VMAX_CAP 0.5 m/s, approach multiplier bounds [0.5, 2.0], zones.py trail-foot
+  fix, stall and in-place-stepping penalties 50 per s with finished routes exempt) plus fixes 1-5 of the 8-GPU test.
+- Stopped 07:41 at iteration 23,370; restarted from latest.pt = 23,250 (the 20-minute latest had not been rewritten yet; 120
+  iterations lost). Old frozen copy kept as runs/s3_all8/code_frozen_v1_cb6308e4 (+ code_hash_v1_cb6308e4.txt). New frozen copy
+  runs/s3_all8/code_frozen, combined hash e67026adb29849db (node-side, includes ops/tools; the desktop's 214b47ca hash covers its own
+  file set). TensorBoard: same tb folder, scalar run/restart_marker = 1 at step 23,250.
+- sha256 of code_frozen/acp/*.py (node) vs desktop worktree models/acp/code/acp/*.py: IDENTICAL, 17 of 17 files (first 12 hex):
+  e3b0c44298fc __init__.py
+  8b1e50e6cf01 approach_terms.py
+  6a0dcf21be42 approach_terms_test.py
+  4ae2e59effae arms.py
+  a72a2b91b861 arms_test.py
+  b90acff2a907 data.py
+  e4cb462a6beb dist.py
+  9eb02f6d4dbf dist_test.py
+  b842ab904e60 env.py
+  16321b1f1c7d goals.py
+  404c831a4f0e latency.py
+  2cf68fed24f2 planner.py
+  952ef16fdff7 prof.py
+  1d65e132c964 s3_rules_test.py
+  7fd0535f51d2 tblog.py
+  ad1f45304585 train.py
+  913aa84646d6 zones.py
+- 08:01 UTC check after the restart (23,251 -> 23,407, one trainer start): 514 it/h, 333k steps/s, GPU 73-94 %, 25.1 GB; 407 of 407
+  iterations identical on all ranks. At 23,407: stall_rate 0.0011, inplace_rate 0.023, stance_gap 0.69 (EMA 0.72), face_before_lift
+  0.25 (EMA 0.28), both lambdas at the new cap 2.0 (stance_gap since ~23,330), pace share -0.0004 of reward; goal success 0.79, goal
+  level mean 7.17, zone stage 2. Open: the stance-gap and face-before-lift rates stay above target with lambdas pinned at the cap.
+
+## 2026-11-30 00:05 desktop clock: node exports scored on the desktop (4x4s + new stairs course), min-crossings guard
+- Node scorer: unit acp-all8-score = models/acp/code/ops/node_score_loop.sh (NODE / NODE_EVAL / NODE_RUN in the unit env, never in
+  files): every 5 min lists <node eval>/pair_s3_all8_<it> read-only, takes DONE or (actor.npz + planner_attn.onnx + adapter_card.json
+  older than 10 min: the node's exporter writes no DONE), rsyncs it to ~/acp_local_runs/node_s3_all8/pairs, builds tracker.onnx,
+  runs desk_score_export.sh -> models/acp/all8_progress.md, all8_progress_metrics.png / _training.png (node metrics.jsonl pulled),
+  TensorBoard ~/acp_node_tb/deploy (node/deploy in acp-tb; acp-tb-sync restarted for the node training tb).
+  One deploy sim at a time: desk_score_export.sh now holds a flock (~/acp_local_runs/.deploy_sim.lock) per walk (file replaced
+  atomically, the s4x4 scorer uses it too). First: 23,250 (pre-restart code) 2 good / 2 mixed / 19 bad of 23 graded (walk 3 graded
+  only 3 beams), trail face-before-lift 0.79, trail stance gap 3.6 cm, approach 0.64 m/s.
+- Stairs course: scene stairs2 (deploy/hiking/sim/make_scene.py STAIRS2: A 5 x 10 cm risers / 30 cm treads at x 1.5, B 5 x 15 cm /
+  28 cm at x 7.5, 1.2 m landings, down again, solid wall_* boxes, 6 m wide); models/acp/stairs/stairs_metrics.py (replay, per riser
+  per foot stance gap, lift-off gap, clearance over the nose, riser / nose contacts, heel overhang; GOOD / MIXED / BAD; true-scale chart
+  walk1/stairs.png), stairs_summary.py (all8_stairs.md, all8_progress_stairs.png, TB deploy_stairs/), ops/desk_score_stairs.sh (2 walks,
+  same flock), unit acp-all8-stairs = ops/node_stairs_loop.sh (after each 4x4 score). Baseline release s3_v2 23,000 in
+  models/acp/stairs/baseline_release: 3 good / 4 mixed / 13 bad of 20; node 23,250: 0 / 13 / 7. Pattern on both: the climb is
+  step-over-two (each foot lifts from one tread below, lead stance gap ~29 cm), and the trail toe stands pressed against the next riser
+  (stance gap -0.3 / +0.5 cm, riser contact share trail 0.7 / 1.0) - the same trail-foot defect as on the 4x4s.
+- Fixes during the build: fall check counted the walk running off the floor end (x > 21 m) -> course-only; clearance taken while a
+  pressed toe was inside the riser (-15 cm) -> toe 1+ cm past the face; stair profile drawing.
+- Min-crossings guard (acp/train.py, ACP_APPROACH_MIN_CROSS default 50): iterations with fewer crossings log their rates but do not
+  move the multiplier EMA. In the code for the next node restart; the running s4x4 keeps its frozen code.
+
+- HOW TO RESUME addendum (2026-11-30 00:05): desktop units acp-all8-score, acp-all8-stairs, acp-tb-sync (plus acp-s4x4, -score, acp-tb);
+  logs ~/acp_local_runs/node_s3_all8/score.log, stairs.log; outputs models/acp/all8_progress.md, all8_stairs.md, all8_progress_*.png.
+
+
+## 2026-11-30 01:10 desktop clock: swing_brush approach term, s4x4 restart from 24,750 (LEDGER row 31)
+- What went wrong: s4x4 24,000 / 24,250 fixed the near face (0 hits, both feet ~21 cm back) but the swinging foot brushes the beam's far
+  top edge on almost every crossing (land_short 0.93-1.0 per beam). Replay trace (24,000 walk1 beam 2, trail): the foot lands with the
+  mid-foot on the far edge, stops ~0.08 s (9 mm penetration), then slides on and down to the floor. Training counted any top contact as a
+  free step-on, so nothing charged it.
+- Fix: term swing_brush (acp/approach_terms.py swing_brush_candidate / swing_brush_step / swing_brush_sequence; zones.py block (9);
+  train.py rate swing_brush = brushed swings / crossings, cluttered families out). Swing = lift-off from a foothold until a loaded
+  (Fz >= 100 N) still (|v_xy| <= 0.1, vz > -0.3) foothold confirmed after 0.15 s in a row; brush step = swing & any force > 5 N &
+  obstacle within 4 cm of a sole point (4 cm above the lift-off ground) & not loaded-still & not charged by face_contact (no double
+  charge). Value min(F / 100 N, 1); first 0.1 s and loaded-still steps held back, freed only by a confirmed foothold ON THE TOP, charged
+  when the foot moves on or lands elsewhere. W -200 / s, multiplier target 0.10, band 0.03, bounds 0.5-2.0 (starts 0.5 on resume).
+  Scorer approach_score.py: same functions on the 2 ms replay; face_contact now near face only (training's definition).
+  Tests: approach_terms_test 53 / 53.
+- Recording scores (brushed beams lead/trail of 10; brush cost per beam at lambda 1): s4x4 24,000 10/9 9/10 10/10, 27-31;
+  24,250 9/9 7/8 10/8, 30-33; g0.9 0/0, 0 (beams 2-7: 0 s); pert g0.9 2.6; ramp6 release step-ons (0.5-0.6 s top stances) free, residual
+  near-edge swing strikes 3.5-4.9 per beam. Files: scratchpad sb/*.txt (per beam), LEDGER row 31 has the table.
+- Anti-freeze at lambda 2: clean +154 > s4x4-type brushed +92 > bumped+brush +25 > bumped worst+brush -76 > stalled -78 (then -50 / s).
+  Largest one-step charge 16 (30 % of the fall loss). The bottom of the order is close: if stalls rise after the restart, lower W first.
+- Restart: unit acp-s4x4-restart-sb (~/acp_local_runs/s4x4/restart_swing_brush.sh): waits ckpt 24,750, smoke 20 it, TB marker
+  restart/swing_brush, REFREEZE start; on a failed smoke it resumes the old frozen code. Next checks: rate_swing_brush falling from ~1.0,
+  lambda_swing_brush climbing to 2.0, stall / inplace rates still ~0, deploy-sim land_short at 25,000+.
+- 01:36 update: first attempt (01:13) failed in the smoke (zones app_counts[3:] slice, now [3:6]); the fallback resumed the old code at
+  24,750 with no loss. Second attempt restarted from 25,000 at 01:35:54, code hash 0cfceaeb77810dff, TB marker restart/swing_brush.
+  Smoke (25,000-25,020): rate_swing_brush 0.71-0.91 per crossing (matches the deploy-sim land_short), lambda 0.58 -> 0.60, share of
+  reward -7.5 % (largest approach term), stall 0-0.0002, in-place 0.005, stance_gap 0.16-0.18, face_before_lift 0.03.
+  WATCH: at lambda 2 the share would be ~-25 %. If stall / inplace rise above ~0.01 or goal success drops, lower ACP_APPROACH_W
+  swing_brush to 100 first (anti-freeze bottom is -76 vs -78).
+HOW TO RESUME addendum (2026-11-30 01:40 desktop): acp-s4x4 runs 25,000 -> 29,000 with swing_brush; scorer acp-s4x4-score scores
+  25,250+; compare land_short and the new brush columns (approach_score.py) with 24,000 / 24,250.
+
+## 2026-11-30 09:47 node clock: s3_all8 restart/pace (LEDGER row 32)
+- What went wrong: s3_all8 improves in training but its deploy-sim approach on straight 4x4s sped up 0.40 -> 0.49 -> 0.59 m/s
+  (23,250 -> 24,000; bad 8 -> 14 -> 19 of 30). move2goal pays a flat 40 / s for 0.1-0.5 m/s, and pace_near_obstacle (V0 0.50,
+  weight 1 / s) was 0.04 % of the reward (raw 0.022): nothing pulled the approach below the cap.
+- Fix (acp/approach_terms.py): V0 0.40, V1 0.60, weight 35 / s (= move2goal 40 / s x 0.884 paid share on s3_all8 24,229-24,248; at
+  0.60 m/s the 1 m zone costs 58 = the 59 of progress earned there). No pull below 0.40; stall / in-place 50 / s unchanged.
+  swing_brush switchable: ACP_SWING_BRUSH (default 0 = no term, no multiplier; rate_swing_brush still logged). The desktop s4x4 run
+  froze its code with the term on: it must set ACP_SWING_BRUSH=1 at any refreeze. approach_score.py keeps the brush in its totals.
+- Logging (zones.py app_fam, train.py approach_family_logs): approach/pace_speed_near_face, pace_mean, pace_over_v0_share,
+  pace_over_050_share, crossings_lead/_trail, rate_stance_gap_lead/_trail, rate_face_before_lift_lead/_trail, overall (cluttered
+  families out) and /<family>; TB through metrics. Lead / trail = AT.lead_trail (other foot crossed within 1 s -> trail).
+- Reward-hacking table (models/acp/pace_order.py): per crossing, lambda 2: 0.40 m/s clean +174 > bumped +107 > worst +6 > stalled
+  -78; 0.45: +134 / +67 / -34; 0.50: +103 / +36 / -65. Above the cap a crossing falls below a 2 s stall (move2goal already pays 0
+  there), but per second 0.55 m/s (-21) still beats standing (-50) and slowing is the best move. Deploy recordings with the new
+  weight: 24,000 pace 1.0-1.8 per beam (-37..-63 reward per beam), 23,500's 0.25 m/s walks ~0.
+- Tests: approach_terms_test 66 / 66 (brush off and on), approach_logs_test 11 / 11 (new), s3_rules, dist PASS (desktop + node).
+- Restart: trainer stopped 09:46:00 at 24,312 (restart_pace.sh; its run_all8.sh call failed without sudo, and its check read old
+  metrics rows: false RESTART_PACE_DONE, removed); restart_pace2.sh started it 09:47:13 from latest.pt = 24,250 with
+  ACP_SWING_BRUSH=0 (unit env checked), code hash 8431f1a9c16541d9, frozen acp/ = worktree acp/ (sha256, 18 files identical).
+  TB marker restart/pace at 24,250. Old code: runs/s3_all8/code_frozen_v2_e67026adb29849db. run_all8.sh takes EXTRA_ENV now.
+  restart_pace2.sh watches 30 min: >= 15 new metrics rows = RESTART_PACE_DONE, else falls back to the old code (RESTART_PACE_FAILED).
+- First rows 24,251-24,255 (all envs just reset, so early-episode heavy): training speed near faces 0.27 m/s (ext_single_beams 0.25,
+  ext_stairs 0.33), only 5 % of near-face steps above 0.40, 1 % above 0.50; pace share -0.6 % (was -0.04 %). So in TRAINING the
+  policy is not fast near faces: the 0.59 m/s seen in the deploy sim is largely a training-to-deploy-sim gap; watch whether
+  pace_speed_near_face on ext_single_beams climbs, and compare the deploy-sim approach_mps at 24,500 / 24,750.
+  Lead / trail: stance-gap lead 0.53 / trail 0.58, face-before-lift lead 0.09 / trail 0.07; crossings lead 448 vs trail 246 per
+  iteration: the 1 s window (LT_WIN) misses slow trail crossings and counts them as lead - raise to ~2 s at the next code change
+  (metrics only, not worth a restart). stall 0.0001, in-place 0.0013, lambdas 2.0, swing_brush unweighted (rate 1.7 logged).
+HOW TO RESUME addendum (2026-11-30 09:49 node clock): s3_all8 trains 24,250 -> 35,000 with code 8431f1a9c16541d9 (restart/pace);
+  RESTART_PACE_DONE / _FAILED in the run dir (restart_pace2.sh, 30-min watch with fall-back to code_frozen_v2_e67026adb29849db).
+  Next checks: deploy-sim approach_mps and bad count for pairs 24,500+ (desktop acp-all8-score, models/acp/all8_progress.md);
+  approach/pace_speed_near_face/ext_single_beams; stall / in-place rates stay < 0.01; goal success holds ~0.79.
+
+2026-11-30 11:20 UTC: node s3_all8 restarted 11:10 from 24,9xx with the logs_sq family (straight square-on 4x4s) + ACP_SWING_BRUSH=1 (user: "do it"). Live: logs_sq success 1.0, swing_brush rate 0.65 with lambda already at the 2.0 cap, logs_sq face-before-lift lead 0.32 / trail 0.23, pace near face 0.30 m/s. Node stairs 24,750: 0 good / 10 mixed / 10 bad of 20. Local s4x4 25,250 regression check: specialised (apparatus 24/50 vs 46), gantry straight-4x4 test only.
+
+## 2026-11-30 10:45-12:05 node clock: s3_all8 + logs_sq family + swing_brush (user-approved), then a fall collapse (LEDGER rows 33-34)
+- Family weights (ACP_GOAL_FAM_W + logs_sq:12, pattern 100): logs_sq 12 % of goal envs = 6 % of all envs (5,760 of 96,000); ext_single_beams,
+  ext_beam_fields, ext_beam_pile, ext_log_corridors, logs 12 % each (4x4-type 72 %); ext_stairs, stairs_up, stairs_down, ext_real_stairs,
+  ext_nosed_stairs 3 % each; 13 others 1 % each. Data: goal_tiles_v5s_lsq.json (v5s 7,833 + logs_sq 240, the desktop's v_max-0.5 file md5 0bd9049f),
+  cfg data/cfg/stage3v5s_lsq_sets.json. Merge script: scratch merge_lsq.py logic (shared fields asserted equal, names unique).
+- Preflight: `preflight_logsq.py goal_tiles_logs_sq.json` -> "tiles 240, levels [0..9], v_max [0.5], bad 0 []" (rc 0).
+  `audit_solid.py v5s_lsq` (runs/s3_all8/preflight_solid_v5s_lsq.md): logs_sq 0 / 240 tiles with height-field-only obstacles, 1.0 solid shape per
+  tile; every other family identical to preflight_solid_v5s.md (4x4 / beam / log / stairs_up/down families 0 raster-only; ext_slopes 809/811,
+  ext_wedges 400/400, ext_wedge_field 240/240, ext_real_stairs 548/984, ext_gauntlet 512/716, ext_street_front 221/233, ext_loose_debris 206/618,
+  ext_stairs 82/657, ext_homes 30/89 as before).
+- What went wrong 1: first restart 11:07 died in data loading: all 8 ranks built the new label cache labels_stage3v5s_lsq_sets.json.pt at once and
+  ranks 3 / 5 read it half-written (EOFError). Fallback ran. Cache verified (723,003 frames, v5s prefix bit-identical) and the retry worked.
+  Code fix still open: data.py should build the cache on rank 0 only (temp file + rename) and the others wait.
+- restart/logsq_brush 11:10:47 from latest.pt 24,922, code 4bbe45887063f336 (= worktree, 172 files sha256 identical). After 20 min: ranks identical,
+  no NCCL errors, levels carried, logs_sq trains (success 0.98, level rising from 0), stall 0.003, in-place 0.012, lambda_swing_brush 2.0 after
+  60 it, reward share -22..-35 %.
+- What went wrong 2: falls rose. First on stairs and wedges (stairs_up 0.50 -> 0.75, ext_nosed_stairs 0.46 -> 0.67); reason found: a swing toe on
+  a riser counts as a brush, and a flight of brushed risers (~600 at lambda 2) costs more than a fall (~53). Fix (row 34, zones.py SB_FAMS /
+  ACP_SWING_BRUSH_FAMS, exact names, empty = all): brush charged only in the six 4x4 families. restart/sb_fams 11:41:39 from 25,171, code
+  1330f4c9483f407d (= worktree, 172 files identical).
+- What went wrong 3 (OPEN, serious): the fix did not stop it. Falls are rising in EVERY family, charged or not: goal/fall 0.16 (24,770-24,917,
+  no brush) -> 0.25 (25,050) -> 0.38 (25,160) -> 0.50 (25,330); success 0.72 -> 0.43; ext_single_beams fall 0.06 -> 0.64, ext_beam_fields
+  0.07 -> 0.56, ext_wedges 0.20 -> 0.79, stairs_up 0.50 -> 0.97. logs / logs_sq still ~0.9 success. stall 0.001, in-place 0.010, kl 0.010.
+  The only change common to this window is swing_brush on (lambda at the 2.0 cap from 60 iterations in). Rollback written, NOT copied or run (the
+  permission check refused it as outside the approval): models/acp/code/ops_g8/restart_brush_off.sh (copy to the node ops_g8/) = stop, keep latest as latest_brush_<it>.pt, latest.pt =
+  ckpt_024750 (last pre-brush checkpoint), logs_sq kept, ACP_SWING_BRUSH=0, same frozen code. Recommendation: run it now.
+- Desktop s4x4 check for the coordinator: its brush run trains only logs_sq routes, so a fall rise on other terrain could not show there.
+HOW TO RESUME addendum (2026-11-30 12:05 node clock): s3_all8 trains from 25,171 with logs_sq + swing_brush in the 4x4 families (code 1330f4c9,
+  RESTART_SBF_DONE). Falls are rising; next action, once approved: copy models/acp/code/ops_g8/restart_brush_off.sh to the node ops_g8/ and run it as ubuntu
+  (marker RESTART_BOFF_DONE / _FAILED, log runs/s3_all8/restart_boff.log); then check goal/fall back to ~0.16 within 200 it. Old frozen code dirs:
+  code_frozen_v3_8431f1a9 (pace), code_frozen_v4_4bbe4588 (logsq_brush), code_frozen_failed_lsq_1 (identical to v4). Watch scripts:
+  scratchpad lsq_rates.py, trend.py, falls.py (copies in node /tmp).
+
+## 2026-11-30 17:10 UTC (node clock): dataset harvested-motions, release pair walks as reference motions (harvest agent)
+User's idea (USER_RULES 2026-11-30 late, harvest entries): fresh ACP stage-1 training later from reference motions harvested from the RELEASE pair's
+clean sim walks (s3_v2 ckpt_023000 only; never s4x4 / s3_all8 / s3_v6*), plus Pico and existing sets. Coordinator: dataset name
+`harvested-motions` -> /mnt/filesystem-g4/tracks/acp/data/harvested-motions/ (run subfolder release_20261130/); private / internal only
+(release pair was trained on a third-party motion set whose licence forbids redistribution); node filesystem only, no repo copy.
+- Format (acp/data.py load_sets): joblib pkl {name: root_trans_offset (T,3), root_rot (T,4) xyzw, dof (T,31) MJCF order, fps 50} + props json
+  {name: [{kind, center, half, yaw}]}; contacts are derived by the loader from kinematics + terrain. Harvested clips stay in WORLD coordinates
+  of the v5s map, so a cfg using them needs hmap = hmap_ext_v5s_40mm.npz and hmap_phys = hmap_ext_v5s_phys_40mm.npz; props = the route's
+  tile boxes + tile walls within 2 m of the path. Load test passed (pilot: 29 clips load, foot contact 0.70 / 0.67, other bodies 0).
+- Code: runs/harvest_20261130/code_snapshot = desktop models/acp/code (acp/) + the node's gear_sonic (the local copy lacks the MJCF assets),
+  patched by tools/patch_env.py with three inert harvest hooks in acp/env.py (force_clip = fixed route per env; harvest_yaw = Table S2
+  reset-yaw jitter in eval mode; goal_scale = goal length). Tools: tools/harvest_drive.py (GPU), harvest_metrics.py (CPU, terrain truth),
+  harvest_select.py (thresholds -> clips, manifest, per-family per-rule rejection report). Launcher runs/harvest_20261130/run_drive.sh
+  (release flags X2_EXCLUDE_PAIRS=hip ACP_PLANT=mc_20261024 ACP_HF_FIX=1 ACP_PAPER_DR=1, + ACP_GOAL_T_FAMS=all, ACP_TOE_ONLY=1 for the
+  toe/heel force split; eval mode = no noise / DR, no ACP_ZONE = no strike, no map delay = perfect maps).
+- Pilot (ext_single_beams, 50 routes x goal 0.9 / 1.0): 97/100 reached the goal, 1 fall; 50-env batches 790-970 s per 1000 walks.
+  Strict filter (all user thresholds) keeps 7 segments = 39 s of 1,140 s (3.4 %), 0 whole walks. Biggest cuts (share of frames):
+  plan miss > 5 cm 46 % (median miss 4.0 cm, p75 6.7), torso pitch dev > 6 deg 42 %, torso roll > 6 deg 34 %, waist > 8 deg 29 %,
+  speed > 0.5 m/s 26 % (1 s mean; release walks 0.58 / 0.69 m/s median peak at goal 0.9 / 1.0), foothold not still 0.15 s 23 %
+  (mostly 1-4 frame toe taps on the beam), 3 cm edge margin 19 %. Release upper body: torso roll peak 12 deg, pitch dev 14 deg, waist
+  roll / pitch peak 9 / 13 deg (medians per walk). Without upper-body / speed / plan rules: 41 clips, 252 s (22 %).
+  Pilot written with plan 8 cm, roll 10, pitch 12, waist 12, rate 85 (28 clips, 174 s) ONLY for the load test; thresholds are NOT
+  loosened for the dataset until the user decides (coordinator brief: "tell me before loosening").
+- Full drive started 17:06 UTC in tmux harvest_full: all 23 families x all 7,833 routes x goal 0.85 / 0.9 / 1.0, then the five 4x4
+  families at 0.95 (out runs/harvest_20261130/full/, DONEa / DONEb markers, drivea.log / driveb.log). Deterministic (eval mode), so
+  one walk per route and goal length.
+- Open: Pico arm replacement (render 3 clips first), retrofit of 4x4 crossings at other angles, deploy-sim g0.9 crossings (conversion
+  not yet checked), on-top cap in cluttered families (implemented in select), README with provenance in the dataset folder.
+
+## 2026-11-30 09:07 desktop clock (17:07 UTC): next1 LOCAL run from release with the next-run plan (LEDGER row 35)
+- What: docs/EXPERIMENTS_4X4_LIFT.md "Plan for the next run", user-approved for a local test. New terms in models/acp/code/acp/next_terms.py
+  (each behind a switch, default off), wired in zones.py (toe-only face force, capped liftoff/clearance, descent terms in `_descent`),
+  env.py (per-foot-part contact forces F_part_xy/z; turn_head, turn_prog, turn_alt progress gate, ACP_PSI_TOL), approach_terms.py
+  (desc weights + 3 multipliers), train.py (descent/* logs). Unit tests: acp/next_terms_test.py (60 PASS), approach_terms_test PASS.
+- Flags: models/acp/code/ops/next1_flags.env. Run script: ops/desk_next1.sh (preflight | start | stop), scorer ops/desk_score_next1.sh
+  (beams 3 walks, stairs 2 walks with the new DESCENT section of models/acp/stairs/stairs_metrics.py, angled 4x4s 20 deg 2 walks + map-use
+  check models/acp/next1/map_use.py from the node black box, flat walk models/acp/next1/flat_metrics.py: speed, turn rate, torso tilt;
+  row by models/acp/next1/next1_summary.py -> <run>/next1_scores.jsonl/.md, TensorBoard deploy_next1/).
+- Preflight (tools/preflight_next1.py, release in the loop, 12 x 23 families): family shares 4.3 % each; desc terms only in the four stairs
+  families; release descents heel gap med 17.5 cm, support < 10 cm 29 %. Three preflight bugs fixed before launch (ledger row 35).
+- Went wrong / fixed: (1) nosing term charged good landings tight to the riser (no lower bound on heel height) -> NOSE_LOW 5 cm;
+  (2) landings judged at the first touch while the heel was still over the upper tread -> judged after 5 contact steps; (3) landing tread
+  taken under the sole's mid point, so a foot standing on the upper nosing with the forefoot overhanging read as a lower-tread landing
+  with heel gap < 0 -> rays from the heel point. (4) stairs_metrics DESC edges were one tread off (first descending edge at xa+5T+1.2).
+- Solid audit (tools/audit_solid.py v5s): height-field-only obstacles remain in ext_real_stairs 548/984 tiles, ext_gauntlet 512/716,
+  ext_street_front 221/233, ext_loose_debris 206/618, ext_stairs 82/657, ext_homes 30/89 (+ slopes / wedges, ramps by design); single
+  beams, beam fields, stairs_up/down, nosed stairs, logs: all solid. Same data as s3_all8; not changed (user: use the existing routes).
+
+- 09:50 smoke (23,000-23,474, 5-6 s/it, no crash / NaN): goal success 0.44 -> 0.64-0.68, falls 0.29 -> 0.15 (s3_all8 same span
+  0.65-0.79 / 0.12-0.18, different family mix); stall 0.002, in-place 0.033-0.044 (watch: must stay near 0); descent far-landing rate
+  0.86 -> 0.81, heel gap mean 21.8 -> 19.9 cm, lambda desc_far 1.5 (cap), desc_short 2.0, stance_gap 2.0.
+- Scored 23,250 vs release (scores_release/next1_summary.json): 4x4 clean 0/25 vs 4/30, angled good 0/19 vs 0/20, stairs up good 3 vs 3
+  (bad 9 vs 15), down heel gap med 16.0 vs 20.6 cm, support < 10 cm 30 % vs 55 %, flat 0.88 vs 0.61 m/s with torso tilt 14 vs 6 deg,
+  turn in place 0.55 / 0.38 vs 0.96 / 0.72 rad/s, map use: planned step flips when the obstacle is erased 0.8 % vs 65 %.
+  Flat A/B (models/acp/next1/flat_ab.sh): s4x4 23,250 also 0.81 m/s, s3_all8 23,250 also 13 deg tilt and a lost left turn: the
+  first checkpoint after release is disturbed in every run; not attributed to the new terms yet. Judge from 23,750 on.
+- Coordinator 2026-11-30: beam-length randomisation requested then CANCELLED (no code written). Short-block course added instead:
+  scene blocks12 (deploy/hiking/sim/make_scene.py, 12 solid 4x4 blocks 1 ft / 2 ft x yaw 0/20/45), metrics
+  models/acp/next1/blocks_metrics.py, in desk_score_next1.sh from 23,500 on. Release: 1 good / 5 bad / 6 missed (lateral drift), fell.
+- map_use.py counts occupancy flips separately (planner targets of non-stepping feet are 0; first version mixed them into dz).
+
+## HOW TO RESUME (current at 2026-11-30 09:55 desktop clock)
+- Running (desktop): acp-next1 (trainer, 23,000 -> 29,000, ~5.3 s/it: 250 its ~22 min), acp-next1-score (per-250 scorer: beams 3,
+  stairs 2, angled 2 + map use, blocks 1, flat 1 walk; ~25 min per checkpoint, may lag), acp-tb (desk_next1 added).
+- Per checkpoint: ~/acp_local_runs/next1/next1_scores.md / .jsonl vs ~/acp_local_runs/next1/scores_release/next1_summary.json;
+  trend: python3 models/acp/next1/train_trend.py ~/acp_local_runs/next1 100 ~/acp_local_runs/node_s3_all8
+- Stop: bash models/acp/code/ops/desk_next1.sh stop; systemctl --user stop acp-next1-score.
+- Open: in-place rate ~3.5 %; turn rate and flat tilt after the first checkpoint; 4x4 face contact unchanged so far.
+- Nothing committed. Node not touched.
+- 2026-11-30 late: best5 (user "best 5 of all ... can't go with zero clips"): data/harvested-motions/best5/ (25 clips, tools/harvest_best5.py;
+  weights in its manifest; every broken rule listed per clip; red_flags.npz). Stairs entries marked PENDING (raster stairs, re-harvest
+  by another agent). Renders: models/acp/renders_harvest_20261130/best5/ (sheet_*.png, mp4s; red sphere = rule broken at that foot).
+  Best 4x4 crossings break only speed / upper-body tilt (penalty 5.9-8.5); best blocks 0.1-5.0; stepping stones 92-108 (every window
+  has several straddling / edge / unstable footholds).
+
+## next2 (2026-11-30 late, desktop): walk-quality switches (user: speed band 0.3-0.5, stable-walk credit, stop goal reward after 2 s)
+- Code (uncommitted): acp/next_terms.py 5-7 (speed_band l.178, stable_walk l.192, stand_cap l.198; unit tests in next_terms_test.py, ALL PASS);
+  env.py 106 (G stable_walk 10), 798 (band replaces g_v), 820 (final-goal cap: 2 s cumulative stable or 6 s inside, then 0; no early end,
+  because timeouts are bootstrapped), 857 (stable_walk from torso_link xmat / cvel and pelvis v across the waypoint line; gated by the band).
+  tools/reward_table_next2.py (CPU route table), tools/preflight_next2.py, ops/next2_flags.env, ops/desk_next2.sh (copy of desk_next1.sh).
+  Scoring: next1/flat_metrics.py walk_share_03_05 / walk_share_gt05 -> summary flat_band / flat_fast (md file keeps the name next1_scores.md in the next2 dir).
+- Band per user correction: 1 on 0.3-0.5, 0.5 at 0.6, 0 at 0.7 m/s.
+- Preflight (release): walking speed share 0.3-0.5 = 0.40, >0.5 = 0.37; torso pitch median -4.23 deg -> ACP_SW_P0 -0.074; stable_walk mean 0.11
+  (0.3-0.5) / 0.03 (0.6-0.7) / 0 (>0.7); after the cap the release earns +0.74 / s (no fall incentive). Route table 6 m: OLD rush 0.5 1240 >
+  calm 0.4 1231; NEW calm 0.4 1061 > rush 0.5 swaying 806 > rush 0.6 328 > 0.7 116; slow 0.3 calm 1376 is the new optimum.
+- Flat deploy-sim baseline: release 0.61 m/s, band share 0.15; next1 23,250 0.88 m/s, band share 0 (next1 rushed more).
+- What went wrong: first next2 start OOMed in warp graph launch (4 times, supervisor restarts) at 8192 envs; next1 already sat at 32.0 of
+  32.6 GB. Fix: PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True in next2_flags.env -> 29.6 GB, no OOM since 10:18. Failed attempt's metrics
+  kept as metrics_oom_attempt.jsonl.
+- next1 stopped cleanly at ~23,500 (ckpts 23,250 / 23,500 scored; acp-next1-score stopped). Its data, scores, TB kept in ~/acp_local_runs/next1.
+
+## 2026-11-30 late (node 6000 + desktop CPU): data v5t, every obstacle solid; sim realism config and hard gate (LEDGER row 37)
+- What went wrong: stairs / street-front / homes / slopes / wedge obstacles were 4 cm height-field steps in the training physics (the
+  user saw zigzag nosings in a harvest render). Causes found: (a) stamp_tile flattened the physics raster under an in-raster box only where
+  the raster equalled the box top within 3 cm, so the edge cells of rotated / adjacent treads stayed raster columns; (b) every mesh
+  (wedges, paving slabs, ring-sector steps, cylinders, rocks, plants) went into the physics raster (as heights or AABB columns); (c)
+  terrain-park draws real_stairs' bowed / wedge / sloping treads only in the raster (no box); (d) the v5 rows' tiles sat 2 cm (v2 rows
+  ~1 cm) off the raster's cell centres, so raster edges and solid boxes disagreed; (e) the env picked wall slots by box centre distance
+  to the route's waypoints (long risers / rails in the middle of a leg were dropped); (f) the old audit counted raised cells, not steps,
+  and only the 4x4 families were strict.
+- Fix: tools/import_extended_v5.py SOLID_ALL=1 + tools/solid_prims.py: every box and mesh -> solid boxes (wedges/slabs one box per
+  top face, roof wedges exact; right wedges (lean > 1 cm) keep their exact raster top and get riser boxes on their faces; cylinders /
+  tyres / poles 4-8 box unions; rocks / plants 1-3 layered discs; ring-sector steps one box per arc piece with <= 1 cm sagitta); every
+  remaining raster step gets a riser box (traced edge, least-squares straight pieces, top following the upper surface, raster lowered
+  8 cm behind the edge so the height field's ramp is inside the box); the physics raster is the floor with every solid cut out and
+  refilled from the tile's ground; last resort (counted, 251 in all) a 6 cm box over an isolated step cell. Tiles resampled at 1 cm
+  onto the raster grid (pool4). wall_slots 256; acp/data.py wall_order = footprint distance to the route polyline (tools/audit_solid.py
+  the same in numpy). Slopes: smooth ground stays raster (exact in a height field); only their steps (driveway curbs) became boxes.
+- Data v5t (node data/): goal_tiles_v5t.json, clips/hmap_ext_v5t_{,phys_}40mm.npz, cfg/stage3v5t_sets.json (19 families, without
+  ext_stepping_stones / ext_loose_debris / ext_beam_pile / ext_gauntlet, equal weights, Pico sets as v5s, wall_slots 256). Same 5,683
+  routes as v5s minus the skipped families (100 turn-station routes moved a few cm: their spot is picked on the realigned scan raster).
+  Conversion: 28,166 solid boxes in 590 tiles (11,436 riser boxes, 795 mesh faces, 471 rocks/plants, 122+99 cylinders, 78 ring
+  sectors, 452 right wedges kept as raster top + risers, 92 meshes under 3 cm left as raster bumps, 251 last-resort cell boxes).
+- Audit (new rule: raster steps > 4 cm and >= 2x the same-signed steps beside them, within 0.6 m of a route polyline, outside every solid
+  within 2 cm; plus solids within 0.6 m of a route dropped by the slot cap): v5t 0 tiles in every family (data/solid_audit_stage3v5t_sets.md).
+  v5s by the same rule: ext_real_stairs 536/984, ext_stairs 76/657, ext_street_front 198/233, ext_homes 33/89, ext_slopes 66/811,
+  ext_wedges 400/400, ext_wedge_field 240/240, ext_gauntlet 490/716, ext_loose_debris 222/618.
+- Renders (before v5s / after v5t, height field grey + solid boxes blue): docs/findings/solid_stairs_20261130/{real_stairs_angled_flight,
+  ext_stairs_amphitheatre,street_front}.png (repo, desktop). The amphitheatre's v5s nosings are a 4 cm zigzag; v5t: clean arcs of boxes.
+- Re-harvest (node 6000, tmux solidv5t, runs/harvest_20261130/run_solid_v5t.sh, code runs/harvest_20261130/code_snapshot_v5t = snapshot +
+  wall_order + HARVEST_TERRAIN): ext_real_stairs, ext_stairs, ext_street_front, ext_homes, ext_slopes, ext_wedges, ext_wedge_field on v5t,
+  goal lengths 0.85 / 0.9 / 1.0, same release pair and flags; metrics on the v5t terrain; reference_all, release_20261130/provisional and
+  strict re-selected from (v7 walks of the other families + v5t walks); the old content of each moved to <folder>/old_raster_v5s/.
+  Markers full_v5t/V5T_DONE / V5T_FAILED; per-family counts full_v5t/counts.txt.
+  RESULT (done): drive 10,242 walks (3,414 routes x 3 goal lengths), 8,477 successful, 769 s. Clips kept, reference_all (stairs
+  families no longer pending; superseded no-stairs build in reference_all/_superseded_nostairs/): ext_real_stairs 653, ext_stairs 721,
+  ext_street_front 300, ext_homes 69 (old 73), ext_slopes 1,021 (1,013), ext_wedges 169 (231), ext_wedge_field 47 (118); also now in:
+  stairs_up 68, stairs_down 293, ext_nosed_stairs 205; total 4,440 clips / 800 min. provisional new/old: real_stairs 281/233,
+  stairs 330/326, street_front 54/64, homes 45/40, slopes 175/170, wedges 60/64, wedge_field 40/20; strict 42/36, 54/59, 4/3, 3/1,
+  17/15, 9/8, 4/2. Fewer wedge clips: solid wedge faces now register as stumbles (real contacts, no longer height-field ramps).
+  Walk index fix: walks index goal tiles by position; goal set goal_tiles_v5tall.json = v5t + skipped families' v5s tiles (harvest only).
+- Sim realism config (user: "a config file that needs to be loaded for every sim ... hard requirement"): config/sim_realism.yaml (repo
+  root; node copy /mnt/filesystem-g4/tracks/acp/config/), loader config/sim_realism.py, tests config/test_sim_realism.py (9 pass).
+  Loaded by acp/train.py (via acp/realism_gate.py), supervise.sh, supervise_g8.sh, ops/desk_next1.sh, ops/desk_run.sh (env), the
+  harvest drive (code_snapshot_v5t), deploy/hiking/sim/run_sim.sh, bridge_run.py, make_scene.py, eval/harness.py. Training requires
+  ACP_STRIKE_PERT=1 (P 0.4, zones constants), ACP_VMAX_CAP 0.5, zero height-field obstacles in the trained families; deviation only by
+  SIM_REALISM_OVERRIDE / ACP_ALLOW_HEIGHTFIELD (red, recorded). The running next1 (code_frozen) is untouched.
+- Open: (1) deploy-sim scenes built from terrain tiles have the same artifact: park 23,244, park_all 43,556, full_v5 52,395 uncovered
+  raster steps (beams10, blocks12: 0); make_scene now refuses such a scene on rebuild; make_scene needs the solid_prims conversion.
+  (2) eval/harness.py loads the config and records its sha256, but its course geometry is not yet audited. (3) the clip sets' own terrain
+  raster (v2h base) is not covered by the goal-tile audit. (4) skipped families (stepping stones, loose debris, beam pile, gauntlet) are
+  not converted in v5t. (5) MuJoCo "nefc overflow (njmax 450)" warnings occur in the drive (also in the v5s drive: 96 in drivea).
+
+## HOW TO RESUME (current at 2026-11-30 10:25 desktop clock)
+- Running (desktop): acp-next2 (trainer 23,000 -> 29,000 from release, ~5 s/it, first ckpt 23,250 ~10:40), acp-next2-score (per-250 scorer,
+  same as next1). Run ~/acp_local_runs/next2; scores next2/next1_scores.md; LEDGER row 36.
+- Smoke 23,001-23,066 clean: success 0.587 (next1 same its 0.591), fall 0.232 (0.215); move2goal raw 0.56 (0.83), standatgoal 0.08 (0.25),
+  stable_walk raw 0.058.
+- Next check: 23,250 / 23,500 scores: flat_band (target up from 0.15), flat_mps (target 0.3-0.5), falls and beams vs next1.
+- Stop: bash models/acp/code/ops/desk_next2.sh stop; systemctl --user stop acp-next2-score. acp-tb not yet pointed at next2.
+- Nothing committed. Node, robot, G1 not touched.
+- 18:40 UTC (node): coordinator / user rounds after the first report, all applied (no re-drive): relaxed tier; obstacle ENGAGEMENT required
+  (crossing = swing >= 4 cm above both stances, step up / down >= 4 cm, incline >= 5 deg; flat_turns exempt) with clips cut to the moment
+  (5 footfalls before / after; stair flights, ramps and hills whole); in-place turns, START and STOP moments; phase-1 clean tier
+  (clean_phase1: no stumble / fall / slip, face contacts counted not rejected) + any_engaged fallback (NOT CLEAN); families the fresh
+  run skips (beam_pile, gauntlet, loose_debris, stepping_stones) left out of relaxed / curated / rolling video. metrics_v5.pkl.
+- Rolling review: desktop unit harvest-rolling.service (systemctl --user stop harvest-rolling) every 15 min runs
+  runs/harvest_20261130/rolling_node.sh on the node: picks (rolling_pick.py, sections START / IN-PLACE TURN / STEPS / RAMPS / OBSTACLES /
+  SLOPES / OTHER / STOP), skips if unchanged or the 6000 GPU is in use (any compute app or > 500 MiB), renders with EGL, composes on the
+  node, desktop copies all_families_<HHMM>.{mp4,png} to models/acp/renders_harvest_20261130/rolling/ and writes CHANGED. Add the solid
+  stairs re-harvest as a top tier with "solid": true in runs/harvest_20261130/rolling_tiers.json when it lands.
+- 18:45 UTC: obstacle slots now require a real moment (no start / stop window; beams / logs crossing x2; blocks crossing or step up;
+  stairs / ramps / slopes whole moments). all_families_1840 rendered before the user's "count first" request; rolling loop STOPPED
+  pending the user's confirmation of the per-family table (planned picks in runs/harvest_20261130/rolling/pick_planned.json). Resume:
+  systemd-run --user --unit=harvest-rolling -p MemoryMax=2G --setenv=HOME=$HOME bash models/acp/renders_harvest_20261130/rolling/tools/rolling_desktop.sh
+  (after deleting runs/harvest_20261130/rolling/last_sig on the node so the planned pick renders at once).
+- 19:30 UTC: reference_all (user decision: fresh model from all-route references): data/harvested-motions/reference_all/, 2,329 whole
+  walks, 395 min (tools/harvest_reference_all.py on metrics_v7.pkl). Phase 1 = no stumble / fall / slip. Two definition fixes on the way:
+  slip now measured while the foot is still and loaded (the old loaded-run travel counted heel-to-toe roll: slopes 1,344 -> 766 walks
+  rejected); stumble frames where a toe / heel touches an obstacle face are not counted (face contacts are not a phase-1 rejection).
+  Stumbles still reject 85-95 % of the 4x4 / block walks. Stairs families and street_front pending (no solid re-harvest on the node yet).
+  Load test with the own Pico sets passed (acp.data.Dataset, cuda while idle, 21 s: 3,096 clips, 851 prop slots, foot contact 0.69).
+  Arm fix: self-collision frames 34,907 -> 3,010 (611 clips still touch). Review video work paused; v6 tiers built, loop stopped.
+- Data v5t + sim realism gate (2026-11-30 late): see the section above; re-harvest check: node full_v5t/V5T_DONE and counts.txt; the fresh run uses data/cfg/stage3v5t_sets.json and must pass python -m acp.realism_gate.
+- 19:55 UTC: family videos ON HOLD (user: no glitches): stage-1 props were yaw-only, so tilted v5t solids were flattened (wedges 330 / 407
+  boxes, wedge field 1,373 / 2,094, slopes 617, real stairs 3,394, street front 441, homes 307, ext_stairs 64, beams 45). Reported; the other
+  agent adds full rotation to the props. Ready on my side: harvest_render / harvest_video draw props with "quat"; HARVEST_PROPS selects the
+  props file; clip_check2.py checks every clip against the simulator's colliders (foot terrain box + 12 sole spheres: through > 1 cm into
+  any box or below the raster, float > 2 cm while still, props vs tile objects within 2 m: missing / misrotated); families_build.py picks
+  per family with the check and replaces failing clips. Tested on the current props: logs 13 clips pass (4 replaced), corridor 14 (3),
+  single beams fail on "objects" as expected until the fix. Watcher tmux harvest_famfix (runs/harvest_20261130/families_after_fix.sh) waits
+  for reference_all/harvest_release_props_quat*.json, then builds picks, renders every family when the GPU is free, composes on the node
+  (families/<fam>.mp4, <fam>_1fps.png); marker families_v5t/ALL_DONE, log families_v5t/after_fix.log. Still to do after it: copy to
+  models/acp/renders_harvest_20261130/families/, look at every 1 fps sheet, report check numbers per family (must be 0) with paths.
+
+## next3 (2026-11-30 late, desktop): stability as a multiplier (user via coordinator)
+- User: stability "should only compete with the speed reward and stand and stop reward at the end". Code: next_terms.py ACP_STABLE_MULT
+  (stab_score, stab_mult at the end of the file): move2goal (band + at-goal part) and standatgoal x (0.5 + 0.5 s); s = exp(-k/2), same k as
+  stable_walk (sideways measure = |v_lat| while walking, whole pelvis speed inside a waypoint disc). env.py: mult block before tg = dict(...);
+  diagnostics dbg_* (weight 0): s while walking and the walking-speed distribution in the flat families (flat_turns, corridor) ->
+  metrics raw/goal/dbg_flat_* (share = dbg_flat_x / dbg_flat_walk). Tests 90 PASS. ops/next3_flags.env (STABLE_WALK=0, STABLE_MULT=1), ops/desk_next3.sh.
+- Route table (6 m, multiplier): calm 0.4 875 > calm 0.4 swaying 710 > brisk 0.5 674 > rush 0.5 swaying 590 > rush 0.6 235 > 0.7 110; slow 0.3 calm 1130.
+- Preflight (release): walking speed share 0.3-0.5 0.395, >0.5 0.377; final-goal reward 32 / s while paying, +0.61 / s after the cap.
+- next2 stopped cleanly 11:36 at 23,750 (scores 23,250 / 23,500 / 23,750 by acp-next2-score, still running to finish).
+- WHAT WENT WRONG: next3 cannot start. The other agent's sim realism gate (config/sim_realism.yaml, acp/realism_gate.py, also called inside
+  acp.train) refuses the data next1 / next2 trained on (cfg stage3next1_sets.json, goal tiles v5s): height-field-only obstacles in
+  ext_wedges 400, ext_homes 33, ext_street_front 198, ext_stairs 76, ext_wedge_field 240, ext_real_stairs 536, ext_loose_debris 222,
+  ext_gauntlet 490, ext_slopes 66 tiles. 20 refused starts (first diagnosed wrongly as the stall check; desk_next3.sh now runs the gate
+  before the unit and passes SIM_REALISM_CONFIG, and the stall check counts from the trainer start). Not overridden (user's hard rule;
+  ACP_ALLOW_HEIGHTFIELD would be a user-visible deviation). Escalated to the coordinator: shared data / another agent's gate.
+## HOW TO RESUME (current at 2026-11-30 12:15 desktop clock)
+- GPU idle: acp-next3 refused by the realism gate (above). Nothing else of mine training. acp-next2-score finishing next2 scores.
+- The fix exists on the node: LEDGER row 37 (other agent), data v5t, cfg stage3v5t_sets.json (19 families, all solid, gate passes). Not on the
+  desktop yet (I may not touch the node). Once copied to ~/acp_local_data with local paths: cd models/acp/code/ops; systemctl --user
+  reset-failed acp-next3; DCFG=<local v5t cfg>.json REFREEZE=1 bash desk_next3.sh start (re-run preflight on v5t first: rm the old
+  preflight/DONE, DCFG=... bash desk_next3.sh preflight). next3 then differs from next1/next2 in data too (v5t, 19 families).
+- Smoke checks: python snippet on ~/acp_local_runs/next3/metrics.jsonl, raw/goal/dbg_flat_* shares vs deploy-sim flat (next2 23,250 0.404 m/s, 23,500 0.886).
+- 2026-11-30 late (desktop): data v5t copied from the single-GPU node (read / copy only): clips/hmap_ext_v5t_40mm.npz + _phys, goals/goal_tiles_v5t.json,
+  audit/solid_audit_stage3v5t_sets.{json,md}, cfg/stage3v5t_sets.node.json (original); local cfg ~/acp_local_data/cfg/stage3v5t_sets.json (dir,
+  armfix, goal_tiles rewritten, nothing else). The 61 reference files it lists are md5-identical to the desktop copies; the v5t files md5-checked.
+  Placed in ~/acp_local_data (the launcher's DATA), not ~/acp_local/data. Realism gate on it (current acp/realism_gate.py, being edited by another
+  agent): REFUSED (rc 3): gs2dn_v2_props.json 63 and gs2lo_v1_props.json 78 world solids without "quat"; goal_tiles_v5t.json has no cached object
+  audit (*.objaudit_s3_ws256_*.json), not on the node either. The node copies are the same, so the node would refuse too. next3 not started; escalated.
+
+## Full-rotation props + solid everything (data v5u), 2026-11-30 night (ACP props-fix agent)
+- Defect: stage-1 props kept only the yaw (gear_sonic/supermimic/terrain.py; harvest_metrics.boxes_of yaw = 2 atan2(qz, qw)), which flattened
+  tilted solids. reference_all non-yaw boxes: wedges 3,175/3,663, wedge_field 1,591/2,388, slopes 2,734/5,863, real_stairs 10,148/27,759,
+  street_front 5,652/19,091, homes 959/3,292, stairs 1,437/18,496, single_beams 104/437. Also: the per-size mocap slots would need 12,962
+  slots for reference_all; v5t still had right wedges / ramps as height field + risers (452), door headers left out, and the 256 wall-slot cap
+  dropped street_front solids within 2 m of a route (most on one tile: 368).
+- Code (repo models/acp/code, node copy runs/props_quat_20261130/code):
+  terrain.py: Terrain stores per clip K boxes (centre, half, quat; rot when tilted); height = vertical-line slab test, penetration in the box
+  frame; props "quat" wins over "yaw"; legacy per-size mocap refused above ACP_PROP_SLOTS_MAX 512; cfg "prop_world_slots": true = K per-world
+  box geoms (add_world_slots, init quat non-identity: MuJoCo's geom_sameframe otherwise ignores a later quat). assets.build_x2(prop_world_slots),
+  env._put_slots (walls and props), data.py (box_top for exclude_step_over; goal walls: a solid within 2 m dropped by wall_slots -> RuntimeError).
+  solid_prims._profile_solid (right wedges, ramps, trapezoids: slab + end column + columns, no lean); import_extended_v5 SOLID_EVERYTHING
+  (door headers solid). tools/audit_objects.py (per tile: source objects within 2 m of the route vs loaded solids, inside-point coverage
+  >= 95 %, icospheres 90 %; flat covers < 4 cm = ground; stair_zone not an object), tools/props_from_tiles.py (3.5 m), tools/clip_props_check.py.
+  realism_gate: solid_objects (wall boxes need quat; stage-1 and stage-3 object audits, cached beside the goal tiles by sha256),
+  families_or_refuse (goal tiles without a trained family refused); config/sim_realism._cached_audit refuses no goal tiles / no hmap_phys.
+- Tests (all pass): python -m acp.terrain_quat_test (20 deg pitched box: mocap + world-slot pose, MuJoCo mj_ray = height query, penetration,
+  yaw-only files unchanged, overflow refused); python tools/solid_prims_profile_test.py; python -m acp.realism_gate_test.
+- Data v5u (node data/): goal_tiles_v5u.json, clips/hmap_ext_v5u_{,phys_}40mm.npz, cfg/stage3v5u_sets.json (wall_slots 373), same 5,683 routes
+  as v5t (0 differences). Object audit stage 3: 0 dropped in every family (cache goals/goal_tiles_v5u.json.objaudit_s3_ws373_0a7d1ab72d36696b.json;
+  desktop copy in ~/acp_local_data with cfg/stage3v5u_sets.json; gate passes there: stage3 dropped 0, heightfield 0 in 19 families).
+  v5t by the same audit: wedges ~490, wedge_field ~3,189, door headers 331, street_front paving / cap drops (refused, correctly).
+- gs2dn_v2_props.json (63) / gs2lo_v1_props.json (78): generated upright corridor walls (yaw 0) given quat [1,0,0,0], node + desktop, backups *.bak_noquat_20261130.
+- Stage-1 props from v5u (staging, NOT published): data/harvested-motions/_staging_props_quat/props_quat_v5u.json (4,343 clips, max 373 boxes
+  per clip). Stage-1 audit: 25 dropped (ext_stairs 13, ext_street_front 12; objects longer than the 3.5 m pick radius, to fix). Clip check
+  (segments; through = corner > 3 cm under on > 5 % frames; floating = stance gap > 3 cm on > 10 %): before (old props + v5t phys) / after
+  (v5u props + phys): wedges through 209 -> 4, floating 65 -> 4 of 257; wedge_field 63 -> 8, 13 -> 11 of 89; slopes 3 -> 1, 0 -> 0 of 1,295.
+  The coordinator's bar for publishing: 0 through > 1 cm, 0 float > 2 cm, after re-harvesting wedges / wedge_field / homes / street_front on v5u.
+- Mistake: a first draft of reference_all/harvest_release_props_quat.json (yaw-matched) existed 19:48-19:55 UTC; the render watcher
+  (tmux harvest_famfix) caught it at 19:54:21; moved to _staging_props_quat/draft_v1_walk_near.json; coordinator told.
+
+## v5u re-harvest, whole-object props, physics-truth foot check (2026-11-30 night, ACP props agent 2; LEDGER row 40)
+- Re-harvest (node 6000, runs/harvest_20261130/run_v5u4.sh, full_v5u/): ext_wedges, ext_wedge_field, ext_homes, ext_street_front on v5u, same
+  release pair / flags / glens 0.85, 0.9, 1.0 / phase-1 filter / arm fix; 2,886 walks, 2,518 successful, 356 s. Clips old (v5t) -> new (v5u):
+  wedges 169 -> 176, wedge_field 47 -> 61, homes 69 -> 71, street_front 300 -> 293; reference_all now 4,456 clips; the previous top-level files
+  are in reference_all/old_v5t/. Code: runs/harvest_20261130/code_snapshot_v5u = repo models/acp/code (2026-11-30 night) + the 3 inert
+  harvest hooks now also in repo acp/env.py (force_clip, harvest_yaw, goal_scale) + harvest tools of code_snapshot_v5t; harvest_metrics.py
+  there reads full rotation (boxes_of quat, vertical slab top; was yaw = 2 atan2(qz, qw), flat tops); config_sr/ = repo config/ (node
+  config/sim_realism.py is older); tools/simcheck -> /mnt/filesystem-g4/tools/simcheck; gear_sonic/data copied from v5t snapshot.
+- Props: tools/props_from_tiles.py keeps boxes within 2 m of route / walk PLUS every box holding an inside sample of any extended_v5 source
+  object reaching 2 m (per-tile cache, KD-tree); half extents < 5 mm raised to 5 mm (v5u homes has 12 zero-thickness panels: MuJoCo refuses
+  size 0; data defect still in goal_tiles_v5u.json, import_extended_v5 to fix). Staged: data/harvested-motions/_staging_props_quat/
+  props_quat_v5u_final.json. Stage-1 object audit: 0 dropped in every family (was 25: ext_stairs 13, street_front 12).
+- Clip check (tools/clip_props_check.py, rewritten: 12 collision spheres per foot with exact sphere-box distance, foot terrain box underside,
+  4 sole corners; planted = recorded Fz > 30 N from the raw drive files, loader segments aligned): NOT 0. v1 (spheres + corners) per family
+  through / floating: e.g. ext_stairs 673 / 245 of 1,133, stairs_down 320 / 68 of 329, ext_slopes 635 / 0 of 1,295, flat_turns 22 / 0 of 94;
+  by spheres alone: stairs 453, stairs_down 232, real_stairs 316, wedges 70, slopes 3, flat_turns 0. runs/props_quat_20261130/ccu_out_v1_spheres.json,
+  v2 with the foot box (done): through 3,608, floating 1,073 -> 509 of 4,456 (e.g. wedges floating 50 -> 21, stairs_down 68 -> 27); ccu2_out.json.
+- Diagnosis: (1) MuJoCo replay of the recorded walks in their own tile model (tools/replay_contact_check.py; rcc_*.json): the SIMULATOR sinks
+  feet 1.0-1.2 cm into solid boxes at heel strike (1,193 of 4,397 clips > 1 cm, all box contacts; 2 frames typical, Fz 600-1,200 N); the height
+  field only 2-3 mm. Cause: obstacle boxes keep MuJoCo's default solref 0.02, the height field has ACP_HF_FIX solref 0.01 + priority 1. The
+  props geometry agrees with the physics (sphere-through counts match the replay: stairs_down 232 vs 238, slopes 3 vs 2). (2) Sole corners are
+  not collision geometry: a pitched foot puts a rectangle corner ~1 cm "under" a surface the spheres only touch (flat_turns: corners 22 clips,
+  spheres 0; slopes 630 vs 3). Excluding corners from the bar was refused by the permission classifier: needs the user's / coordinator's word.
+  (3) "Floating" loaded feet: MuJoCo replay shows the load on the foot terrain box resting on an obstacle edge with every sphere past the edge
+  (blocks, beams, homes) -> foot box added to the check (v2). A few have no contact at all in v5s-harvested families (blocks, beams, logs,
+  nosed stairs; harvested on v5s physics, never re-harvested solid).
+- Fix candidate: ACP_BOX_SOLREF=<s> (gear_sonic/supermimic/terrain.box_contact, repo + snapshot; unset = old behaviour) gives walls, wall slots,
+  prop slots and per-world prop slots the height field's contact. Pilot runs/harvest_20261130/pilot_solref (ext_stairs / real_stairs / wedges /
+  wedge_field, 25 routes each, glen 1.0): solref 0.02 -> 13 of 25 kept clips > 1 cm, 25 clean of 100; 0.01 -> 0 of 37, 37 clean, falls 2 vs 5.
+  Running: full re-harvest of all 19 families with ACP_BOX_SOLREF=0.01 into data/harvested-motions/_staging_reference_all_s01 (run_s01.sh,
+  tmux harvest_s01, out full_v5u_s01/, marker S01_DONE / S01_FAILED), then props, audit, clip check (cc_out.json), replay (rcc_*.json).
+  NOT done: the same solref in training (env), eval (eval/x2.py) and config/sim_realism.yaml - shared, coordinator's call; publishing.
+- Gate item 4 done: models/acp/zone_eval.py gate_course() runs sim_realism.require + harness.solid_gate on every rebuilt course (exit 3);
+  pull_eval_s3v5.sh: start gate (config/sim_realism.py check eval_harness), refused() marks a pair REFUSED on exit 3 or a refusal in the log
+  (apparatus, routes, zone_eval, strike zone_eval). Test models/acp/zone_eval_gate_test.py: 8 pass (python3 -m pytest, desktop).
+- Mistake: a pgrep -f kill of a diag process also matched its own ssh shell (no harm; nothing else killed). Use pids from ps, not -f.
+
+## HOW TO RESUME (previous, 2026-11-30 ~21:40 UTC node clock)
+- Running (node 6000): tmux harvest_s01 (GPU drive then CPU props / audit / check / replay; marker runs/harvest_20261130/full_v5u_s01/S01_DONE,
+  about 1.5 h from 21:21); tmux harvest_famfix (render
+  watcher, not ours, untouched). Nothing published: reference_all/harvest_release_props_quat.json does not exist. Nothing committed.
+- Next: read full_v5u_s01/cc_out.json + rcc_*.json. If spheres / foot box through = 0 and floating = 0 (corners reported apart), and the
+  coordinator approves ACP_BOX_SOLREF=0.01 for training + eval + sim_realism.yaml (and the corner question), swap the staging set into
+  reference_all (old -> reference_all/old_v5u_soft/), write props to a temp name, rename to reference_all/harvest_release_props_quat.json
+  LAST, write reference_all/load_test_cfg.json (hmap/hmap_phys v5u, props = that file, "prop_world_slots": true, "props_goal_tiles":
+  goal_tiles_v5u.json, Pico 1128 sets as before) and run python -m acp.realism_gate + the Dataset load test (CPU if the watcher uses the GPU).
+
+## HOW TO RESUME (previous, 2026-11-30 ~21:30 UTC node clock)
+- Nothing running from this work (tmux acp_v5u finished). Node GPU untouched. Nothing committed.
+- Next (coordinator 2026-11-30): re-harvest ext_wedges, ext_wedge_field, ext_homes, ext_street_front on v5u on the 6000 node (GPU idle
+  check, one job; same release pair / flags / phase-1 filter / arm fix as runs/harvest_20261130/run_solid_v5t.sh + run_refall_v5t.sh with
+  HARVEST_TERRAIN=v5u, a v5uall goal set = v5u + skipped families as v5tall); old clips of those families to reference_all/old_v5t/; then
+  props_from_tiles.py on v5u for ALL clips (fix the 25 stage-1 drops: pick every box of an object reaching 2 m, not a fixed radius), audit
+  (0 dropped), clip check (0 through > 1 cm, 0 float > 2 cm; tighten clip_props_check thresholds), then write to a temp name and rename
+  to reference_all/harvest_release_props_quat.json LAST (render watcher fires on that pattern) and add "props_goal_tiles" + "prop_world_slots": true to the stage-1 cfg.
+- Open: gate item (4) zone_eval.py / pull_eval_s3v5.sh must load audited data (not done); audit_solid's 0.6 m / yaw-only reading
+  superseded by audit_objects in the gate (audit_solid still runs as the height-field check).
+## HOW TO RESUME (current at 2026-11-30 12:40 desktop clock)
+- Running: acp-next3 (trainer, data v5u ~/acp_local_data/cfg/stage3v5u_sets.json, 19 families, gate passed: 0 height-field-only; release 23,000 ->
+  29,000, 8192 envs, 30.0 GB, ~4 s/it), acp-next3-score (per-250 deploy-sim scorer), acp-next2-score (finishing next2). Launched from the current tree (REFREEZE=1).
+- next3 differs from next1/next2 in data (solid v5u, 19 families): compare against release only.
+- First rates 23,035-23,049: success 0.744, fall 0.175; flat-family training walk mean 0.432 m/s, share <0.3 0.18, 0.3-0.5 0.51, 0.5-0.7 0.28,
+  >0.7 0.03; stability s while walking 0.145. Preflight (release, v5u): walking share 0.3-0.5 0.40, >0.5 0.38; after-cap reward +0.63 / s.
+- Flat share from metrics: raw/goal/dbg_flat_x / raw/goal/dbg_flat_walk. Next check: 23,250 / 23,500 deploy-sim flat speed vs training flat speed.
+- Stop: bash models/acp/code/ops/desk_next3.sh stop; systemctl --user stop acp-next3-score. Refused-attempt files kept as *.v5s_refused.
+- 2026-11-30 late checks (CPU / logs, next3 untouched): (1) turning: training not worse (flat_turns success 0.16 -> 0.55 over 23,000-24,300,
+  turn_alt raw 0.0014 -> 0.0022, turn_prog ~0.045 flat); the deploy-sim turn L at 23,750 = refusal (15 deg in 7 s, 0 steps; release 412 deg,
+  23,250 416 deg). Turn R at 23,750 129 deg. Cause candidates: the pad's constant re-anchored bearing (never shrinks) is unlike station turns;
+  the stand cap removes the final-goal turning incentive after 6 s inside the disc (next2 / next3 only; next1 also declined 0.55 -> 0.33).
+  (2) speed: deploy walk = unit goal 1 m ahead refreshed every step (node.py PadGoal), training = approaching waypoints; training flat speed
+  0.36-0.38 (share 0.3-0.5 0.63) at the same iterations; deploy flat swings 0.375 / 0.359 / 0.816 (23,250 / 23,500 / 23,750), as in next1 / next2.
+  Design for gamepad-style (carrot) routes: docs/EXPERIMENTS_4X4_LIFT.md, last section.
+
+## Contact = floor everywhere, foot ring, collision-only clip check, s01 published (2026-11-30 late, ACP contact agent; LEDGER row 42)
+- User rules (via coordinator): boxes get the floor's contact everywhere ("apply same as the floor"); clip check pass / fail on collision
+  geometry only (12 sole spheres + foot box), sole-outline corners reported; foot ring approved ("Add them"); sole corners matter (toe bump).
+- Config: config/sim_realism.yaml `contact` {solref [0.01, 1], priority 1, solimp null, foot_ring true, foot_terrain false}, in all four
+  entries. config/sim_realism.py: contact_settings, set_geom_contact, apply_contact_spec (every colliding non-robot geom; solids also get
+  conaffinity bit 2), add_terrain_feet, FOOT_RING / add_foot_ring / add_foot_colliders, check_contact_model (solref, priority, bit 2,
+  ring present with exact size / place / bits, box absent; override only SIM_REALISM_OVERRIDE="contact=off"); check_mjcf_scene calls it
+  (eval harness solid_gate, zone_eval gate_course, deploy run_sim scene check, make_scene).
+- Training: gear_sonic/supermimic/terrain.py contact_params() (floor = ACP_HF_FIX solref 0.01 / priority 1; boxes follow the floor,
+  ACP_BOX_SOLREF still overrides), box_contact uses it for walls / wall slots / prop slots / per-world prop slots, add_hfield too;
+  assets.build_x2: MJCF floor plane gets the floor contact (it was 0.02 under the height field's zero cells), FOOT_RING behind
+  ACP_FOOT_RING=1 (replaces the terrain foot box); acp/realism_gate.check adds solref / priority / foot_ring / foot_terrain to the
+  acp_training check and refuses box != floor; check_model() on the compiled model, called in acp/train.py after Dataset.
+  ops/nebius_flags.env: ACP_BOX_SOLREF=0.01 ACP_FOOT_RING=1. acp/data.py: goal tile walls' half extents floored at 5 mm.
+- Eval: eval/x2.py build() applies add_foot_colliders + apply_contact_spec (terrain plane / height field, walls, solids, loose objects).
+  Eval physics changed (stiffer floor and obstacles, ring): pre-change numbers not directly comparable (docs/EVAL.md entry needed: coordinator).
+- Deploy sim: make_scene.py applies the same before writing scene.xml; flat scenes get check_contact_model. Rebuilt flat, beam, beam:1.2,
+  beams10, beams10_up:6, blocks12, stairs2, park, park_all, full_v5 (docker gr00t-x2sim, run_sim env), all pass the scene gate; old ones in
+  deploy/hiking/sim/scenes/_pre_contact_20261130/ (scratch script rebuild_scenes.sh, log scenes/_rebuild_contact.log).
+- Ring vs box evidence (MuJoCo C, free foot with the 11 low sole spheres, scratch ring_test.py): toe corner into a post face at 0.5 m/s:
+  3.4 cm past with sole spheres only, 0.1 cm box, 0.1 cm ring; thin nosing edge (sole +1.2..+3.0 cm): forward travel in 0.4 s 7.7 cm box,
+  9.7 cm ring = spheres only (box snags); heel into a step behind: ring_heel contact; standing: sole spheres only. Decision: ring replaces box.
+  Ring geoms {side}_ring_{toe|heel|side}_{i}: toe x 0.133 (NT.foot_part toe region), heel x -0.057, side x 0.006 / 0.070 (y +-0.05).
+  CPU step cost +4.4 % (114 vs 109 us, 41 boxes); GPU cost not measured (desktop GPU runs next3).
+- Tests: config/test_contact.py (constants = training; training / eval / deploy-sim models: toe into a box face -> ring_toe contact, heel ->
+  ring_heel, standing on a box -> sole spheres only; ring missing or soft boxes refused) 4 pass; config/test_sim_realism.py 9;
+  eval/test_solid_gate.py 6; models/acp/zone_eval_gate_test.py 8; deploy/hiking/sim/test_scene_gate.py 6 (fixture XML given the contact
+  defaults); acp.realism_gate_test, acp.terrain_quat_test pass.
+- Clip check (tools/clip_props_check.py, v3 on node as code_snapshot_v5u/tools/clip_props_check_v3.py): THROUGH = spheres or foot box > 1 cm;
+  corners reported (corners_over_1cm_reported); new: toe / heel face contacts of the foot box (front / back face within 5 mm of a box);
+  --fz-shift diagnosis. s01 staging (5,634 clips, 7,906 loader segments; full_v5u_s01/cc3/cc_shift0.json): through 230 segments
+  (stairs_down 100: heel strikes on treads still sink ~1.1 cm at solref 0.01; same as the floor would), floating 1,003 segments, 796 of
+  them a single frame. Fz shifted -1 / +1 frame: floating 1,641 / 2,060, so the alignment is right; single frames are touchdown / lift-off
+  sampling at 50 Hz (a foot moving 1 m/s covers 2 cm per frame). Rule used: floating on >= 2 frames (1 frame: 1,082 clips would go; 3: 407).
+- Dropped (any failing segment drops the clip): 566 of 5,634 -> 5,068: blocks 24/87, corridor 12/359, beam_fields 32/109, ext_blocks 13/94,
+  homes 5/85, log_corridors 6/32, nosed_stairs 82/278, real_stairs 114/914, single_beams 26/158, slopes 4/1,044, ext_stairs 62/1,036,
+  street_front 8/331, tight_spots 5/87, wedge_field 16/108, wedges 12/213, flat_turns 1/88, logs 23/111, stairs_down 101/324, stairs_up 20/176.
+  Corners > 1 cm (reported, segments): e.g. ext_stairs 1,062, real_stairs 938, slopes 666, flat_turns 26. Toe-face contact segments:
+  ext_stairs 512, real_stairs 309, stairs_up 165; heel: real_stairs 33, ext_stairs 31.
+- Homes walls: 12 tile_walls with half z = 0 (homes_L3_v0 79-86, homes_L7_v0 77-80, 3.2 x 1.3 cm). Fixed in code, not in the data file:
+  import_extended_v5.py floors box_half at 5 mm on load (next import), acp/data.py floors goal walls at 5 mm, props_from_tiles already did.
+  goal_tiles_v5u.json NOT rewritten (shared; other runs may read it). Also thin (< 5 mm, not zero): loose_debris 368, wedge_field 12, street_front 2.
+- Publish: runs/harvest_20261130/s01_publish.sh (tmux acp_pub_s01; code_pub_s01 = repo code + config of this work): published 2026-11-30T23:03:18Z: reference_all = 5,068 s01 clips (old top-level files in reference_all/old_pre_s01/), harvest_release_props_quat.json renamed in last, load_test_cfg.json (v5u hmap / hmap_phys, prop_world_slots, props_goal_tiles goal_tiles_v5u, Pico 1128 x3). Object audit 0 dropped; clip check after filtering 0 through / 0 floating (>= 2 frames; 538 single-frame segments left); realism gate ok (Nebius flags), Dataset load test 7,214 segments, 956 min, prop K 365, contact gate 540 geoms ok. Deploy-sim scenes: first rebuild baked the temp folder into absolute paths (refused scoring walks of next3); paths fixed, 10 scenes gate ok
+- Mistake (no harm): a waiter used `pgrep -f` inside an ssh command, which matched its own shell and never ended; stopped the waiter
+  (no kill on the node). Use the process count with `grep -v grep` or pids.
+
+## HOW TO RESUME (current at 2026-11-30 ~23:00 UTC node clock)
+- Node 6000: nothing of ours running (publish done: PUB_FAILED marker is only the first gate call without the run flags; the gate + load
+  test re-ran with ops/nebius_flags.env via s01_gate_load.sh: pub/GATE_DONE, gate.log, load.log);
+  tmux harvest_famfix (render watcher, not ours; fires on reference_all/harvest_release_props_quat.json). GPU untouched. Nothing committed.
+- Next: coordinator: docs/EVAL.md entry for the contact change (eval physics), FINDINGS entry; the other agent's env.py terms can charge
+  {side}_ring_toe_* only. Nebius fresh run picks up ACP_BOX_SOLREF=0.01 ACP_FOOT_RING=1 from ops/nebius_flags.env (gate refuses otherwise).
+- Open: GPU speed cost of the ring (measure when a GPU is free); goal_tiles_v5u.json zero walls (re-import or patch when no run reads it).
+

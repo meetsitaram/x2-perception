@@ -1162,3 +1162,180 @@ Open (owner coordinator, 2026-11-29/30): measure the real map latency end to end
 - Planned landings jump more on the robot (4.2 class flips / s between before / beyond the beam vs 1.2-1.9 in sim); of 11 jumps >= 0.15 m, 8 are reproduced by the body-state change alone, 2 by the map change, 1 unclear.
 - Camera delay (user moved the left arm and leg by hand in zero torque; joints logged at 1 kHz by bus_record.py --groups, frames by cam_record.py --idle-s 0; ~/x2_robot_logs/handtest_20261129): image motion against joint speed correlates best with the depth frames 60 ms (arm) and 82 ms (leg) late, colour 48 / 56 ms; the correlation peaks are broad (0.60 at 60 ms vs 0.56 at 0), so +-30 ms. An onset-based estimate gave 140-170 ms with quartiles 94-292 ms and is not trusted (the limb starts outside the view). With the 30-40 ms from frame arrival to use in the policy (black box scan_age_ms): about 90-120 ms from the world to the policy's maps, the range where sim crossings of the 4x4 turned into strikes (60 ms 1 / 6 clean, 100 ms 0 / 6).
 Open (owner coordinator): a sharper delay measurement (a marker with a hard edge crossing the view, or the D435's own frame timestamps); a sim test of forward-shifting the maps by speed x delay in the deploy path; map delay in training.
+
+## 2026-11-29 A nose on the 4x4 does not make the sim robot trip (user's idea, tested in the eval sim)
+New diagnosis course acp_lognose_L1/2/3 (eval/ladder_synth.py lognose, outside the standard ladder): the log_L2 course with a 2 cm plate flush with the beam top overhanging both sides by 1.5 / 2.5 / 4.0 cm. Robot's pair, true maps, 12 walks each (~/x2_robot_logs/sim_nose_20261129): walks with a strike on the 4x4 at 0 ms map delay: plain 5, nose 1.5 cm 5, 2.5 cm 6, 4.0 cm 7; at 100 ms delay 11, 12, 12, 12. Every walk finished in every condition (96 of 96); the largest pelvis jolt rose from 0.17-0.20 m/s (plain) to 0.27-0.29 m/s (nosed). So the nose adds a few strikes and slightly harder ones but no falls: the sim robot still recovers from every strike, as on the plain beam. Map delay changes the strike count far more than the nose does. Not checked: whether a toe can geometrically get under a 2 cm lip with the eval's foot shapes; a thicker or lower lip, higher face friction, or the training simulator (different contact model). Open: what makes a strike cost the sim robot what it costs the real one.
+
+## 2026-11-30 Making a sim strike cost what a real one costs: only an explicit strike perturbation does it (strike-realism agent)
+- Real target, 15 crossings of a 4x4 in three sessions of 2026-11-29 (knee-lift clusters; struck and clean cannot be separated without a foot contact signal): peak body tilt median 8.5 deg (IQR 6.8-11.9), max 18.4; tilt rate median 114, max 215 deg/s; 6 of 15 reach 10 deg, 2 reach 15 deg; 4 of 15 take 1.6-3.8 s with 3-9 lifts; no falls. The two big trips pitch forward 15-18 deg. The real robot is also noisier on flat ground (tilt p95 5.1 deg vs 1.1-1.4 in sim).
+- Sim today, plain 4x4, maps 100 ms late (23 of 24 walks struck): tilt median 4.1, max 5.5 deg; rate 60, max 78 deg/s; nothing reaches 10 deg. The gap is the tail, which sim does not have.
+- Passive tricks do not close it (12 walks each, 100 ms): nose with the stairs' board (3.5 cm thick, 3 cm overhang) max 5.4 deg; face friction 2-4, stiff contact, condim 6: max 5.3-5.5 deg (stiff contact doubles the peak force with no change in consequence); a box toe cap: max 4.1-4.2 deg (but more walks strike: 5 -> 11 of 12 at 0 ms). Reason: most sim strikes are grazes of the top edge by a foot that is already rising; nothing on the face stops it.
+- Strike perturbation (new, eval/strike_phys.py, STRIKE_PERT=c,fmax,tmin,tmax, default off): when a swing foot moves into a rising face at > 0.15 m/s, not descending, at least 1.2 cm below the top, the foot is held by a viscous force -c v capped at fmax for a random time; never on a stance foot, a landing on top or a top-edge graze; one per swing. Fit 600 N s/m, 300 N, 0.08-0.44 s: on fired walks tilt median 8.4 (IQR 6.3-9.2), max 18.8 deg, re-lifts 3 of 13, no falls at 100 ms: matches the real tilt distribution; rate and jolt medians stay below real. Stronger caps produce falls the real robot did not show.
+- Stairs: the pair scuffs risers on every stair walk (about 4 qualifying face strikes per walk), so the same perturbation on risers wrecks stair climbing (8 / 12 and 11 / 12 success, tilt to 68 deg). With STRIKE_PERT_CLS=4x4 stairs are untouched. Whether the real robot scuffs risers like this is not known.
+- Also found: the eval's foot is 13 spheres; training adds a 22 x 13 cm foot box that the eval does not have.
+- Recommendation: eval with the fit on 4x4s only; in training apply it from the zones.py strike event through per-world xfrc_applied on the foot, randomised (c 400-800, fmax 200-400, T 0.05-0.45 s, on 30-50 % of strikes), beams / logs / boxes first, risers mild or not at all. Not implemented in training; not tested in MuJoCo Warp. Samples are small (15 real crossings, 9-13 fired strikes per fit). Files: ~/x2_robot_logs/sim_strike_20261129.
+
+## 2026-11-30 Delay-trained waist student fine_y1: clean 4x4 crossings under camera delay go from 1 of 12 to 8-11 of 12 (sim)
+Student agent, desktop, same seeds, robot-like camera (measured mount -2 / 0 deg known +-2 / 1, hidden error +-1 cm / 1.5 deg / FOV 1 deg), D435 noise. fine_y1 = trained to output the current maps from depth 60-120 ms old, small camera randomisation; the old wide tilt spread dropped (it had been GIVEN to the student in cam_T, a known pose; old sets cut to episodes within +-3 / +-2 deg: 836 of 4,886 kept, plus 1,628 new episodes).
+- 4x4 log course acp_log_L2, robot's pair (release), 12 walks, clean walks at camera delay 0 / 80 / 120 ms: fine_x2 5 / 1 / 1, fine_y1 10 / 8 / 11; walks with a 4x4 strike 7 / 11 / 11 -> 2 / 4 / 1.
+- Map error on obstacle cells ahead (cm) at 0 / 80 / 120 ms: 1.5 / 3.2 / 4.2 -> 2.3 / 1.3 / 1.5; flat cells 0.7 / 1.1 / 1.3 -> 0.16 / 0.13 / 0.14. fine_y1 is slightly worse at zero delay, which the robot never has.
+- Apparatus 50 with pair s3_v6f 34,500: clean depth 46 -> 50, noise 49 -> 49, noise + delay 47 -> 46; robot's pair, noise + delay 46 -> 43 (not significant: 6 vs 3 discordant seeds).
+- Found on the way: the s3_v6f 34,500 pair (start of all 8 node variants) strikes the 20-deg log in 12 of 12 walks even on true maps; the older release pair does not. Asked the ACP agent to confirm and to score release s3_v2 23,000 as a baseline.
+Next: fine_y2 (second DAgger round) and fine_w3 scorecard, then the recommendation. ONNX: ~/acp_robot_candidates/student_fine_y1/student.onnx (sha256 file beside it).
+- 2026-11-30 01:25 (student agent, update to the fine_y1 entry): mixed. Apparatus 50, ROBOT's pair, noise + 60-120 ms delay: fine_w3 (on the robot) 48, fine_x2 46, fine_y1 43, fine_y2 42 (fine_y1 vs fine_w3: 7 seeds only w3 succeeds, 2 only y1; falls on 4x4s and stairs). With pair 34,500 the students are level (46-50). 4x4 log course, robot's pair, clean of 12 at 0 / 80 / 120 ms: fine_w3 2 / 1 / 0, fine_y1 10 / 8 / 11. So the delay-trained student crosses the 4x4 far more cleanly and maps better under delay, but falls more on the full apparatus with the robot's pair. Suspected cause (untested): all its DAgger data came from pair 34,500. fine_y2 is effectively fine_y1 (its "best" checkpoint was epoch 3, a noisy validation pick; the trainer now also keeps the last epoch). Running: 100 more apparatus seeds (w3 vs y1, robot's pair) and DAgger data with fine_y1 on the robot's pair -> fine_y3.
+- 2026-11-30 04:10 (student agent): fine_y3_last = fine_y1 continued 200 epochs with DAgger data from the ROBOT's pair added. fine_w3 (on the robot) -> fine_y3_last: apparatus 50 with 34,500 clean 47 -> 49, noisy 49 -> 49, noisy + delay 49 -> 49; robot's pair noisy + delay 48 -> 47. acp_log_L2 with the robot's pair, clean of 12 at 0 / 80 / 120 ms: 2 / 1 / 0 -> 9 / 8 / 6. Obstacle-map error ahead 1.5 / 3.2 / 4.2 -> 2.3 / 1.3 / 1.6 cm. 50-seed apparatus numbers are noisy (the same run's epoch-56 checkpoint scored 40 / 50; fine_y1 vs fine_w3 on 150 seeds 128 vs 136, not significant): 100 confirmation seeds running. File ~/acp_robot_candidates/student_fine_y3_last/student.onnx (sha256 3d0d21c5...). Round-3 collection was OOM-killed twice by its own cap (2.5 GB per worker with the robot's pair); ran with 12 workers, ~1 h lost.
+
+## 2026-11-30 Why the eval's 4x4 clean share is lower than training's (ACP track; user: "check why eval is different and showing low numbers than training")
+Same checkpoint s3_v6f 34,500. Training: s3_v6z4 stage-0 window 34,501-34,650 (36,000 envs, curriculum levels mean ~8.9 of 9 on these
+families). Eval: 126 extended_v5 routes on the 8-GPU node (18 per family, levels 0-9 equally), perfect maps, graded by
+models/acp/zone_eval.py, which replays the walks through the training's own zone code (acp/zones.py) with foot forces from MuJoCo
+inverse dynamics. Clean share of crossings:
+
+| family | training | eval as scored | eval, strikes = the eval's own side-hit events | eval at level 9 only (events) | eval + training foot box |
+|---|---|---|---|---|---|
+| single beams | 0.66 | 0.40 (0.70 strikes / crossing) | 0.58 (0.38) | 0.79 (n 19) | 0.42 (0.36) |
+| beam fields | 0.68 | 0.26 (0.90) | 0.48 (0.43) | 0.30 (n 13) | 0.34 (0.88) |
+| beam pile | 0.52 | 0.41 (0.50) | 0.52 (0.29) | 0.52 (n 32) | - |
+| log corridors | 0.47 | 0.23 (0.98) | 0.42 (0.55) | 0.41 (n 24) | - |
+
+- **Strike detector, eval side (the biggest part, +11 to +22 points):** the forces zone_eval reconstructs from the 50 Hz walk record
+  (inverse dynamics, accelerations by finite differences) give about twice the strikes of the eval's own contact events (foot_side,
+  measured in the simulation step) on the same walks. On the 4x4 log course the two agreed (47 / 55 events matched, 1 extra), on the
+  route families they do not: the estimate is noisy at touchdowns near faces. This is the eval's (zone_eval's) error, not the policy's.
+- **Level mix (+0 to +20 points, single beams most):** training runs near the top level (curriculum), the eval weights all levels equally;
+  single beams at level 9 are 0.79 clean in the eval vs 0.58 over all levels. Not a mistake on either side, but the two numbers measure
+  different terrain mixes. Training per-level clean shares need a fixed-level rollout on a GPU (all 8 are training; not done).
+- **Foot geometry (small, inconclusive):** the training robot has a 22 x 13 cm terrain foot box the eval robot lacks; adding it to the
+  eval (kit-only switch X2_TRAIN_FOOT=1) changed single beams 0.40 -> 0.42, beam fields 0.26 -> 0.34 (inverse forces, new walks, more
+  crossings counted). Not the main cause.
+- **Terrain geometry (not measured, likely):** training sees the 4x4s through the 40 mm course raster as a physics heightfield (a 9 cm
+  beam becomes a 2-3 cell ramp, the "face" is a 4 cm slope), the eval builds them as solid boxes with vertical faces. A crisp face stubs
+  a toe that a ramp lets slide; this would make the eval lower for the same steps. Worth a direct test (eval a 4x4 tile as raster vs box).
+- Same in both: crossing and grade definitions (one code), so counting is not the cause. Training is otherwise HARDER (DR noise, pushes,
+  friction 0.3-1.2, relay gaps), which would push the other way.
+**Do:** grade eval crossings with the eval's own contact events (zone_eval ZE_STRIKES=events, added; make it the default for cards),
+report the eval by level beside the all-level number, log training clean per level, and test raster vs box 4x4s in the eval.
+Detail: /mnt/filesystem-g4/tracks/acp/eval_g8/gap_34500/ (events_type.json, inverse_level.json, events_level.json, footbox_zone.json).
+
+## 2026-11-30 Training 4x4s were mostly ramps, not solid beams (ACP agent, from the import data; probable main cause of the real kicks)
+With SOLID_BOXES=1 a tile's boxes become per-world solid boxes and are lowered out of the physics heightfield, but the 2026-11-28 import log (data/import_solid_boxes_20261128.log) says "tiles left as they are (source does not match the placed raster): single_beams: 7, beam_fields: 3". Tiles with solid beams: ext_single_beams 63 of 278 (only L0-L2; all of L3-L9 missing), ext_beam_fields 159 of 243 (L7-L9 missing), ext_beam_pile 480 / 480, ext_log_corridors 102 / 102, logs 240 / 240 (prop boxes). On ext5c_single_beams_L9_v0_r13 the physics heightfield along the route reads 0.0, 0.0, 0.0, 0.15, 0.15 m in 4 cm cells: the beam is a heightfield column whose face is a one-cell ramp of triangles. The curriculum trains these families near the top level (mean ~8.9), so single beams trained almost only on ramp beams, beam fields mostly. The eval and the real course have vertical faces: a low toe slides up the training beam and stubs the real one. Also part of the eval-vs-training gap.
+Done: corrected import being prepared into new files (running jobs untouched); after validation, G0, ds8, dsz2, d85 and r23 switch to it at their next checkpoint, dp1 / dw8 / ds1 stay on the old data as controls (decision without the user, logged in STATUS).
+
+## 2026-11-29 Corrected solid-obstacle data v5s (ACP)
+- Evidence: tools/audit_solid.py, data/solid_audit_v5_v5s.md. In v5 these 4x4 tiles had obstacles only in the height field (no solid box): ext_single_beams 215/278, ext_beam_fields 84/243. In v5s both are 0. Beam pile, log corridors and logs were already 0. Cause: 10 old beam tiles failed the import's match test against the current terrain sources (0.92-0.98 against a 0.985 threshold), so they stayed height-field columns.
+- Fix: import_extended_v5.py re-stamps those tiles from the source. STRICT_SOLID makes the import fail and rename its outputs .REJECTED if any 4x4 family keeps a height-field obstacle. Same 7,833 tiles; the scan changed only in the 10 re-stamped tiles (0.08 % of cells).
+- Open:
+  - Other families are still height-field: wedges, wedge field, real stairs 548/984, gauntlet, street front, loose debris, stairs 82/657, homes, slopes. Making them solid needs terrain-park primitives (docs/CLEANUP_CANDIDATES.md).
+  - The controlled solid vs height-field eval is inconclusive so far: acp_log_L2, 24 walks, clean walks height-field vs solid were release 6 vs 9 and s3_v6z4 35,500 9 vs 6, but the eval's height field is 2 cm against training's 4 cm. A re-run at 4 cm has been asked for.
+
+## 2026-11-30 Training's 4x4s were height-field ramps on most single-beam and top beam-field tiles; fixed in data v5s (ACP, 8-GPU node)
+- **What:** tools/import_extended_v5.py made tile boxes solid per-world boxes only when the placed raster patch matched today's terrain
+  source to 98.5 %; 7 single_beams (L3-L9) and 3 beam_fields (L7-L9) source tiles matched only 92-98 % and were left "as they are"
+  (data/import_solid_boxes_20261128.log), i.e. their 4x4s were columns of the 4 cm physics height field. Tiles affected:
+  ext_single_beams 215 / 278, ext_beam_fields 84 / 243 - the levels the curriculum trains at (mean ~8.9).
+- **Numbers, eval sim, true maps, 24 walks, strikes from the eval contact events, solid box vs 4 cm height field (training's
+  resolution), clean / low quality / failed share of crossings and strikes per crossing:**
+
+| course | release 23,000 solid | release 4 cm field | s3_v6z4 35,500 solid | s3_v6z4 4 cm field |
+|---|---|---|---|---|
+| acp_log_L1 (5 cm beam, square) | 0.21 / 0.79 / 0 (0.77) | 0.86 / 0.14 / 0 (0.14) | 0.60 / 0.40 / 0 (0.44) | 0.98 / 0.02 / 0 (0.01) |
+| acp_log_L2 (8.9 cm, 20 deg) | 0.63 / 0.38 / 0 (0.33) | 0.58 / 0.42 / 0 (0.42) | 0.76 / 0.24 / 0 (0.31) | 0.73 / 0.27 / 0 (0.27) |
+
+  On the low beam the height field hides most strikes (0.77 -> 0.14, 0.44 -> 0.01): a toe that would stub a solid 5 cm beam slides
+  up the 4 cm ramp. So training on those tiles taught nothing about striking low beams. On the 8.9 cm beam the two are close.
+- **Done:** data v5s (re-stamped from the source; scan raster changed only in those 10 tiles, 0.08 % of cells); audit
+  tools/audit_solid.py (data/solid_audit_v5_v5s.md: both families 0 height-field-only tiles in v5s); the import now fails if any 4x4
+  family keeps a height-field obstacle (tested: without the re-stamp it fails with the tile list). Runs switch to v5s at their next
+  checkpoint (s3_v6z4, s3_z4_r23, ds8, dw8, d85; controls dp1, ds1 on v5).
+- **Open:** other families still have height-field-only obstacles (wedges, wedge field, real stairs, gauntlet, street front, loose
+  debris, stairs, homes; docs/CLEANUP_CANDIDATES.md) - needs primitives from terrain-park's tile export.
+
+## 2026-11-29 The desktop sim's 4x4s were height-field ridges (deploy/hiking/sim)
+- Evidence: make_scene.py drew every 4x4 already in the tile raster (box_in_raster) as a visual-only wooden box over a 2 cm height-field ridge; the same artifact as training's (see v5s above). The user found the sim bumping beams but too forgiving.
+- Fix (default on): solidify_beams() lowers each 4x4's raster cells (footprint + 1 cell) to the floor around it and adds a solid box (beam_solid_*, group 5, seen by the depth camera). Checked on park_all: 74 solid 4x4s, terrain under every one below its bottom, no ridge left beside any (0 cells > 1 cm). Old scene kept as scenes/_hfield_beams_park_all_20261129.
+- Also added to the sim: the training's strike perturbation (bridge_run.py, p 0.4, c 400-800, cap 200-400 N, 0.05-0.45 s, swing foot into a 4x4 side; logged per strike in bridge.log) and 80 ms camera delay (acp_depth_pub --latency-ms; it was 0).
+- Open: the apparatus 4x4s are the CAD meshes (solid) but the strike perturbation does not act on them yet; the other height-field families (stairs, wedges, ...) are still ridges in the sim as in training.
+
+## 2026-11-30 The overnight 8-GPU night trained on mostly non-solid 4x4s although the solid fix existed
+- Evidence: the SOLID_BOXES import skipped 10 beam layouts (match 0.92-0.98 against its 0.985 threshold) with one log line, no error; they cover 215/278 single-beam and 84/243 beam-field tiles. The runs were launched without auditing the import output (coordinator's miss).
+- Done: import fails loudly (STRICT_SOLID, outputs renamed .REJECTED); tools/audit_solid.py per family; v5s audited 0 for the 4x4 families.
+- Rule from now on (agentic/docs/RUNBOOK.md): no training starts on new or changed terrain data until audit_solid.py has run on it and its table is in STATUS.md.
+
+## 2026-11-30 Eval defect: acp_log_L1 maps a 5 cm beam but simulates an 8.9 cm box
+- Evidence: eval/phys_floor.py always builds 4x4s at 0.089 m; the L1 course grid has 5 cm. Robot plans for 5 cm, meets 8.9 cm. Every "5 cm beam" number quoted 2026-11-29/30 (release 21 % vs s3_v6z4 60 % clean) is from this broken course; use the square-on 8.9 cm and L2 numbers.
+- New 4x4 card (models/acp/card_4x4.py, perfect maps, solid 8.9 cm, 24 walks): release square-on 0.92 clean, toe over top p50 3.5 cm, swing starts 7.5 cm before the face; s3_v6z4 0.81 clean, toe over top p50 11.5 cm, swing starts 3.5 cm before. Both lift within 2-8 cm of the face: the late lift seen on the real robot is in the pairs themselves.
+- Open: fix L1 (phys_floor height from the course, or L1 at 8.9 cm) - owner coordinator, next.
+
+## 2026-11-30 Swing plots: the overnight penalties made the lead foot plant at the face and lift straight up
+- Evidence: models/acp/swing_plots_20261130/ (80 walks, raw 400 Hz data kept). Square-on solid 8.9 cm 4x4, perfect maps. Lead-foot lift-off before the face p50: release 19.6 cm (0 lead strikes, long flat early swing); all seven overnight pairs 1.4-6.7 cm (6-18 lead strikes in 10 walks: the toe scrapes the face 2-7 cm up while rising, then clears the top by 3-11 cm).
+- Reading: the zone charges only a RISING swing foot near the face, never a planted one, so the pairs learned to step up to the face and lift vertically. The penalty design backfired; it did not teach an early lift.
+- Contradiction to resolve: in sim the release lifts 20 cm early, but on the real robot (2026-11-30 walk, angled loose 4x4) it never lifted high. Next: release swing plot at 80-120 ms map delay and on the 20-deg course, from the same tooling.
+
+## 2026-11-30 10-beam sim drive (release, perfect maps): both feet hit the face on almost every beam; the chart test approached at half the speed
+- Evidence: models/acp/sim_drive_beams10_20261130/ (beams10_summary.txt, side_renders/, 1 ms recording). First foot hit 7/10 (on 4 beams it shuffled ~45-50 cm along the floor and jammed into the face at floor level), second foot 9/10 (toe pushed the face at 2-2.6 cm, then lifted from 4-6 cm before it). User confirmed on beam 6 by eye.
+- The earlier chart test (eval sim, 0 first-foot hits) walked at 0.33-0.36 m/s near the beam; the deploy sim walks 0.60-0.67 m/s with the same unit goal. The real robot approached at ~0.5 m/s on 2026-11-30. Open: why the eval walks half as fast (goal / waypoint handling); every bump number from the eval may be optimistic for the robot's pace. Owner coordinator, next.
+
+## 2026-11-30 Both feet walk into the 4x4 and rest against it before the first real swing (release, deploy sim, 10 solid beams)
+- Evidence: models/acp/sim_drive_beams10_20261130/run2 (1 ms recording), user's visual review of the same run. Beam 5: left toe hits the face head-on at 25.85 s (toe ~2 cm up, heel ~6 cm, propped on the face, 2 cm behind the face line) and stays 0.3 s; right foot hits at 26.05 s; only at 26.15 s does the left foot lift over (peak 16 cm); right lifts at 26.57 s. Both feet hit on 7 of 10 beams, one foot on 2, clean on 1.
+- Meaning (user): "there is no point reviewing how good the swing is... in the real world we cannot let the feet bump into the block first, because then they are too close and will cause trips when trying to rise the swing".
+- Why training allowed it: the zone charges only a rising swing foot and the strike penalty only a swinging foot; a foot that walks into the face and rests against it counts as stance and was never penalised.
+- Next (before any training): eval measures, both feet: (1) any face contact before the crossing swing, (2) toe-to-face distance of the last stance before crossing; scored at the deploy sim pace (0.6 m/s, the eval walks 0.35). Training then: penalty on face contact in stance / low swing, reward for the last stance 15-25 cm back, then clearance.
+
+## 2026-11-30 WITHDRAWN: the eval-based swing findings of today
+- Withdrawn: "release lead foot lifts 19.6 cm early, 0 lead-foot strikes", "the foot that crosses first is clean", the 8-pair swing plots' lift-off numbers, and all eval clean shares quoted as robot-relevant. They come from the eval sim, which walks at 0.33-0.36 m/s; the deploy sim and the robot walk 0.5-0.67 m/s, and there both feet run into the face (release: both feet on 7 of 10 beams, closest stance toe 0.6-3.1 cm from the face on 8 of 10). Charts must show the approach (from both feet 15+ cm short of the face to both beyond): models/acp/sim_drive_beams10_20261130/plot_approach.py.
+
+## 2026-11-30 The approach/swing charts of today are inaccurate (user review against the side renders)
+- What was wrong: every chart (swing_plots_20261130, beams10_swings, beams10_approach v1) tracked ONE point per foot - the bottom of the front-most sole collision sphere - not the real toe tip or the whole foot, on axes that were not equal-scale. A foot landing slanted on the beam edge (beam 1) showed as landing clear; the beam and foot sizes did not match the render (beam 4).
+- Status: redrawing with the true sole outline at equal scale, front tip + heel paths, beam-top contacts, window to both feet flat beyond the beam, checked frame-by-frame against side renders before use. The v1 numbers (lift-off and toe-to-face distances, over-top heights) are approximate until then; contact counts come from the physics and stand.
+- Also open: the visual foot sinks into the beam; suspected: only small sole spheres collide (no collision on the toe cap / sides). Being measured.
+
+## 2026-11-30 Corrected (true-scale) approach charts, and why the foot sinks into the beam
+- Charts: models/acp/sim_drive_beams10_20261130/plot_approach.py (v1 kept), run2/beams10_approach.png, checked against orthographic renders (run2/check_beam1_beam4.png). v1 tracked the bottom of the front sole sphere (2 cm behind and below the real toe) and its "heel" was the upper toe sphere. Release, deploy sim: both feet hit the face on 8 of 10 beams (1, 3-9), trail only on 10, beam 2 clean; beams 4-9 both toes stand within 0.7 cm of the face before lifting; beam 1 the lead foot lands slanted on the far edge (top contact).
+- Sinking: (1) the foot collides only through 2 cm spheres (12 under the sole, one at the toe front, one above); the visual shoe sticks out up to 16 mm at the toe and 18.5 mm at the sides with no collision. (2) default soft contact: sphere penetration into the beam median 1.1 mm, p90 8.9 mm, max 15.4 mm. X2_TOE_BOX (eval switch, off) is in neither the deploy sim nor ACP training. Open: a toe/side collision shape matching the shoe in training, eval and sim.
+
+## 2026-11-30 CORRECTION: the eval goal is 1.0 like training and the pad; pace does not explain the eval vs deploy-sim gap
+- The "0.80" read from the eval logs was the harness's cmd.vel (unused vmax), not the ACP goal; the eval's goal_now is 1.00 beyond ~0.2 m from the waypoint. Training: 1.0 beyond 0.2 m (+-0.2 noise); pad 1.0: in distribution. Speed on flat (eval, release): goal 1.0 -> 0.66 m/s, 0.8 -> 0.27, 0.6 -> stalls.
+- The slow eval approach (0.35 m/s) came from the card course starting only 1.1 m before the beam (still accelerating). With a 3.1 m run-up the eval approaches at 0.63-0.64 m/s and is still 9/10 clean (1 trail hit), while the deploy sim at the same pace had both feet hit on 8/10 beams.
+- Open, owner coordinator: which deploy-sim difference causes the bumps - true scans at ~16 Hz (up to ~60 ms stale), the ROS bridge control loop / command delay, foot collision geometry, the start. The deploy sim is the robot's own pipeline, so this is the gap to close. Eval fix: 4x4 courses need a >= 3 m run-up. Scripts: scratchpad goaltest (to be moved into the repo).
+
+## 2026-11-30 MISMATCH: the eval sim does not reproduce the deploy sim (the robot's own pipeline) on 4x4s
+- Same pair (release), same solid 8.9 cm beam, perfect maps, same goal length 1.0 and the same 0.63 m/s approach: eval 9/10 walks clean (one trail hit); deploy sim both feet hit on 8/10 (run 2) and 9/10 (run 3) beams, toes standing within 0.7 cm of the face before lifting (models/acp/sim_drive_beams10_20261130/run2, run3, true-scale charts).
+- Consequence: every eval 4x4 number used to rank pairs this week is optimistic; training rewards and the eval share the eval's physics/pipeline, so training is optimised against the same optimistic setup.
+- Rule (user, 2026-11-30): "make sure the evals use the same approach to match closer to reality". The eval must reproduce the deploy sim before it ranks anything again. Suspects being tested one at a time: map rate/staleness (deploy true scans ~16 Hz, up to ~60 ms old), command path delay and control loop timing (ROS bridge), PD / actuator model, foot collision geometry, start (gantry/assist), run-up (eval course only 1.1 m).
+
+## 2026-11-30 The user's real-robot observation of 2026-11-29 reproduced in the deploy sim
+- User, 2026-11-29: "if the lift doesn't happen on time, and only happens reactively on stumble - that is blind perception but using proprioception". The coordinator relied on the eval sim, which did not show it, and did not test the robot's own pipeline in sim for a day. The deploy sim (perfect maps) shows exactly that: the release pair keeps its stride, a foot meets the face, and only then lifts (runs 2 and 3). Lesson: a real-robot observation is checked first in the deploy sim (the robot's pipeline), never only in the eval.
+- 2026-11-30 MISMATCH, resolved (eval side). Planner behaviour first (deploy sim run4 with the node black box, models/acp/sim_drive_beams10_20261130/swings_vs_plan.py, planner_vs_feet.py, run4/planner_vs_feet.png): on beams 4-10 the PLANNER itself puts the approach step at or into the beam (planned toe front +1 to +20 cm past the face line, at floor height; never a stance 10-30 cm back); the beam stops the foot at the face (toe -1..+1 cm), then the next plans step over (+50..+85 cm). The tracker follows the plan; the plan is the fault. The eval planner (same pair, current maps) plans that step 1-13 cm SHORT of the face, so the deploy sim is ~5-15 cm worse.
+- Cause: map age. The deploy sim's planner scan best matches the true scene 80-100 ms in the past (/tmp scan-lag fit; true scans ~16 Hz + pipeline), so the beam appears ~5-8 cm further than it is. In the eval (3.1 m run-up, release, 10 walks) maps late by 0/40/60 ms: 9/9/10 clean; 100 ms 8; 120 ms 6; 140 ms 0 (= deploy sim). The extra ~40 ms beyond the measured map age is presumably the command path (not measured).
+- Fix in the eval: models/acp/card_4x4.py CARD_MATCH_DEPLOY=1 (default): maps 7 steps (140 ms) late unless ACPD_DELAY_STEPS is set, and the square-on course with a 3.1 m run-up. Re-scored, 10 walks: release 0/10 clean (95 % of crossings start within 5 cm of the face, toe over top mean 4.3 cm), s3_v6z4 35,500 1/10 clean (90 % within 5 cm, toe over top mean 11.7 cm) - matching the deploy sim. CARD_MATCH_DEPLOY=0 = old card.
+- Meaning for training: the pairs were never trained with late maps except the late-map runs; the robot's maps are ~90-120 ms old as well. A planner that plans its last stance at the face has no margin for any delay.
+
+## 2026-11-30 Conclusion on the overnight 8-GPU training (user and coordinator agree)
+By the measures that matter, the overnight runs produced nothing usable: every pair walks into the 4x4 face with both feet and none keeps a foot back (deploy sim, perfect maps, 10 solid 4x4s; table above: clean 0/10 for all seven overnight pairs, 1/10 for the release; median trail-foot stance gap 1.4-1.9 cm for every pair). Cause: the features were not tied to the quantity that fails (the last stance at the face): the zone charged only a rising swing foot, the strike penalty only a swinging foot, the planner had no term for its landings near a face, and most training beams were not solid.
+Slower walking (6 deg uphill ramp, 0.39-0.46 m/s) changes the first foot (stops 10-40 cm back and steps onto the beam) but not the second (still at the face on 7 of 10).
+Plots (true scale, both feet, approach included):
+- release, flat: models/acp/sim_drive_beams10_20261130/run3/beams10_approach.png (run2 likewise)
+- overnight pairs, flat: models/acp/sim_drive_beams10_20261130/pairs/<s3_v6z4|s3_z4_dw8|s3_z4_ds1|s3_z4_dp1|s3_z4_ds8|s3_z4_d85|s3_z4_dsz2>/beams10_approach.png
+- release, 6 deg ramp: models/acp/sim_drive_beams10_20261130/ramp6_release/beams10_approach.png
+- planner landings vs feet: models/acp/sim_drive_beams10_20261130/run4/planner_vs_feet.png
+- render check of the chart: models/acp/sim_drive_beams10_20261130/run2/check_beam1_beam4.png
+Numbers per run: <run>/approach_metrics.json (approach_metrics.py).
+
+## 2026-11-30 Speed: the user saw the slow-walk behaviour on the real robot too
+- User: on the real robot a few days ago, walking uphill in the front yard towards the house at ~0.3 m/s, the robot slowed as it approached the beam, took smaller steps and then stepped over. Same as the 6 deg ramp in the deploy sim (0.39-0.46 m/s): the first foot stops 10-40 cm back and steps on/over; on flat ground at 0.6-0.67 m/s both feet walk into the face. Hypothesis: approach speed decides whether the pair adjusts its steps before a 4x4. Test next: the release pair on flat ground at lower goal length (0.95 / 0.9 / 0.85; training saw ~0.8-1.2 through its noise), deploy sim, same approach metrics.
+
+## 2026-11-30 Real robot, goal length 0.9 (release pair + fine_y3_last, waist): not a single good step (user)
+- Live session 14:15-14:21 robot time, ~20 short walks at a 4x4, ended with the operator e-stop. User: "not a single good step". Consistent with the investigation: 0.9 gives no learned caution, only a shorter stride, and its sim benefit depended on where the stride fell against 1.5 m beam spacing; the robot adds student maps and real dynamics. Recording and black box on the robot (log/video/run_20261130_141518, log/blackbox) for the approach chart.
+
+## 2026-11-30 Stairs / street-front height-field obstacles (sim artifact in training physics)
+Detail and fix: docs/SIM_TO_REAL_OBSTACLE_GAP.md "Sim artifact: stairs and street-front obstacles are 4 cm height fields". Open (owner coordinator, today): solid rebuild of ext_real_stairs, ext_stairs, ext_street_front; zero height-field-only obstacles before the fresh run.
+
+## 2026-11-30 Contact mismatches found and fixed (feet sinking into boxes; no front-of-foot collider in eval / deploy sim)
+- Solid boxes used MuJoCo's default softness (solref 0.02) while the floor used 0.01: recorded walks sank 1.0-1.2 cm into boxes at heel
+  strike (1,193 of 4,397 harvested clips > 1 cm); 100-walk pilot: 13 of 25 clips sinking > 1 cm -> 0 of 37 with 0.01, falls 5 -> 2.
+- Training had a terrain foot box (front / back of foot collide), eval and the deploy sim had none: the toe front could pass ~2-3 cm
+  into a face there.
+- Fix (user: "apply same as the floor"; perimeter spheres "Add them"): floor-matched contact everywhere + a 10-sphere foot ring
+  (toe / heel / side) in training, eval, harvest and deploy sim, gate-enforced. Toe into a post: 3.4 cm past the face with sole spheres
+  only, 0.1 cm with the ring; the ring does not snag on stair nosings (the box did). Details: agentic/state/acp.md "Contact = floor
+  everywhere", models/acp/LEDGER.md row 42, docs/SIM_TO_REAL_OBSTACLE_GAP.md.

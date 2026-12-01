@@ -489,3 +489,17 @@ stepping stones in the raster (`block`, `stone`), loose pieces (`loose`) and bus
 are scored (renders: orange, purple, pink, green). Clean means no side hit of any of these classes. s3_v2 on perfect maps with
 them (36 routes each): blocks 33 passed, 3 % clean, penalty 3.51; stepping stones 8, 6 %, 5.09; loose debris 31, 17 %, 9.62;
 slopes 33, 89 %, 0.04; homes 29, 31 %, 4.12.
+
+## 2026-11-30 Eval physics changed: solid obstacles everywhere (user: "I don't want to see that issue again anywhere")
+Every eval course (apparatus, ladders, ladder_synth, train_terrains; eval/audit_courses.py: 111 courses, 0 uncovered steps) is now built
+by eval/solid_course.py: smooth ground in the height field, every obstacle, wall, rail and post a solid box with its full rotation.
+eval/harness.py refuses any course that fails the audit (solid_gate, exit 3; override only SIM_REALISM_OVERRIDE="solid_obstacles=off",
+printed and recorded). The old cell-box floor (default since 2026-11-12) and the raw height field are refused. Eval numbers from before
+2026-11-30 are NOT directly comparable with numbers after it.
+
+## 2026-11-30 (later) Contact physics changed again: obstacles = floor contact, foot perimeter ring
+config/sim_realism.yaml (contact section) now sets the floor and every obstacle to the same contact (solref [0.01, 1], priority 1) and
+adds a ring of 10 collision spheres per foot (toe 3, heel 3, side 4; 1.5 cm above the sole spheres; obstacles only), replacing the
+terrain foot box, in training (ACP_BOX_SOLREF=0.01, ACP_FOOT_RING=1), eval (eval/x2.py), harvest and the deploy sim; every gate refuses
+a mismatch. Eval / deploy-sim numbers from before this change are not directly comparable (boxes were 0.02, softer; eval and deploy sim
+had no front-of-foot collider at all).

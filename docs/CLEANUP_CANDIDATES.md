@@ -31,6 +31,13 @@ Whoever proves or disproves an entry updates it here the same day.
 
 - `NJMAX=450`: "nefc overflow" warnings in every run (pre-existing). Raise at a restart after a memory check.
 - Height-field shapes still in the physics raster (spiral / winder / roof stairs, wedges, gauntlet ramp and domes, 10 old beam tiles): depth faults 20-70 % on those families (`docs/TROUBLESHOOTING_SIM.md` 1).
+  2026-11-30 (ACP, 8-GPU node): the 10 old beam tiles (single_beams L3-L9, beam_fields L7-L9) are fixed in data v5s (re-stamped
+  from their source as solid boxes; tools/import_extended_v5.py RESTAMP_V2, audit tools/audit_solid.py, data/solid_audit_v5_v5s.md).
+  The import now FAILS if a 4x4 family keeps a height-field obstacle (STRICT_SOLID). Still height-field-only in the physics
+  (tiles with such obstacles / tiles): ext_wedges 400/400, ext_wedge_field 240/240, ext_real_stairs 548/984, ext_gauntlet 512/716,
+  ext_street_front 221/233, ext_loose_debris 206/618, ext_stairs 82/657, ext_homes 30/89, ext_slopes 809/811 (slopes are terrain).
+  Making them solid needs the source shapes as primitives (wedges / ramps as tilted boxes or convex meshes, stair steps as boxes,
+  domes as capsules / convex hulls) in terrain-park's tile export, then the same per-world placement; not done.
 - `finish/pico_2026-10-29_2x2_train_hold` shows 0.0: the set has weight 0 (replaced by its v1_1 versions); remove it from the config.
 - The planner's 17 x 11 grid at 0.1 m sees a 5 cm gap in only 64-69 % of frames; planned landings jump 0.1-0.2 m between frames near stone edges.
 - `STONES_AS_BOXES` is covered by `SOLID_BOXES`; `ACP_HF_FIX` should become the default.

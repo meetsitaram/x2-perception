@@ -56,3 +56,24 @@ Added after the audit (same columns as the table above):
   - 2026-11-28 18:50 UTC: first breakdown done on the desktop (docs/FINDINGS.md): planner 32 %, tracker 7 %, physics 27 %, height scans 20 %. Open for the user: replanning every second step (not the paper) - recommendation: no, take the exact savings first (scan reuse, half-precision planner forward).
 - 2026-11-28 (stairs captures): the garage-stair takes have the right leg captured poorly at the source (user confirmed on the raw skeleton: "one leg definitely looks like captured very poorly"; right ankle lifts 5-11 cm vs 20-31 cm left on all 8 climbs, robot scale). **User's part:** check the right ankle tracker (strap, pairing as right foot, battery, calibration pose) and re-record the stair climbs / descents / turns; a 10 s flat-walk check take first, viewed as a skeleton (`~/pico_stairs_scratch/source_skeleton/skel.py TAPE OUT.mp4 "caption"`) before recording the session. **Recommendation acted on until then:** no stair reference set is built from the 2026-11-28 climbs; the generated-leg sets stay labelled as generated and are not added to training.
 - 2026-11-28 (user, driving the sim by gamepad; the robot wedged between a post and a wall at a stair foot): "when robot is stuck at such corners, there is no safe way out. next runs, add a todo note for some back stepping even though it doesn't have a camera view - it is a last resort and will have chances of failure." -> for the next training session: backward stepping as a last-resort command (pad: stick back; goal behind the robot at low speed, a few short steps), trained on flat ground and beside walls / posts with the height map behind the robot unknown (the camera does not see it; use the map's memory where it exists, flat assumption otherwise), reported with its failure rate. Also from the same session: plain "stop here" stations and routes that end on a tread for the stair families (docs/FINDINGS.md 2026-11-29). Owner coordinator; not started (the node is being shut down).
+- 2026-11-30: (answered: confirmed, "do it") swing_brush term
+- (2026-11-30) 8-GPU s3_all8: roll back to ckpt 24,750 with ACP_SWING_BRUSH=0, keep logs_sq (script models/acp/code/ops_g8/restart_brush_off.sh). Recommendation: yes. Evidence: goal falls 0.16 -> 0.31-0.50, 4x4 course 25,250-26,250 mostly bad at 0.55-0.74 m/s, stairs worse. Blocked: the agent's run was refused by the permission check; needs the user's 'roll back'. (swing_brush rollback)
+- (2026-11-30, for later review) Strike perturbation size: big enough to recreate real-world stumbles, small enough not to impede learning recovery (user). Next: compare training/sim strike strength (hold 0.15 s, p 0.4) with real stumbles from the 2026-11-30 black boxes.
+- (2026-11-30) harvest thresholds (harvest thresholds): recommended plan 8 cm, roll 10, pitch 12, waist 12, rate 85, speed 0.5 (15 % kept in the pilot vs 3.4 % strict). Acting on it provisionally.
+
+## Before the Nebius fresh run (2026-11-30 late)
+Decisions for the user (recommendation in brackets):
+- Stiff contact for solid boxes, solref 0.01 like the height field, in training, eval and config/sim_realism.yaml (yes: feet sink 1.0-1.2 cm into boxes otherwise).
+- Sole corners in the clip glitch check (informational only; judge by collision spheres + foot box).
+- Commit and push today's uncommitted code (yes, before launch).
+Must finish before launch:
+- Strike-perturbation strength vs the real stumbles in the 2026-11-30 black boxes.
+- harvested-motions: stiff-box re-harvest (running), publish full-rotation props, load test, user's review of the family videos; then update the private repo (user's word).
+- Arm terms (simple library-matching style, pose and wall penalties) coded + tested (agent running).
+- Stage-1 / stage-2 config for the fresh run: harvested vs Pico weights, iterations per stage, early checkpoint exports for robot tests.
+- 8-GPU memory check with wall_slots 373 + per-world prop slots (envs per GPU).
+- New eval baseline: release re-scored on the solid eval courses (eval physics changed 2026-11-30).
+- Deploy-node compatibility of the fresh model's inputs (e.g. arm-command inputs) before training starts.
+- next3 re-scored checkpoints (23,250 / 23,500) to confirm the reward changes; decide on gamepad-style routes.
+- Node restart: new address in scoring / sync / watch scripts; 8-GPU smoke test with the new code and data.
+- homes: 12 zero-thickness walls to fix at import (clamped to 5 mm for now).
