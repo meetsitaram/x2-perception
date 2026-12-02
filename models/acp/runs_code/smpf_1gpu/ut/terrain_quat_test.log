@@ -1,0 +1,1 @@
+terrain_quat_test: all checks pass (20 deg pitched box: mocap / world-slot pose, MuJoCo ray, height, penetration; yaw-only files unchanged; overflow refused)

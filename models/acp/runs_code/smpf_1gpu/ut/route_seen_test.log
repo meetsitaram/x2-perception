@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/mnt/filesystem-g4/tracks/acp/runs/smpf_1gpu/code/acp/route_seen_test.py", line 150, in <module>
+    gt = json.load(open(g)); SC, PH = A.load(s), A.load(p)
+                   ^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/stickbot/acp_local_data/goals/goal_tiles_v5u.json'

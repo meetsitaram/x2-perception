@@ -1,0 +1,59 @@
+recorder odd MAXT ok (old slot count reproduces the IndexError; fixed count and guard do not)
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt is for 100 frames, the clip sets have 101: relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+
+
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+
+
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling[data] label cache /tmp/tmpxras4bdh/labels_x.json.pt unreadable (EOFError): relabelling
+
+
+
+
+label cache ok (missing / stale / half-written relabel; concurrent atomic writes)
+crash_fix_test ok

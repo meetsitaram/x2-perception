@@ -1,0 +1,8 @@
+smpf_test(r4 flags) rc=0 smpf_test: 0 failed
+pq3_test(r4 flags) rc=0 pq3_test: 0 failed
+pad_routes_test(r4 flags) rc=1 22 / 24 passed
+pool_feedback_test(r4 flags) rc=1 FAIL
+crash_fix_test(r4 flags) rc=0 crash_fix_test ok
+pq3_test(plain) rc=0 pq3_test: 0 failed
+smpf_test(plain) rc=0 smpf_test: 0 failed
+test_pool rc=1 ok   test_dist_two_ranks_rank_local_archive

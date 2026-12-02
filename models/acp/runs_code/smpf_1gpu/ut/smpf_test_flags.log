@@ -1,0 +1,18 @@
+ok   flags read: W_BAD 0, W_GOOD 1  0.0 1.0
+ok   BAD: landing 70, pre-crossing 40 (foot 0), other foot's stance 55 get weight exactly 0
+ok   BAD walk: ungraded footholds keep 1
+ok   CLEAN: graded footholds weight 1
+ok   ungraded walk: all 1
+ok   planner targets of the BAD pre-crossing foothold (steps 30-38) = 0, CLEAN = 1, ungraded = 1  [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+ok   no weight other than 0 / 1 / 0.25 appears
+ok   near-event factor: 0.25 x 0 = 0 (BAD), 0.25 x 1 (CLEAN)
+ok   weight-0 targets do not change the affordance loss  5.869291 5.869291
+ok   weight 0 = target removed (equals the unweighted loss without it)  5.869291 5.869291
+ok   all weights 0: finite loss (no division by zero)  -0.0
+ok   bin metrics: 0-2 cm BAD share 1 and weight 0; 10-15 cm BAD share 0 and weight 1  {'pq3/cross_graded': 2, 'pq3/cross_bad_share': 0.5, 'pq3/w_bin_0_2': 0.0, 'pq3/n_bin_0_2': 1, 'pq3/bad_bin_0_2': 1.0, 'pq3/w0_bin_0_2': 1.0, 'pq3/w_bin_10_15': 1.0, 'pq3/n_bin_10_15': 1, 'pq3/bad_bin_10_15': 0.0, 'pq3/w0_bin_10_15': 0.0, 'pq3/tgt_n': 40, 'pq3/tgt_w0_share': 0.15}
+ok   weight-0 target share  {'pq3/cross_graded': 2, 'pq3/cross_bad_share': 0.5, 'pq3/w_bin_0_2': 0.0, 'pq3/n_bin_0_2': 1, 'pq3/bad_bin_0_2': 1.0, 'pq3/w0_bin_0_2': 1.0, 'pq3/w_bin_10_15': 1.0, 'pq3/n_bin_10_15': 1, 'pq3/bad_bin_10_15': 0.0, 'pq3/w0_bin_10_15': 0.0, 'pq3/tgt_n': 40, 'pq3/tgt_w0_share': 0.15}
+ok   r2: code 3 keeps weight 1 on all three footholds, code 1 gives 0
+ok   r2: metrics count code 3 as BAD  [1, 1, 2]
+ok   r2: w0 share by bin: 0-2 cm 1.0, 15-20 cm 0.0 while BAD share there 0.5  {'pq3/cross_graded': 3, 'pq3/cross_bad_share': 0.6667, 'pq3/w_bin_0_2': 0.0, 'pq3/n_bin_0_2': 1, 'pq3/bad_bin_0_2': 1.0, 'pq3/w0_bin_0_2': 1.0, 'pq3/w_bin_15_20': 1.0, 'pq3/n_bin_15_20': 2, 'pq3/bad_bin_15_20': 0.5, 'pq3/w0_bin_15_20': 0.0}
+ok   r2: planner targets of the code-3 pre-crossing foothold stay 1
+smpf_test: 0 failed

@@ -1,0 +1,13 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/mnt/filesystem-g4/tracks/acp/runs/smpf_1gpu/code/acp/pad_sideback_test.py", line 163, in <module>
+    raise SystemExit(0 if main() else 1)
+                          ^^^^^^
+  File "/mnt/filesystem-g4/tracks/acp/runs/smpf_1gpu/code/acp/pad_sideback_test.py", line 46, in main
+    PG = node_padgoal()
+         ^^^^^^^^^^^^^^
+  File "/mnt/filesystem-g4/tracks/acp/runs/smpf_1gpu/code/acp/pad_sideback_test.py", line 29, in node_padgoal
+    src = open(NODE).read()
+          ^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/mnt/filesystem-g4/tracks/acp/deploy/acp/acp_deploy/node.py'

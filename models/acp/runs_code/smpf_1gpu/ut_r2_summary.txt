@@ -1,0 +1,4 @@
+smpf_test(flags) rc=0 smpf_test: 0 failed
+pq3_sim_smoke rc=0 ALL PASS
+realism_gate rc=0 nonzero: 
+DONE
