@@ -433,6 +433,10 @@ def main():
         _pt0 = PROF.begin(it)
         NT.ft_set(it)                                            # FT: ramp factor (1.0 unless ACP_FT_RAMP)
         P.POOL.PQ3.set_it(it)                                    # pqv3: swing_clear / bump ramp (acp/pq3.py)
+        # POOL>
+        from acp import pq3_alt as ALT_                          # partc:it Part C: bad spots expire by iteration
+        ALT_.set_it(it)
+        # <POOL
         if popt is not None and ft_plr0 > 0:                     # FT: gentle planner updates at the start
             for gp in popt.param_groups:
                 gp["lr"] = ft_plr0 + (1e-4 - ft_plr0) * NT.FT_R
@@ -835,6 +839,8 @@ def main():
                 p3l_ = getattr(env.rec, "p3log", None)
                 if p3l_ is not None:                                      # pqv3 metrics (acp/pq3.py Log; since process start, this rank)
                     mrow.update(p3l_.rows())
+                if getattr(env, "alt", None) is not None:              # partc:rows Part C metrics (acp/pq3_alt.py, per log window)
+                    mrow.update(env.alt.rows())
                 if getattr(pool_arch, "rot_log", None):                   # the last rotation's counts (not cumulative)
                     mrow.update({"pool/rot_" + k: v for k, v in pool_arch.rot_log.items()})
                 if POOL.META_ON and replay.eq:                            # age of the kept walks (iterations)

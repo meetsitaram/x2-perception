@@ -27,6 +27,7 @@ from acp import zones as ZONES      # privileged approach-side buffer zones (rew
 from acp import latency as LAT      # late height maps (ACP_MAP_DELAY, off)
 # POOL>
 from acp import pool as POOL        # planner pool redesign: per-route quality, route batches, archive (ACP_POOL_*, off)
+from acp import pq3_alt as ALT     # partc:imp smpf Part C: alternative contact point at a bad spot (ACP_PQ3_ALT, off)
 # <POOL
 # PAD>
 from acp import pad_routes as PR     # gamepad-style goal routes (ACP_PAD_ROUTES, off)
@@ -768,8 +769,16 @@ class AcpEnv:
                 scan17 = self.mdelay("planner", scan17)
             if noise:
                 scan17 = scan17 + torch.randn(scan17.shape, device=self.dev, generator=self.gen) * 0.03
+            # POOL>
+            if ALT.ON:                                                # partc:kc decode also keeps the feet's top-KC points
+                self.planner.alt_kc = ALT.KC
+            # <POOL
             with torch.no_grad(), PROF.sec("planner/forward"):
                 ptgt, pocc = self.planner.decode(self.hist.flatten(1), goal, scan17)
+            # POOL>
+            if ALT.ON:                                                # partc:apply rank-2 point for feet at a stored bad spot
+                ptgt = ALT.env_apply(self, ptgt, pocc, p, H)
+            # <POOL
             pm = pocc > 0.5
             self.plan_w, self.plan_m = p.unsqueeze(1) + mv3(H.unsqueeze(1), ptgt), pm
             self.g_ptgt = ptgt * pm.unsqueeze(-1)                      # stage 3: plan input of V_fs
@@ -790,6 +799,10 @@ class AcpEnv:
                 rc = self.ref_contact_clip[self.motion.clip_id[self.f]] & (torch.rand(self.N, device=self.dev, generator=self.gen) < REF_CONTACT_P)
                 use = use & ~rc
             use = use | gm                                            # stage 3 goal envs: planner contacts only (none in stage 2)
+            # POOL>
+            if ALT.ON and getattr(self, "alt", None) is not None:   # partc:used substitutions that reach a commanded step
+                self.alt.used(use, self.ep_step)
+            # <POOL
             ptgt_o = ptgt + self._u(self.N, 9, 3) * 0.1 * pm.unsqueeze(-1).float() if (noise and PAPER_DR) else ptgt
             tgt = torch.where(use[:, None, None], ptgt_o, tgt)     # the complete command is switched, not interpolated
             cmd_w, cmd_ok = torch.where(use[:, None, None], self.plan_w, ref_w), torch.where(use[:, None], pm, occ)
@@ -1218,6 +1231,10 @@ class AcpEnv:
                                         torch.where(r2_, zr_.pq3_stp[:n3_], z3_.pq3_stp[:n3_]), vmask=~rg_)
                 else:
                     self.rec.pool_step3(z3_.pq3_g[:n3_], z3_.pq3_k[:n3_], z3_.pq3_gap[:n3_], z3_.pq3_clr[:n3_], z3_.pq3_stp[:n3_])
+        # <POOL
+        # POOL>
+        if ALT.ON:                                                    # partc:step stance per foot, bad spots from the step marks
+            ALT.env_step(self, pts, c_now)
         # <POOL
         clip = m.clip_id[f]
         timeout = (torch.where(gm, self.ep_step >= self.data.goal_T[clip], f >= m.clip_end[clip]) | bad) & ~term   # per-route time (data.goal_T; 750 by default)

@@ -148,24 +148,21 @@ def main():
                 w1 = window(s1 + 500, rep); st["w1"] = w1; json.dump(st, open(ST, "w"))
                 why, better = verdict(base, w1, 1)
                 log("step 1 window %d-%d: %s | base %s | rollback triggers: %s" % (s1, s1 + 500, json.dumps(w1)[:1500], json.dumps(base)[:600], why or "none"))
-                if why or not better:
+                if why:
                     st["s1_end"] = s1 + 500
             end = st.get("s1_end", s1 + 1000)
             if end in rep:
                 w = window(end, rep)
                 why, better = verdict(base, w, 2 if end > s1 + 500 else 1, st.get("w1"))
                 log("step 1 judged at %d: %s; rollback triggers: %s" % (end, json.dumps(w)[:1500], why or "none"))
-                if why:
+                if why:                                       # 2026-12-02 coordinator: CLEAR (step 2) HELD -> rollback only, no step 2
                     stop_train(); move_after(s1)
-                    st.update(step=2, s2=s1, flags_base=st["flags0"], rolled1=True)
-                    log("step 1 ROLLED BACK (%s) -> step 2 on r3 flags from %d" % ("; ".join(why), s1))
+                    restart(s1, st["flags0"], "step 1 (r4) ROLLED BACK (%s); r3 flags" % "; ".join(why))
+                    st.update(step=9, rolled1=True); json.dump(st, open(ST, "w"))
                 else:
-                    st.update(step=2, s2=end, flags_base=st["flags1"])
-                    log("step 1 kept -> step 2 from %d" % end)
-                fl = make_clear_flags(st["flags_base"], st["s2"])
-                st["flags2"] = fl; json.dump(st, open(ST, "w"))
-                restart(st["s2"], fl, "step 2 ACP_PQ3_CLEAR=1 (IT0 %d)" % st["s2"])
-                continue
+                    st.update(step=9); json.dump(st, open(ST, "w"))
+                    log("step 1 (r4) kept at %d; training continues; next = Part C by an agent (CLEAR held)" % end)
+                return
         elif st["step"] == 2:
             s2 = st["s2"]
             base = window(s2, rep) if s2 in rep else None

@@ -732,10 +732,24 @@ class Base(nn.Module):
         """-> targets (B, 9, 3) in the body-yaw frame relative to the root (zero when occupancy <= 0.5), occupancy (B, 9).
         Top-k decode with k = 1: the target is the scan point with the largest affordance weight."""
         if scan.shape[0] > DECODE_CHUNK:          # many robots: run in chunks (same result; the attention weights of 36,000
+            # POOL>
+            if getattr(self, "alt_kc", 0):                      # partc:chunk Part C: keep the candidates of every chunk
+                outs_, cands_ = [], []
+                for a in range(0, scan.shape[0], DECODE_CHUNK):
+                    outs_.append(self.decode(hist[a:a + DECODE_CHUNK], goal[a:a + DECODE_CHUNK], scan[a:a + DECODE_CHUNK]))
+                    cands_.append(self.alt_cand)
+                self.alt_cand = torch.cat(cands_)
+                return torch.cat([o[0] for o in outs_]), torch.cat([o[1] for o in outs_])
+            # <POOL
             parts = [self.decode(hist[a:a + DECODE_CHUNK], goal[a:a + DECODE_CHUNK], scan[a:a + DECODE_CHUNK])   # robots at once took ~35 GB)
                      for a in range(0, scan.shape[0], DECODE_CHUNK)]
             return torch.cat([p[0] for p in parts]), torch.cat([p[1] for p in parts])
         logp, occ = self(hist, goal, scan)
+        # POOL>
+        if getattr(self, "alt_kc", 0):                          # partc:cand Part C (acp/pq3_alt.py): feet's top-KC points, rank order
+            ic_ = logp[:, :2].topk(self.alt_kc, -1).indices
+            self.alt_cand = torch.gather(self.points(scan).unsqueeze(1).expand(-1, 2, -1, -1), 2, ic_.unsqueeze(-1).expand(-1, -1, -1, 3))
+        # <POOL
         k = int(os.environ.get("ACP_DECODE_K", "1"))              # 1 = top-1 (default); k > 1: affordance-weighted mean of the top-k points (CPU test)
         if k > 1:
             v, i = logp.topk(k, -1)                                          # (B, 9, k)
