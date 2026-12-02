@@ -909,3 +909,32 @@ Details: docs/FINDINGS.md, "Phantom obstacle at button 3".
 ## 2026-12-02 Confirmed: loosening the fine-tune limits made the tracker stop bumping (within ~400 iterations)
 - r9 (12:04 UTC from 34,500; LR 1e-4, KL 0.02, entropy 0.006, clip 0.2, no std cap, no anchor): toe on the face before lift-off 0.19-0.21 (flat since 31,000) -> ~0.135; strikes per crossing ~0.32 -> ~0.19; trips ~0.18 -> ~0.155; foot stands where planned (exec minus plan toe gap -2.7 -> -0.8 cm); toe clearance mean 2.5 -> 4.5 cm; stairs-down far landings 0.85 -> 0.72. Running means at ~34,890.
 - The behaviour s4x4 learned (stop back, lift over) was blocked in the fine-tune by its own limits, not missing from the reward. User: "this could probably be the biggest mistake so far in the past two days". Full entry: docs/FINDINGS.md (same date, CONFIRMED).
+
+## 2026-12-02 Standing drift: the loosened tracker backs into the 4x4 it just crossed (official course, checkpoint 35,000)
+- Official course ours_v2: 47/50 at 34,500 -> 24/50 at 35,000, 18 falls in the 4x4 section. User, from the render: "It stepped fine on the 4x4 but fell after taking back step into it."
+- Cause (raw qpos + forward kinematics, seeds 2001 / 2013 / 2024; details in docs/FINDINGS.md, ALERT entry of the same date): at the A2 hold point, 0.227 m past the back 4x4 and facing away from it, the eval commands zero and the planner gives no targets; the 35,000 tracker's pelvis drifts back 0.12-0.22 m in 1-1.5 s with both feet planted, then a catch step lands on the 4x4 behind (0.02-0.09 m past its far face) and the robot tips (62-64 deg). No overshoot, no turn, nothing commands the back step. 34,500 holds still there (<= 0.03 m). Station holds drifting back faster than 0.05 m/s: 22 % at 35,000 vs 1 % at 34,500. 20 s flat stand, zero command: 34,500 -0.02 to -0.10 m; 35,000 up to -0.57 m; 35,500 (r10, entropy halved) -0.12 to +0.03 m. Swapping halves: the tracker is the main cause, the 35,000 planner adds to it. 300-route eval: the 3 falls on 4x4 routes are the same situation (turning in place / holding among 4x4s).
+- Why training missed it: stop phases pay a planted stand of 0.8 s capped at 2 s; back-step pad phases target 0.8-1.2 m behind at random times; no episode holds right past a 4x4 facing away; training judges with sampling noise, the eval and the robot use the mean action.
+- The tracker's scan reaches 0.2 m behind the pelvis (the planner's 0.8 m). User: a longer backward view "won't be available on real world so it has to learn blind on backward moves and avoid as much as possible."
+- Options noted (not done; user: focus on clean 4x4 and stair steps first): a 20 s stand-still check before calling a checkpoint a candidate; penalise pelvis drift in stop phases and the final stand, longer holds, stops right after 4x4 / stair crossings; keep r10's lower action noise.
+
+## 2026-12-02 Strict eval counts across checkpoints, and why the next run (fix31) changes the reward this way
+Strict per-step check (eval/strict_clean.py; true foot size; 156 4x4 + stair routes of models/acp_depth/routes_plan_20261202_4x4_stairs.json, perfect maps):
+
+| checkpoint | routes passed | stumble penalty | strictly clean | steps landing on a 4x4 top | steps half off a tread | giant |
+|---|---|---|---|---|---|---|
+| 31,000 (baseline, tight limits) | 133 | 4.88 | 14 | 297 | 343 | 4 |
+| 34,500 (tight limits + planner-side changes) | 138 | 4.47 | 15 | 270 | 324 | 0 |
+| 35,000 (r9, loosened) | 134 | 5.69 | 14 | 328 | 518 | 1 |
+| 35,500 (r10) | 132 | 6.56 | 12 | 367 | 501 | 1 |
+| 36,000 (r10) | 137 | 4.89 | 15 | 375 | 431 | 1 |
+| 36,500 (r10) | 128 | 4.37 | 14 | 407 | 385 | 0 |
+
+Reading: after the fine-tune limits were loosened (34,500) the training metrics improved (toe on face 0.205 -> 0.09, strikes per crossing 0.33 -> 0.14) but the strict eval shows the robot partly dodged the faces in bad ways: more steps landing ON 4x4 tops (297 -> 407 vs the baseline) and, on stairs up, the heel hanging off the back of the tread (nosed stairs median up-landing support 99 % -> 67 %; overhang steps 343 -> 385-518). Not one route that crosses a 4x4 is strictly clean at any checkpoint; the baseline itself already lands on tops and overhangs treads.
+Why (docs/FINDINGS.md 2026-12-02 entries): the 15 cm near-face terms - stance_near_face (44/s x lambda 2 while a planted toe is within 15 cm of any rise of 4-45 cm, stair risers included), planned_near_face (15 cm) and the lift-off reward (full only for 15-30 cm) - push every foot to stay >= 15 cm from any face. A foot on a 4x4 top has no face ahead (no penalty, lift-off and clearance still paid); a fully supported foot on a 24-30 cm tread has its toe 2-3 cm from the next riser (-33.8 per landing) while a heel overhang pays +6. Under the tight limits the tracker could not follow this pull; loosened, it did. Also the walk score had marked every lift-off under 15 cm as a stance fault when the band rule was off.
+What the next run (fix31, from the 31,000 baseline) changes and why (user decisions 2026-12-02, agentic/docs/USER_RULES.md):
+- Remove the stand-back pull: stance_near_face, planned_near_face, liftoff_distance and the stance-gap constraint OFF; no step-over bonus (it only existed to counter the pull); planner distance rules (close-stance, band) OFF.
+- One simple proximity rule: a training-only PADDED foot ring - toe / heel / side spheres r 2 cm centred on the foot outline, 3 cm above the sole (2 cm beyond the real foot, bottom 1 cm above the sole, obstacles only) - with the existing face-contact / strike / trip penalties and planner weight 0 for strikes and toe on face firing on the padded tips. The robot learns the 2 cm margin by physics; on the real robot the foot is 2 cm smaller, so the margin is conservative. Metrics and evals keep measuring the true foot.
+- Stairs up: an up-only tread-support reward (stair_land, new higher tread only); descent terms unchanged.
+- Strike perturbation OFF for this run (the padded ring already stops the foot early; a perturbation keyed to the real foot would rarely fire).
+- Same balanced learning limits as r10 (LR 1e-4, KL 0.02, entropy 0.003, no anchor) with an action-std ceiling (1.6 x the start's, ~0.35).
+- Judged by the strict counts above (top landings, overhang, giant, strictly clean routes) against the 31,000 baseline, not by training metrics alone.
