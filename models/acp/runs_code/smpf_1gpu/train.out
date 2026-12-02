@@ -790,3 +790,644 @@ it 34060 fps 27346 rew 0.0347 e_pos 1.355 e_joint 0.148 contact_match 0.924 term
 [data] props_as_walls: 6820 clips take their route's storage (wall slots: most 526; route boxes: most 26)
 [data] ground_stance: 108 of 667 clips lifted (largest 4.3 cm)
 [data] armfix: /mnt/filesystem-g4/tracks/acp/code/cfg/armfix_stage2h_sets.pt applied (484202 of 3552422 frames changed, largest 0.60 rad)
+[data] route_seen_maps: 5683 route patches, 6820 props_as_walls clips on their route's patch, 192.9 M cells, 735.7 MB (torch.float32), built in 76.1 s
+[data] clips 14778 frames 3552422 (1184.1 min) prop slots 131 contact frac per body [0.692, 0.683, 0.001, 0.001, 0.0, 0.0, 0.0, 0.0, 0.0] occ [0.828, 0.831, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+Warp 1.18.0 initialized:
+   CUDA Toolkit 13.4, Driver 13.0
+   Devices:
+     "cpu"      : "x86_64"
+     "cuda:0"   : "NVIDIA RTX PRO 6000 Blackwell Server Edition" (95 GiB, sm_120, mempool enabled)
+   Kernel cache:
+     /home/NODE_USER/.cache/warp/1.18.0
+[resume] /mnt/filesystem-g4/tracks/acp/runs/smpf_1gpu/latest.pt at iteration 34000, lr 2.50e-05, mean phase 0.002
+[env] envs 12000 actor 588 critic 393 actions 31
+[recorder] MAXT 3371 steps (67 s)
+[pool] ACP_POOL_Q on: per-route Q = contacts + 0.2 x instability, keep 5 walks per route, sampling 2^-rank within a route, targets near contact events x0.25
+[pool] planner feedback: admit age (band 0.1 / same bucket), newest slot 1, rebalance 1, score v2 {'contact': 1.0, 'strike': 0.5, 'trip': 1.0, 'desc': 0.5, 'cross': 0.5, 'giant': 0.25, 'stab': 0.2, 'stand': 0.5, 'retry': 0.25}, weights adv (beta 2.0, clip 1.5)
+[pool] ACP_POOL_ARCHIVE on: best 2 walks per route, rank-local, 13970 walks loaded (2888581 samples), archive share of planner samples 0.2
+[stage 3] paper rules on: TileReplay over 72 types (19 goal families), capacity 1000000
+[schedule] FIXED: eta_obs = min(1, 1.0 + (it - 19218) / 6000), eta_rew = min(1, 1.0 + (it - 19218) / 6000); replay sampling none
+[stage 2] planner attn (802353 parameters), stage-2 start iteration 5500, u_obs 200 u_rew 1700 N_ann 6000, recorder envs 1500
+[stage 3] goal envs 6000 of 12000, families ['stairs_up', 'stairs_down', 'logs', 'corridor', 'blocks', 'flat_turns', 'ext_single_beams', 'ext_beam_fields', 'ext_blocks', 'ext_wedges', 'ext_tight_spots', 'ext_log_corridors', 'ext_homes', 'ext_street_front', 'ext_stairs', 'ext_nosed_stairs', 'ext_wedge_field', 'ext_real_stairs', 'ext_slopes'], stage-3 start iteration 19218, warm-up 500, V_fs input 322
+Module reset_data__locals__reset_xfrc_applied_352ea78a 352ea78 load on device 'cuda:0' took 0.44 ms  (cached)
+Module reset_data__locals__reset_M_eec0f906 eec0f90 load on device 'cuda:0' took 0.39 ms  (cached)
+Module reset_data__locals__reset_mocap_fc232d6e fc232d6 load on device 'cuda:0' took 0.35 ms  (cached)
+Module reset_data__locals__reset_contact_d6a2627b d6a2627 load on device 'cuda:0' took 0.47 ms  (cached)
+Module reset_data__locals__reset_sleep_992f6739 992f673 load on device 'cuda:0' took 0.29 ms  (cached)
+Module reset_data__locals__reset_nworld_dc537fa5 dc537fa load on device 'cuda:0' took 0.34 ms  (cached)
+[stage 2] probe envs 90 (planner contacts always); gate signal probe
+[schedule] eta_hold 4561 carried from the checkpoint
+[zone] stage 0 (SX 0.0, SZ 0.0, W 0.0); stages [(0.0, 0.0, 0.0, 0.0), (0.01, 0.005, -4.0, 1.0), (0.02, 0.01, -4.0, 2.0), (0.03, 0.015, -4.0, 3.0), (0.04, 0.02, -4.0, 4.0), (0.06, 0.03, -4.0, 4.0), (0.08, 0.04, -4.0, 4.0)]; auto False
+[pool] ACP_POOL_BATCH on: rotate every 250 its, ~15 envs per route, 0.3 of goal resets on random routes
+[ft] anchor /mnt/filesystem-g4/tracks/acp/runs/finetune_ft1/init_ckpt_023000.pt: std 0.2216
+Module mujoco_warp._src.smooth 11fd811 load on device 'cuda:0' took 1.05 ms  (cached)
+Module _subtree_com_acc__locals__kernel_edcab3a5 edcab3a load on device 'cuda:0' took 0.35 ms  (cached)
+Module _crb_accumulate__locals__kernel_c473801d c473801 load on device 'cuda:0' took 0.39 ms  (cached)
+Module _nxn_broadphase__locals__kernel_4b8b6453 4b8b645 load on device 'cuda:0' took 0.45 ms  (cached)
+Module _nxn_broadphase__locals__kernel_4b8b6453 6f1f46f load on device 'cuda:0' took 0.47 ms  (cached)
+Module ccd_hfield_kernel_builder__locals__ccd_hfield_kernel_81b96c7c 81b96c7 load on device 'cuda:0' took 0.93 ms  (cached)
+Module ccd_hfield_kernel_builder__locals__ccd_hfield_kernel_8828d151 8828d15 load on device 'cuda:0' took 0.66 ms  (cached)
+Module ccd_hfield_kernel_builder__locals__ccd_hfield_kernel_0b0767fb 0b0767f load on device 'cuda:0' took 0.96 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_c0182599 c018259 load on device 'cuda:0' took 0.93 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_bcdac240 bcdac24 load on device 'cuda:0' took 0.95 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_c1a8314f c1a8314 load on device 'cuda:0' took 0.80 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_204d003d 204d003 load on device 'cuda:0' took 1.09 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_a6f32ed6 a6f32ed load on device 'cuda:0' took 0.91 ms  (cached)
+Module _primitive_narrowphase__locals__primitive_narrowphase_6a18e575 6a18e57 load on device 'cuda:0' took 0.71 ms  (cached)
+Module mujoco_warp._src.constraint 8d4d513 load on device 'cuda:0' took 0.43 ms  (cached)
+Module _friction_dof__locals__kernel_83c940b4 83c940b load on device 'cuda:0' took 0.38 ms  (cached)
+Module _limit_slide_hinge__locals__kernel_3767ad80 3767ad8 load on device 'cuda:0' took 0.39 ms  (cached)
+Module _efc_contact_init__locals__kernel_94447ec2 94447ec load on device 'cuda:0' took 0.41 ms  (cached)
+Module _efc_contact_jac_sparse__locals__kernel_63d39725 63d3972 load on device 'cuda:0' took 0.42 ms  (cached)
+Module _efc_contact_update__locals__kernel_efb3ac6e efb3ac6 load on device 'cuda:0' took 0.44 ms  (cached)
+Module _transmission__locals__kernel_1bdbf482 1bdbf48 load on device 'cuda:0' took 0.62 ms  (cached)
+Module mujoco_warp._src.sensor 58d1d42 load on device 'cuda:0' took 1.03 ms  (cached)
+Module mujoco_warp._src.forward 827bf97 load on device 'cuda:0' took 0.98 ms  (cached)
+Module mujoco_warp._src.passive 051fd2b load on device 'cuda:0' took 0.71 ms  (cached)
+Module _gravity_force__locals__kernel_0a335ab0 0a335ab load on device 'cuda:0' took 0.42 ms  (cached)
+Module _qfrc_passive_kernel__locals__kernel_976399dd 976399d load on device 'cuda:0' took 0.45 ms  (cached)
+Module _cfrc_backward__locals__kernel_2b55454e 2b55454 load on device 'cuda:0' took 0.40 ms  (cached)
+Module _qfrc_actuator__locals__kernel_5704235d 5704235 load on device 'cuda:0' took 0.51 ms  (cached)
+Module _qfrc_smooth__locals__kernel_8b823980 8b82398 load on device 'cuda:0' took 0.42 ms  (cached)
+Module mujoco_warp._src.support 970ef9a load on device 'cuda:0' took 0.45 ms  (cached)
+Module _tile_cholesky_factorize_solve_block__locals__kernel_4e665fd1 985690b load on device 'cuda:0' took 27.84 ms  (cached)
+Module _solve_init_dof__locals__kernel_7cb1664a 7cb1664 load on device 'cuda:0' took 0.38 ms  (cached)
+Module mujoco_warp._src.solver 38fd86c load on device 'cuda:0' took 0.80 ms  (cached)
+Module _solve_init_jaref_kernel__locals__kernel_ad7e9f46 ad7e9f4 load on device 'cuda:0' took 0.42 ms  (cached)
+Module mul_m_kernel__locals___mul_m_f3de1cc7 f3de1cc load on device 'cuda:0' took 0.45 ms  (cached)
+Module _update_constraint_efc__locals__kernel_867d7711 867d771 load on device 'cuda:0' took 0.45 ms  (cached)
+Module _update_constraint_init_qfrc_constraint_sparse__locals__kernel_f3e8944e f3e8944 load on device 'cuda:0' took 0.47 ms  (cached)
+Module _update_gradient_zero_grad_dot__locals__kernel_b20934d7 b20934d load on device 'cuda:0' took 0.49 ms  (cached)
+Module _update_gradient_grad__locals__kernel_b7028268 b702826 load on device 'cuda:0' took 0.47 ms  (cached)
+Module _update_gradient_init_h_sparse__locals__kernel_e5b2383e e5b2383 load on device 'cuda:0' took 0.31 ms  (cached)
+Module _JTDACJ_sparse__locals__kernel_78c842fc 78c842f load on device 'cuda:0' took 0.46 ms  (cached)
+Module _update_gradient_cholesky_blocked__locals__kernel_48b3b449 1d8cbd0 load on device 'cuda:0' took 60.64 ms  (cached)
+Module _linesearch_jv_fused_kernel__locals__kernel_dfae6f8f dfae6f8 load on device 'cuda:0' took 0.47 ms  (cached)
+Module _linesearch_iterative_kernel__locals__kernel_99a66ca2 0392292 load on device 'cuda:0' took 0.59 ms  (cached)
+Module _update_constraint_efc__locals__kernel_ed0ab50a ed0ab50 load on device 'cuda:0' took 0.46 ms  (cached)
+Module _update_gradient_zero_grad_dot__locals__kernel_e9f8c963 e9f8c96 load on device 'cuda:0' took 0.43 ms  (cached)
+Module _update_gradient_grad__locals__kernel_a0aed6fb a0aed6f load on device 'cuda:0' took 0.50 ms  (cached)
+Module _update_gradient_h_incremental_sparse__locals__kernel_2d9d8eb4 2d9d8eb load on device 'cuda:0' took 0.45 ms  (cached)
+Module _update_gradient_cholesky_blocked_skip_unchanged__locals__kernel_deeb3347 7295160 load on device 'cuda:0' took 67.59 ms  (cached)
+Module _solve_done__locals__kernel_5c8f0d18 5c8f0d1 load on device 'cuda:0' took 0.54 ms  (cached)
+Module _cfrc_ext_contact__locals__kernel_acfe6771 acfe677 load on device 'cuda:0' took 0.53 ms  (cached)
+Module mujoco_warp._src.derivative b739a14 load on device 'cuda:0' took 0.79 ms  (cached)
+Module _qderiv_actuator_passive_actuation_sparse__locals__kernel_78ba6323 78ba632 load on device 'cuda:0' took 0.44 ms  (cached)
+Module _next_time_builder__locals___next_time_bc454e15 bc454e1 load on device 'cuda:0' took 0.48 ms  (cached)
+/mnt/filesystem-g4/tracks/acp/runs/smpf_1gpu/code/acp/train.py:798: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:836.)
+  "ppo/policy_loss": round(float(torch.stack(pls).mean()), 5), "ppo/action_std": round(float(ac.log_std.exp().mean()), 4),
+it 34010 fps 32787 rew 0.1634 e_pos 0.487 e_joint 0.143 contact_match 0.919 term 0.822 finish 0.083 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+it 34020 fps 29081 rew -0.0307 e_pos 1.152 e_joint 0.152 contact_match 0.915 term 0.415 finish 0.550 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+it 34030 fps 28957 rew 0.0345 e_pos 1.459 e_joint 0.149 contact_match 0.924 term 0.468 finish 0.499 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+it 34040 fps 29409 rew 0.0675 e_pos 1.452 e_joint 0.145 contact_match 0.928 term 0.292 finish 0.665 csi 0.002 kl 0.0029 lr 2.5e-05 std 0.222
+it 34050 fps 28725 rew 0.0414 e_pos 1.405 e_joint 0.147 contact_match 0.926 term 0.351 finish 0.617 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+it 34060 fps 28876 rew 0.0410 e_pos 1.348 e_joint 0.147 contact_match 0.924 term 0.347 finish 0.611 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+it 34070 fps 28918 rew 0.0430 e_pos 1.336 e_joint 0.148 contact_match 0.924 term 0.346 finish 0.611 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+it 34080 fps 29268 rew 0.0474 e_pos 1.363 e_joint 0.147 contact_match 0.925 term 0.359 finish 0.599 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+it 34090 fps 28446 rew 0.0394 e_pos 1.380 e_joint 0.148 contact_match 0.925 term 0.357 finish 0.601 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+it 34100 fps 28651 rew 0.0436 e_pos 1.373 e_joint 0.148 contact_match 0.925 term 0.359 finish 0.601 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+it 34110 fps 29234 rew 0.0438 e_pos 1.388 e_joint 0.148 contact_match 0.925 term 0.344 finish 0.609 csi 0.002 kl 0.0029 lr 2.5e-05 std 0.222
+it 34120 fps 29510 rew 0.0486 e_pos 1.383 e_joint 0.147 contact_match 0.925 term 0.359 finish 0.604 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+[save] latest.pt at iteration 34122 (time-based, every 20.0 min)
+it 34130 fps 29230 rew 0.0473 e_pos 1.388 e_joint 0.148 contact_match 0.926 term 0.354 finish 0.606 csi 0.002 kl 0.0029 lr 2.5e-05 std 0.222
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+it 34140 fps 29429 rew 0.0460 e_pos 1.379 e_joint 0.147 contact_match 0.925 term 0.352 finish 0.608 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.221
+it 34150 fps 28171 rew 0.0464 e_pos 1.363 e_joint 0.148 contact_match 0.925 term 0.352 finish 0.608 csi 0.002 kl 0.0032 lr 2.5e-05 std 0.222
+it 34160 fps 27793 rew 0.0377 e_pos 1.370 e_joint 0.149 contact_match 0.924 term 0.352 finish 0.604 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+it 34170 fps 27298 rew 0.0420 e_pos 1.356 e_joint 0.148 contact_match 0.925 term 0.359 finish 0.601 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+it 34180 fps 27339 rew 0.0426 e_pos 1.358 e_joint 0.148 contact_match 0.925 term 0.351 finish 0.606 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+it 34190 fps 27929 rew 0.0453 e_pos 1.372 e_joint 0.148 contact_match 0.925 term 0.349 finish 0.607 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+it 34200 fps 28444 rew 0.0432 e_pos 1.368 e_joint 0.148 contact_match 0.925 term 0.359 finish 0.603 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+it 34210 fps 28725 rew 0.0412 e_pos 1.370 e_joint 0.148 contact_match 0.925 term 0.349 finish 0.609 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+it 34220 fps 28972 rew 0.0489 e_pos 1.365 e_joint 0.148 contact_match 0.925 term 0.355 finish 0.601 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+it 34230 fps 27121 rew 0.0446 e_pos 1.357 e_joint 0.148 contact_match 0.925 term 0.352 finish 0.611 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+it 34240 fps 27825 rew 0.0427 e_pos 1.361 e_joint 0.148 contact_match 0.925 term 0.359 finish 0.600 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+[save] latest.pt at iteration 34240 (time-based, every 20.0 min)
+it 34250 fps 28132 rew 0.0403 e_pos 1.364 e_joint 0.147 contact_match 0.925 term 0.353 finish 0.602 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+[pool-rot] arch_merged=4675 arch_replaced=1958 arch_age_replaced=1958 arch_newest=162 arch_evict_cap=0 replay_added=6688 replay_dropped=673 replay_evicted=1746 replay_q_drop_route=106 replay_q_admit_age=858 replay_q_admit_better=0 tab_arch_walks=14649 tab_arch_walks_before=13970 tab_arch_new_entries=2404 tab_arch_fresh=2404 tab_arch_legacy=0 tab_replay_fresh=4942 it_from=34000 it_to=34250
+it 34260 fps 21823 rew 0.0387 e_pos 1.374 e_joint 0.148 contact_match 0.925 term 0.361 finish 0.600 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+it 34270 fps 26495 rew 0.0393 e_pos 1.377 e_joint 0.148 contact_match 0.925 term 0.343 finish 0.616 csi 0.002 kl 0.0032 lr 2.5e-05 std 0.222
+it 34280 fps 26613 rew 0.0422 e_pos 1.365 e_joint 0.148 contact_match 0.925 term 0.351 finish 0.605 csi 0.002 kl 0.0032 lr 2.5e-05 std 0.222
+it 34290 fps 27100 rew 0.0381 e_pos 1.353 e_joint 0.148 contact_match 0.925 term 0.352 finish 0.604 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+it 34300 fps 27571 rew 0.0399 e_pos 1.341 e_joint 0.148 contact_match 0.924 term 0.361 finish 0.603 csi 0.002 kl 0.0029 lr 2.5e-05 std 0.222
+it 34310 fps 28593 rew 0.0346 e_pos 1.358 e_joint 0.149 contact_match 0.924 term 0.346 finish 0.610 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.221
+it 34320 fps 27775 rew 0.0353 e_pos 1.353 e_joint 0.148 contact_match 0.925 term 0.348 finish 0.608 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+it 34330 fps 28043 rew 0.0376 e_pos 1.338 e_joint 0.149 contact_match 0.924 term 0.352 finish 0.602 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+it 34340 fps 27952 rew 0.0355 e_pos 1.341 e_joint 0.149 contact_match 0.925 term 0.358 finish 0.604 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+it 34350 fps 29289 rew 0.0366 e_pos 1.356 e_joint 0.148 contact_match 0.925 term 0.348 finish 0.615 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+it 34360 fps 28475 rew 0.0391 e_pos 1.354 e_joint 0.148 contact_match 0.925 term 0.343 finish 0.613 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+[save] latest.pt at iteration 34364 (time-based, every 20.0 min)
+it 34370 fps 29459 rew 0.0328 e_pos 1.344 e_joint 0.148 contact_match 0.925 term 0.352 finish 0.607 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+it 34380 fps 28711 rew 0.0371 e_pos 1.340 e_joint 0.148 contact_match 0.924 term 0.365 finish 0.591 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+it 34390 fps 28673 rew 0.0397 e_pos 1.344 e_joint 0.148 contact_match 0.924 term 0.342 finish 0.616 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+it 34400 fps 29026 rew 0.0310 e_pos 1.346 e_joint 0.149 contact_match 0.924 term 0.349 finish 0.610 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+it 34410 fps 29291 rew 0.0377 e_pos 1.357 e_joint 0.148 contact_match 0.924 term 0.348 finish 0.608 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+it 34420 fps 28081 rew 0.0403 e_pos 1.359 e_joint 0.148 contact_match 0.925 term 0.355 finish 0.602 csi 0.002 kl 0.0028 lr 2.5e-05 std 0.222
+it 34430 fps 28677 rew 0.0386 e_pos 1.349 e_joint 0.148 contact_match 0.925 term 0.357 finish 0.602 csi 0.002 kl 0.0029 lr 2.5e-05 std 0.222
+it 34440 fps 28392 rew 0.0417 e_pos 1.347 e_joint 0.148 contact_match 0.925 term 0.352 finish 0.612 csi 0.002 kl 0.0029 lr 2.5e-05 std 0.222
+it 34450 fps 28788 rew 0.0411 e_pos 1.336 e_joint 0.149 contact_match 0.924 term 0.347 finish 0.614 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+it 34460 fps 28699 rew 0.0368 e_pos 1.355 e_joint 0.149 contact_match 0.924 term 0.356 finish 0.607 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+it 34470 fps 28471 rew 0.0365 e_pos 1.346 e_joint 0.148 contact_match 0.925 term 0.352 finish 0.605 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+it 34480 fps 28369 rew 0.0307 e_pos 1.347 e_joint 0.148 contact_match 0.924 term 0.353 finish 0.604 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+[save] latest.pt at iteration 34484 (time-based, every 20.0 min)
+it 34490 fps 27717 rew 0.0361 e_pos 1.340 e_joint 0.147 contact_match 0.925 term 0.350 finish 0.609 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+it 34500 fps 28263 rew 0.0418 e_pos 1.340 e_joint 0.148 contact_match 0.925 term 0.352 finish 0.606 csi 0.002 kl 0.0029 lr 2.5e-05 std 0.222
+[pool-rot] arch_merged=2611 arch_replaced=1348 arch_age_replaced=1348 arch_newest=52 arch_evict_cap=0 replay_added=4203 replay_dropped=3250 replay_evicted=3930 replay_q_drop_route=1 replay_q_admit_age=860 replay_q_admit_better=0 tab_arch_walks=15106 tab_arch_walks_before=14649 tab_arch_new_entries=1836 tab_arch_fresh=1836 tab_arch_legacy=0 tab_replay_fresh=2623 it_from=34250 it_to=34500
+it 34510 fps 22433 rew 0.0381 e_pos 1.341 e_joint 0.148 contact_match 0.925 term 0.348 finish 0.608 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+it 34520 fps 26852 rew 0.0307 e_pos 1.335 e_joint 0.148 contact_match 0.925 term 0.350 finish 0.610 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+it 34530 fps 27255 rew 0.0297 e_pos 1.329 e_joint 0.148 contact_match 0.924 term 0.345 finish 0.616 csi 0.002 kl 0.0032 lr 2.5e-05 std 0.222
+it 34540 fps 27938 rew 0.0361 e_pos 1.344 e_joint 0.147 contact_match 0.924 term 0.360 finish 0.595 csi 0.002 kl 0.0029 lr 2.5e-05 std 0.222
+it 34550 fps 25811 rew 0.0387 e_pos 1.345 e_joint 0.147 contact_match 0.925 term 0.367 finish 0.590 csi 0.002 kl 0.0028 lr 2.5e-05 std 0.222
+it 34560 fps 25973 rew 0.0347 e_pos 1.348 e_joint 0.147 contact_match 0.924 term 0.356 finish 0.602 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+it 34570 fps 27988 rew 0.0352 e_pos 1.346 e_joint 0.147 contact_match 0.924 term 0.357 finish 0.600 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+it 34580 fps 28506 rew 0.0338 e_pos 1.344 e_joint 0.148 contact_match 0.924 term 0.356 finish 0.600 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+it 34590 fps 27830 rew 0.0328 e_pos 1.358 e_joint 0.148 contact_match 0.924 term 0.363 finish 0.594 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+it 34600 fps 27915 rew 0.0357 e_pos 1.366 e_joint 0.148 contact_match 0.924 term 0.367 finish 0.592 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+it 34610 fps 28093 rew 0.0305 e_pos 1.360 e_joint 0.148 contact_match 0.924 term 0.358 finish 0.597 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+[save] latest.pt at iteration 34612 (time-based, every 20.0 min)
+it 34620 fps 27770 rew 0.0339 e_pos 1.349 e_joint 0.148 contact_match 0.924 term 0.359 finish 0.600 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+[realism] config /mnt/filesystem-g4/tracks/acp/runs/smpf_1gpu/code/config/sim_realism.yaml sha256 b95e8ccd3c61: settings ok; solid audit {'stairs_up': 0, 'stairs_down': 0, 'ext_single_beams': 0, 'ext_beam_fields': 0, 'ext_stairs': 0, 'ext_nosed_stairs': 0, 'ext_real_stairs': 0, 'riser_reach: risers': 13234, 'riser_reach: past_3cm': 0, 'objects: stage1 dropped harvest_release_props_quat.json': 0, 'objects: stage3 dropped': 0, 'seen: routes off': 0, 'seen: clips off': 0, 'seen: seen_footmax': 0}
+[ft] target_kl 0.004 ent 0.001 clip 0.1 lr_max 2.5e-05 std_cap True anchor_w 0.1 plr0 2.5e-05 ramp 1000 from it 23000
+[data] x2_loco_flat_train_hold.pkl: 208 of 351 clips left out by the quality filters
+[data] x2_loco_blocks_train_hold.pkl: 208 of 351 clips left out by the quality filters
+[data] x2_chains_far_hs.pkl: 55 of 96 clips left out by the quality filters
+[data] tp_stairs_x10_sh2_hs.pkl: 22 of 88 clips left out by the quality filters
+[data] gst_v1_hs.pkl: 27 of 113 clips left out by the quality filters
+[data] tp_t4x4u_y20_hs.pkl: 2 of 56 clips left out by the quality filters
+[data] pico_2026-10-29_2x2_train_hold.pkl: 1 of 10 clips left out by the quality filters
+[data] tp_t4x4u_y20_mir_hs.pkl: 2 of 56 clips left out by the quality filters
+[data] goal tiles: 5683 from /mnt/filesystem-g4/tracks/acp/data/goals/goal_tiles_v5z.json
+[data] props_as_walls: 6820 clips take their route's storage (wall slots: most 526; route boxes: most 26)
+[data] ground_stance: 108 of 667 clips lifted (largest 4.3 cm)
+[data] armfix: /mnt/filesystem-g4/tracks/acp/code/cfg/armfix_stage2h_sets.pt applied (484202 of 3552422 frames changed, largest 0.60 rad)
+[data] route_seen_maps: 5683 route patches, 6820 props_as_walls clips on their route's patch, 192.9 M cells, 735.7 MB (torch.float32), built in 77.9 s
+[data] clips 14778 frames 3552422 (1184.1 min) prop slots 131 contact frac per body [0.692, 0.683, 0.001, 0.001, 0.0, 0.0, 0.0, 0.0, 0.0] occ [0.828, 0.831, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+Warp 1.18.0 initialized:
+   CUDA Toolkit 13.4, Driver 13.0
+   Devices:
+     "cpu"      : "x86_64"
+     "cuda:0"   : "NVIDIA RTX PRO 6000 Blackwell Server Edition" (95 GiB, sm_120, mempool enabled)
+   Kernel cache:
+     /home/NODE_USER/.cache/warp/1.18.0
+[resume] /mnt/filesystem-g4/tracks/acp/runs/smpf_1gpu/latest.pt at iteration 34500, lr 2.50e-05, mean phase 0.002
+[env] envs 12000 actor 588 critic 393 actions 31
+[recorder] MAXT 3371 steps (67 s)
+[pool] ACP_POOL_Q on: per-route Q = contacts + 0.2 x instability, keep 5 walks per route, sampling 2^-rank within a route, targets near contact events x0.25
+[pool] planner feedback: admit age (band 0.1 / same bucket), newest slot 1, rebalance 1, score v2 {'contact': 1.0, 'strike': 0.5, 'trip': 1.0, 'desc': 0.5, 'cross': 0.5, 'giant': 0.25, 'stab': 0.2, 'stand': 0.5, 'retry': 0.25}, weights adv (beta 2.0, clip 1.5)
+[pool] ACP_POOL_ARCHIVE on: best 2 walks per route, rank-local, 15106 walks loaded (3134376 samples), archive share of planner samples 0.2
+[stage 3] paper rules on: TileReplay over 72 types (19 goal families), capacity 1000000
+[schedule] FIXED: eta_obs = min(1, 1.0 + (it - 19218) / 6000), eta_rew = min(1, 1.0 + (it - 19218) / 6000); replay sampling none
+[stage 2] planner attn (802353 parameters), stage-2 start iteration 5500, u_obs 200 u_rew 1700 N_ann 6000, recorder envs 1500
+[stage 3] goal envs 6000 of 12000, families ['stairs_up', 'stairs_down', 'logs', 'corridor', 'blocks', 'flat_turns', 'ext_single_beams', 'ext_beam_fields', 'ext_blocks', 'ext_wedges', 'ext_tight_spots', 'ext_log_corridors', 'ext_homes', 'ext_street_front', 'ext_stairs', 'ext_nosed_stairs', 'ext_wedge_field', 'ext_real_stairs', 'ext_slopes'], stage-3 start iteration 19218, warm-up 500, V_fs input 322
+Module reset_data__locals__reset_xfrc_applied_352ea78a 352ea78 load on device 'cuda:0' took 0.69 ms  (cached)
+Module reset_data__locals__reset_M_eec0f906 eec0f90 load on device 'cuda:0' took 0.46 ms  (cached)
+Module reset_data__locals__reset_mocap_fc232d6e fc232d6 load on device 'cuda:0' took 0.59 ms  (cached)
+Module reset_data__locals__reset_contact_d6a2627b d6a2627 load on device 'cuda:0' took 0.90 ms  (cached)
+Module reset_data__locals__reset_sleep_992f6739 992f673 load on device 'cuda:0' took 0.64 ms  (cached)
+Module reset_data__locals__reset_nworld_dc537fa5 dc537fa load on device 'cuda:0' took 0.68 ms  (cached)
+[stage 2] probe envs 90 (planner contacts always); gate signal probe
+[schedule] eta_hold 4561 carried from the checkpoint
+[zone] stage 0 (SX 0.0, SZ 0.0, W 0.0); stages [(0.0, 0.0, 0.0, 0.0), (0.01, 0.005, -4.0, 1.0), (0.02, 0.01, -4.0, 2.0), (0.03, 0.015, -4.0, 3.0), (0.04, 0.02, -4.0, 4.0), (0.06, 0.03, -4.0, 4.0), (0.08, 0.04, -4.0, 4.0)]; auto False
+[pool] ACP_POOL_BATCH on: rotate every 250 its, ~15 envs per route, 0.3 of goal resets on random routes
+[ft] anchor /mnt/filesystem-g4/tracks/acp/runs/finetune_ft1/init_ckpt_023000.pt: std 0.2216
+Module mujoco_warp._src.smooth 11fd811 load on device 'cuda:0' took 1.69 ms  (cached)
+Module _subtree_com_acc__locals__kernel_edcab3a5 edcab3a load on device 'cuda:0' took 0.53 ms  (cached)
+Module _crb_accumulate__locals__kernel_c473801d c473801 load on device 'cuda:0' took 0.58 ms  (cached)
+Module _nxn_broadphase__locals__kernel_4b8b6453 4b8b645 load on device 'cuda:0' took 0.65 ms  (cached)
+Module _nxn_broadphase__locals__kernel_4b8b6453 6f1f46f load on device 'cuda:0' took 0.57 ms  (cached)
+Module ccd_hfield_kernel_builder__locals__ccd_hfield_kernel_81b96c7c 81b96c7 load on device 'cuda:0' took 1.14 ms  (cached)
+Module ccd_hfield_kernel_builder__locals__ccd_hfield_kernel_8828d151 8828d15 load on device 'cuda:0' took 1.00 ms  (cached)
+Module ccd_hfield_kernel_builder__locals__ccd_hfield_kernel_0b0767fb 0b0767f load on device 'cuda:0' took 1.24 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_c0182599 c018259 load on device 'cuda:0' took 1.24 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_bcdac240 bcdac24 load on device 'cuda:0' took 1.26 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_c1a8314f c1a8314 load on device 'cuda:0' took 1.37 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_204d003d 204d003 load on device 'cuda:0' took 1.45 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_a6f32ed6 a6f32ed load on device 'cuda:0' took 1.50 ms  (cached)
+Module _primitive_narrowphase__locals__primitive_narrowphase_6a18e575 6a18e57 load on device 'cuda:0' took 0.84 ms  (cached)
+Module mujoco_warp._src.constraint 8d4d513 load on device 'cuda:0' took 0.51 ms  (cached)
+Module _friction_dof__locals__kernel_83c940b4 83c940b load on device 'cuda:0' took 0.61 ms  (cached)
+Module _limit_slide_hinge__locals__kernel_3767ad80 3767ad8 load on device 'cuda:0' took 0.60 ms  (cached)
+Module _efc_contact_init__locals__kernel_94447ec2 94447ec load on device 'cuda:0' took 0.55 ms  (cached)
+Module _efc_contact_jac_sparse__locals__kernel_63d39725 63d3972 load on device 'cuda:0' took 0.60 ms  (cached)
+Module _efc_contact_update__locals__kernel_efb3ac6e efb3ac6 load on device 'cuda:0' took 0.59 ms  (cached)
+Module _transmission__locals__kernel_1bdbf482 1bdbf48 load on device 'cuda:0' took 0.78 ms  (cached)
+Module mujoco_warp._src.sensor 58d1d42 load on device 'cuda:0' took 1.40 ms  (cached)
+Module mujoco_warp._src.forward 827bf97 load on device 'cuda:0' took 0.98 ms  (cached)
+Module mujoco_warp._src.passive 051fd2b load on device 'cuda:0' took 0.64 ms  (cached)
+Module _gravity_force__locals__kernel_0a335ab0 0a335ab load on device 'cuda:0' took 0.49 ms  (cached)
+Module _qfrc_passive_kernel__locals__kernel_976399dd 976399d load on device 'cuda:0' took 0.44 ms  (cached)
+Module _cfrc_backward__locals__kernel_2b55454e 2b55454 load on device 'cuda:0' took 0.48 ms  (cached)
+Module _qfrc_actuator__locals__kernel_5704235d 5704235 load on device 'cuda:0' took 0.59 ms  (cached)
+Module _qfrc_smooth__locals__kernel_8b823980 8b82398 load on device 'cuda:0' took 0.56 ms  (cached)
+Module mujoco_warp._src.support 970ef9a load on device 'cuda:0' took 0.56 ms  (cached)
+Module _tile_cholesky_factorize_solve_block__locals__kernel_4e665fd1 985690b load on device 'cuda:0' took 35.64 ms  (cached)
+Module _solve_init_dof__locals__kernel_7cb1664a 7cb1664 load on device 'cuda:0' took 0.60 ms  (cached)
+Module mujoco_warp._src.solver 38fd86c load on device 'cuda:0' took 1.11 ms  (cached)
+Module _solve_init_jaref_kernel__locals__kernel_ad7e9f46 ad7e9f4 load on device 'cuda:0' took 0.66 ms  (cached)
+Module mul_m_kernel__locals___mul_m_f3de1cc7 f3de1cc load on device 'cuda:0' took 0.59 ms  (cached)
+Module _update_constraint_efc__locals__kernel_867d7711 867d771 load on device 'cuda:0' took 0.56 ms  (cached)
+Module _update_constraint_init_qfrc_constraint_sparse__locals__kernel_f3e8944e f3e8944 load on device 'cuda:0' took 0.63 ms  (cached)
+Module _update_gradient_zero_grad_dot__locals__kernel_b20934d7 b20934d load on device 'cuda:0' took 0.54 ms  (cached)
+Module _update_gradient_grad__locals__kernel_b7028268 b702826 load on device 'cuda:0' took 0.53 ms  (cached)
+Module _update_gradient_init_h_sparse__locals__kernel_e5b2383e e5b2383 load on device 'cuda:0' took 0.62 ms  (cached)
+Module _JTDACJ_sparse__locals__kernel_78c842fc 78c842f load on device 'cuda:0' took 0.63 ms  (cached)
+Module _update_gradient_cholesky_blocked__locals__kernel_48b3b449 1d8cbd0 load on device 'cuda:0' took 69.05 ms  (cached)
+Module _linesearch_jv_fused_kernel__locals__kernel_dfae6f8f dfae6f8 load on device 'cuda:0' took 0.51 ms  (cached)
+Module _linesearch_iterative_kernel__locals__kernel_99a66ca2 0392292 load on device 'cuda:0' took 0.63 ms  (cached)
+Module _update_constraint_efc__locals__kernel_ed0ab50a ed0ab50 load on device 'cuda:0' took 0.49 ms  (cached)
+Module _update_gradient_zero_grad_dot__locals__kernel_e9f8c963 e9f8c96 load on device 'cuda:0' took 0.46 ms  (cached)
+Module _update_gradient_grad__locals__kernel_a0aed6fb a0aed6f load on device 'cuda:0' took 0.51 ms  (cached)
+Module _update_gradient_h_incremental_sparse__locals__kernel_2d9d8eb4 2d9d8eb load on device 'cuda:0' took 0.48 ms  (cached)
+Module _update_gradient_cholesky_blocked_skip_unchanged__locals__kernel_deeb3347 7295160 load on device 'cuda:0' took 71.81 ms  (cached)
+Module _solve_done__locals__kernel_5c8f0d18 5c8f0d1 load on device 'cuda:0' took 0.52 ms  (cached)
+Module _cfrc_ext_contact__locals__kernel_acfe6771 acfe677 load on device 'cuda:0' took 0.48 ms  (cached)
+Module mujoco_warp._src.derivative b739a14 load on device 'cuda:0' took 0.92 ms  (cached)
+Module _qderiv_actuator_passive_actuation_sparse__locals__kernel_78ba6323 78ba632 load on device 'cuda:0' took 0.54 ms  (cached)
+Module _next_time_builder__locals___next_time_bc454e15 bc454e1 load on device 'cuda:0' took 0.48 ms  (cached)
+/mnt/filesystem-g4/tracks/acp/runs/smpf_1gpu/code/acp/train.py:798: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:836.)
+  "ppo/policy_loss": round(float(torch.stack(pls).mean()), 5), "ppo/action_std": round(float(ac.log_std.exp().mean()), 4),
+it 34510 fps 31248 rew 0.1631 e_pos 0.485 e_joint 0.142 contact_match 0.919 term 0.824 finish 0.081 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+it 34520 fps 27958 rew -0.0286 e_pos 1.149 e_joint 0.153 contact_match 0.915 term 0.427 finish 0.538 csi 0.002 kl 0.0032 lr 2.5e-05 std 0.222
+it 34530 fps 28332 rew 0.0391 e_pos 1.450 e_joint 0.149 contact_match 0.923 term 0.473 finish 0.491 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+it 34540 fps 23555 rew 0.0724 e_pos 1.451 e_joint 0.145 contact_match 0.927 term 0.290 finish 0.665 csi 0.002 kl 0.0028 lr 2.5e-05 std 0.222
+it 34550 fps 28049 rew 0.0421 e_pos 1.405 e_joint 0.148 contact_match 0.925 term 0.354 finish 0.609 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+it 34560 fps 28545 rew 0.0459 e_pos 1.338 e_joint 0.147 contact_match 0.924 term 0.347 finish 0.608 csi 0.002 kl 0.0027 lr 2.5e-05 std 0.222
+it 34570 fps 26501 rew 0.0425 e_pos 1.328 e_joint 0.147 contact_match 0.924 term 0.358 finish 0.601 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+it 34580 fps 28943 rew 0.0456 e_pos 1.372 e_joint 0.147 contact_match 0.925 term 0.348 finish 0.611 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+it 34590 fps 27881 rew 0.0472 e_pos 1.403 e_joint 0.147 contact_match 0.925 term 0.347 finish 0.609 csi 0.002 kl 0.0030 lr 2.5e-05 std 0.222
+it 34600 fps 28397 rew 0.0475 e_pos 1.379 e_joint 0.148 contact_match 0.924 term 0.370 finish 0.593 csi 0.002 kl 0.0029 lr 2.5e-05 std 0.222
+it 34610 fps 28547 rew 0.0392 e_pos 1.388 e_joint 0.148 contact_match 0.924 term 0.357 finish 0.600 csi 0.002 kl 0.0031 lr 2.5e-05 std 0.222
+[save] latest.pt at iteration 34617 (time-based, every 20.0 min)
+it 34620 fps 28117 rew 0.0475 e_pos 1.358 e_joint 0.148 contact_match 0.925 term 0.366 finish 0.594 csi 0.002 kl 0.0029 lr 2.5e-05 std 0.222
+[realism] config /mnt/filesystem-g4/tracks/acp/runs/smpf_1gpu/code/config/sim_realism.yaml sha256 b95e8ccd3c61: settings ok; solid audit {'stairs_up': 0, 'stairs_down': 0, 'ext_single_beams': 0, 'ext_beam_fields': 0, 'ext_stairs': 0, 'ext_nosed_stairs': 0, 'ext_real_stairs': 0, 'riser_reach: risers': 13234, 'riser_reach: past_3cm': 0, 'objects: stage1 dropped harvest_release_props_quat.json': 0, 'objects: stage3 dropped': 0, 'seen: routes off': 0, 'seen: clips off': 0, 'seen: seen_footmax': 0}
+[ft] target_kl 0.02 ent 0.006 clip 0.2 lr_max 0.0001 std_cap False anchor_w 0.0 plr0 0.0001 ramp 1000 from it 23000
+[data] x2_loco_flat_train_hold.pkl: 208 of 351 clips left out by the quality filters
+[data] x2_loco_blocks_train_hold.pkl: 208 of 351 clips left out by the quality filters
+[data] x2_chains_far_hs.pkl: 55 of 96 clips left out by the quality filters
+[data] tp_stairs_x10_sh2_hs.pkl: 22 of 88 clips left out by the quality filters
+[data] gst_v1_hs.pkl: 27 of 113 clips left out by the quality filters
+[data] tp_t4x4u_y20_hs.pkl: 2 of 56 clips left out by the quality filters
+[data] pico_2026-10-29_2x2_train_hold.pkl: 1 of 10 clips left out by the quality filters
+[data] tp_t4x4u_y20_mir_hs.pkl: 2 of 56 clips left out by the quality filters
+[data] goal tiles: 5683 from /mnt/filesystem-g4/tracks/acp/data/goals/goal_tiles_v5z.json
+[data] props_as_walls: 6820 clips take their route's storage (wall slots: most 526; route boxes: most 26)
+[data] ground_stance: 108 of 667 clips lifted (largest 4.3 cm)
+[data] armfix: /mnt/filesystem-g4/tracks/acp/code/cfg/armfix_stage2h_sets.pt applied (484202 of 3552422 frames changed, largest 0.60 rad)
+[data] route_seen_maps: 5683 route patches, 6820 props_as_walls clips on their route's patch, 192.9 M cells, 735.7 MB (torch.float32), built in 100.4 s
+[data] clips 14778 frames 3552422 (1184.1 min) prop slots 131 contact frac per body [0.692, 0.683, 0.001, 0.001, 0.0, 0.0, 0.0, 0.0, 0.0] occ [0.828, 0.831, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+Warp 1.18.0 initialized:
+   CUDA Toolkit 13.4, Driver 13.0
+   Devices:
+     "cpu"      : "x86_64"
+     "cuda:0"   : "NVIDIA RTX PRO 6000 Blackwell Server Edition" (95 GiB, sm_120, mempool enabled)
+   Kernel cache:
+     /home/NODE_USER/.cache/warp/1.18.0
+[resume] /mnt/filesystem-g4/tracks/acp/runs/smpf_1gpu/latest.pt at iteration 34500, lr 2.50e-05, mean phase 0.002
+[env] envs 12000 actor 588 critic 393 actions 31
+[recorder] MAXT 3371 steps (67 s)
+[pool] ACP_POOL_Q on: per-route Q = contacts + 0.2 x instability, keep 5 walks per route, sampling 2^-rank within a route, targets near contact events x0.25
+[pool] planner feedback: admit age (band 0.1 / same bucket), newest slot 1, rebalance 1, score v2 {'contact': 1.0, 'strike': 0.5, 'trip': 1.0, 'desc': 0.5, 'cross': 0.5, 'giant': 0.25, 'stab': 0.2, 'stand': 0.5, 'retry': 0.25}, weights adv (beta 2.0, clip 1.5)
+[pool] ACP_POOL_ARCHIVE on: best 2 walks per route, rank-local, 15106 walks loaded (3134376 samples), archive share of planner samples 0.2
+[stage 3] paper rules on: TileReplay over 72 types (19 goal families), capacity 1000000
+[schedule] FIXED: eta_obs = min(1, 1.0 + (it - 19218) / 6000), eta_rew = min(1, 1.0 + (it - 19218) / 6000); replay sampling none
+[stage 2] planner attn (802353 parameters), stage-2 start iteration 5500, u_obs 200 u_rew 1700 N_ann 6000, recorder envs 1500
+[stage 3] goal envs 6000 of 12000, families ['stairs_up', 'stairs_down', 'logs', 'corridor', 'blocks', 'flat_turns', 'ext_single_beams', 'ext_beam_fields', 'ext_blocks', 'ext_wedges', 'ext_tight_spots', 'ext_log_corridors', 'ext_homes', 'ext_street_front', 'ext_stairs', 'ext_nosed_stairs', 'ext_wedge_field', 'ext_real_stairs', 'ext_slopes'], stage-3 start iteration 19218, warm-up 500, V_fs input 322
+Module reset_data__locals__reset_xfrc_applied_352ea78a 352ea78 load on device 'cuda:0' took 0.54 ms  (cached)
+Module reset_data__locals__reset_M_eec0f906 eec0f90 load on device 'cuda:0' took 0.35 ms  (cached)
+Module reset_data__locals__reset_mocap_fc232d6e fc232d6 load on device 'cuda:0' took 0.30 ms  (cached)
+Module reset_data__locals__reset_contact_d6a2627b d6a2627 load on device 'cuda:0' took 0.55 ms  (cached)
+Module reset_data__locals__reset_sleep_992f6739 992f673 load on device 'cuda:0' took 0.31 ms  (cached)
+Module reset_data__locals__reset_nworld_dc537fa5 dc537fa load on device 'cuda:0' took 0.36 ms  (cached)
+[stage 2] probe envs 90 (planner contacts always); gate signal probe
+[schedule] eta_hold 4561 carried from the checkpoint
+[zone] stage 0 (SX 0.0, SZ 0.0, W 0.0); stages [(0.0, 0.0, 0.0, 0.0), (0.01, 0.005, -4.0, 1.0), (0.02, 0.01, -4.0, 2.0), (0.03, 0.015, -4.0, 3.0), (0.04, 0.02, -4.0, 4.0), (0.06, 0.03, -4.0, 4.0), (0.08, 0.04, -4.0, 4.0)]; auto False
+[pool] ACP_POOL_BATCH on: rotate every 250 its, ~15 envs per route, 0.3 of goal resets on random routes
+Module mujoco_warp._src.smooth 11fd811 load on device 'cuda:0' took 1.13 ms  (cached)
+Module _subtree_com_acc__locals__kernel_edcab3a5 edcab3a load on device 'cuda:0' took 0.38 ms  (cached)
+Module _crb_accumulate__locals__kernel_c473801d c473801 load on device 'cuda:0' took 0.40 ms  (cached)
+Module _nxn_broadphase__locals__kernel_4b8b6453 4b8b645 load on device 'cuda:0' took 0.40 ms  (cached)
+Module _nxn_broadphase__locals__kernel_4b8b6453 6f1f46f load on device 'cuda:0' took 0.39 ms  (cached)
+Module ccd_hfield_kernel_builder__locals__ccd_hfield_kernel_81b96c7c 81b96c7 load on device 'cuda:0' took 0.86 ms  (cached)
+Module ccd_hfield_kernel_builder__locals__ccd_hfield_kernel_8828d151 8828d15 load on device 'cuda:0' took 0.80 ms  (cached)
+Module ccd_hfield_kernel_builder__locals__ccd_hfield_kernel_0b0767fb 0b0767f load on device 'cuda:0' took 0.92 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_c0182599 c018259 load on device 'cuda:0' took 0.98 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_bcdac240 bcdac24 load on device 'cuda:0' took 0.88 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_c1a8314f c1a8314 load on device 'cuda:0' took 0.97 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_204d003d 204d003 load on device 'cuda:0' took 1.01 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_a6f32ed6 a6f32ed load on device 'cuda:0' took 1.10 ms  (cached)
+Module _primitive_narrowphase__locals__primitive_narrowphase_6a18e575 6a18e57 load on device 'cuda:0' took 0.82 ms  (cached)
+Module mujoco_warp._src.constraint 8d4d513 load on device 'cuda:0' took 0.45 ms  (cached)
+Module _friction_dof__locals__kernel_83c940b4 83c940b load on device 'cuda:0' took 0.51 ms  (cached)
+Module _limit_slide_hinge__locals__kernel_3767ad80 3767ad8 load on device 'cuda:0' took 0.45 ms  (cached)
+Module _efc_contact_init__locals__kernel_94447ec2 94447ec load on device 'cuda:0' took 0.49 ms  (cached)
+Module _efc_contact_jac_sparse__locals__kernel_63d39725 63d3972 load on device 'cuda:0' took 0.40 ms  (cached)
+Module _efc_contact_update__locals__kernel_efb3ac6e efb3ac6 load on device 'cuda:0' took 0.40 ms  (cached)
+Module _transmission__locals__kernel_1bdbf482 1bdbf48 load on device 'cuda:0' took 0.53 ms  (cached)
+Module mujoco_warp._src.sensor 58d1d42 load on device 'cuda:0' took 1.01 ms  (cached)
+Module mujoco_warp._src.forward 827bf97 load on device 'cuda:0' took 0.84 ms  (cached)
+Module mujoco_warp._src.passive 051fd2b load on device 'cuda:0' took 0.59 ms  (cached)
+Module _gravity_force__locals__kernel_0a335ab0 0a335ab load on device 'cuda:0' took 0.46 ms  (cached)
+Module _qfrc_passive_kernel__locals__kernel_976399dd 976399d load on device 'cuda:0' took 0.39 ms  (cached)
+Module _cfrc_backward__locals__kernel_2b55454e 2b55454 load on device 'cuda:0' took 0.37 ms  (cached)
+Module _qfrc_actuator__locals__kernel_5704235d 5704235 load on device 'cuda:0' took 0.36 ms  (cached)
+Module _qfrc_smooth__locals__kernel_8b823980 8b82398 load on device 'cuda:0' took 0.43 ms  (cached)
+Module mujoco_warp._src.support 970ef9a load on device 'cuda:0' took 0.44 ms  (cached)
+Module _tile_cholesky_factorize_solve_block__locals__kernel_4e665fd1 985690b load on device 'cuda:0' took 28.91 ms  (cached)
+Module _solve_init_dof__locals__kernel_7cb1664a 7cb1664 load on device 'cuda:0' took 0.43 ms  (cached)
+Module mujoco_warp._src.solver 38fd86c load on device 'cuda:0' took 0.74 ms  (cached)
+Module _solve_init_jaref_kernel__locals__kernel_ad7e9f46 ad7e9f4 load on device 'cuda:0' took 0.38 ms  (cached)
+Module mul_m_kernel__locals___mul_m_f3de1cc7 f3de1cc load on device 'cuda:0' took 0.43 ms  (cached)
+Module _update_constraint_efc__locals__kernel_867d7711 867d771 load on device 'cuda:0' took 0.37 ms  (cached)
+Module _update_constraint_init_qfrc_constraint_sparse__locals__kernel_f3e8944e f3e8944 load on device 'cuda:0' took 0.37 ms  (cached)
+Module _update_gradient_zero_grad_dot__locals__kernel_b20934d7 b20934d load on device 'cuda:0' took 0.39 ms  (cached)
+Module _update_gradient_grad__locals__kernel_b7028268 b702826 load on device 'cuda:0' took 0.40 ms  (cached)
+Module _update_gradient_init_h_sparse__locals__kernel_e5b2383e e5b2383 load on device 'cuda:0' took 0.40 ms  (cached)
+Module _JTDACJ_sparse__locals__kernel_78c842fc 78c842f load on device 'cuda:0' took 0.48 ms  (cached)
+Module _update_gradient_cholesky_blocked__locals__kernel_48b3b449 1d8cbd0 load on device 'cuda:0' took 63.51 ms  (cached)
+Module _linesearch_jv_fused_kernel__locals__kernel_dfae6f8f dfae6f8 load on device 'cuda:0' took 0.54 ms  (cached)
+Module _linesearch_iterative_kernel__locals__kernel_99a66ca2 0392292 load on device 'cuda:0' took 0.63 ms  (cached)
+Module _update_constraint_efc__locals__kernel_ed0ab50a ed0ab50 load on device 'cuda:0' took 0.48 ms  (cached)
+Module _update_gradient_zero_grad_dot__locals__kernel_e9f8c963 e9f8c96 load on device 'cuda:0' took 0.40 ms  (cached)
+Module _update_gradient_grad__locals__kernel_a0aed6fb a0aed6f load on device 'cuda:0' took 0.37 ms  (cached)
+Module _update_gradient_h_incremental_sparse__locals__kernel_2d9d8eb4 2d9d8eb load on device 'cuda:0' took 0.39 ms  (cached)
+Module _update_gradient_cholesky_blocked_skip_unchanged__locals__kernel_deeb3347 7295160 load on device 'cuda:0' took 72.78 ms  (cached)
+Module _solve_done__locals__kernel_5c8f0d18 5c8f0d1 load on device 'cuda:0' took 0.54 ms  (cached)
+Module _cfrc_ext_contact__locals__kernel_acfe6771 acfe677 load on device 'cuda:0' took 0.44 ms  (cached)
+Module mujoco_warp._src.derivative b739a14 load on device 'cuda:0' took 0.88 ms  (cached)
+Module _qderiv_actuator_passive_actuation_sparse__locals__kernel_78ba6323 78ba632 load on device 'cuda:0' took 0.50 ms  (cached)
+Module _next_time_builder__locals___next_time_bc454e15 bc454e1 load on device 'cuda:0' took 0.51 ms  (cached)
+/mnt/filesystem-g4/tracks/acp/runs/smpf_1gpu/code/acp/train.py:798: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:836.)
+  "ppo/policy_loss": round(float(torch.stack(pls).mean()), 5), "ppo/action_std": round(float(ac.log_std.exp().mean()), 4),
+it 34510 fps 33387 rew 0.1719 e_pos 0.481 e_joint 0.142 contact_match 0.919 term 0.821 finish 0.085 csi 0.002 kl 0.0228 lr 1.0e-04 std 0.225
+it 34520 fps 27110 rew -0.0049 e_pos 1.131 e_joint 0.152 contact_match 0.915 term 0.423 finish 0.544 csi 0.002 kl 0.0228 lr 1.0e-04 std 0.230
+it 34530 fps 27015 rew 0.0611 e_pos 1.428 e_joint 0.150 contact_match 0.923 term 0.452 finish 0.515 csi 0.002 kl 0.0232 lr 1.0e-04 std 0.235
+it 34540 fps 25349 rew 0.1014 e_pos 1.428 e_joint 0.145 contact_match 0.927 term 0.296 finish 0.658 csi 0.002 kl 0.0204 lr 1.0e-04 std 0.240
+it 34550 fps 27449 rew 0.0822 e_pos 1.380 e_joint 0.146 contact_match 0.926 term 0.350 finish 0.613 csi 0.002 kl 0.0222 lr 1.0e-04 std 0.245
+it 34560 fps 29144 rew 0.0826 e_pos 1.324 e_joint 0.147 contact_match 0.924 term 0.327 finish 0.637 csi 0.002 kl 0.0211 lr 1.0e-04 std 0.250
+it 34570 fps 29283 rew 0.0930 e_pos 1.308 e_joint 0.147 contact_match 0.924 term 0.338 finish 0.618 csi 0.002 kl 0.0205 lr 1.0e-04 std 0.255
+it 34580 fps 27174 rew 0.1015 e_pos 1.337 e_joint 0.146 contact_match 0.924 term 0.336 finish 0.624 csi 0.002 kl 0.0193 lr 1.0e-04 std 0.261
+it 34590 fps 26240 rew 0.0929 e_pos 1.365 e_joint 0.146 contact_match 0.924 term 0.331 finish 0.626 csi 0.002 kl 0.0198 lr 1.0e-04 std 0.266
+it 34600 fps 28284 rew 0.0955 e_pos 1.364 e_joint 0.147 contact_match 0.924 term 0.337 finish 0.622 csi 0.002 kl 0.0200 lr 1.0e-04 std 0.272
+it 34610 fps 29209 rew 0.1026 e_pos 1.354 e_joint 0.146 contact_match 0.925 term 0.334 finish 0.627 csi 0.002 kl 0.0205 lr 1.0e-04 std 0.277
+[save] latest.pt at iteration 34617 (time-based, every 20.0 min)
+it 34620 fps 26603 rew 0.1119 e_pos 1.328 e_joint 0.148 contact_match 0.924 term 0.345 finish 0.616 csi 0.002 kl 0.0172 lr 1.0e-04 std 0.283
+it 34630 fps 26121 rew 0.1019 e_pos 1.324 e_joint 0.148 contact_match 0.923 term 0.348 finish 0.613 csi 0.002 kl 0.0175 lr 1.0e-04 std 0.288
+it 34640 fps 25936 rew 0.1009 e_pos 1.331 e_joint 0.148 contact_match 0.923 term 0.339 finish 0.622 csi 0.002 kl 0.0177 lr 1.0e-04 std 0.293
+it 34650 fps 26203 rew 0.0999 e_pos 1.332 e_joint 0.147 contact_match 0.923 term 0.343 finish 0.619 csi 0.002 kl 0.0181 lr 1.0e-04 std 0.299
+it 34660 fps 26453 rew 0.1102 e_pos 1.320 e_joint 0.147 contact_match 0.923 term 0.342 finish 0.620 csi 0.002 kl 0.0177 lr 1.0e-04 std 0.305
+it 34670 fps 26014 rew 0.1082 e_pos 1.328 e_joint 0.150 contact_match 0.922 term 0.338 finish 0.627 csi 0.002 kl 0.0169 lr 1.0e-04 std 0.310
+it 34680 fps 26183 rew 0.1088 e_pos 1.337 e_joint 0.151 contact_match 0.922 term 0.343 finish 0.623 csi 0.002 kl 0.0166 lr 1.0e-04 std 0.316
+it 34690 fps 26424 rew 0.1142 e_pos 1.335 e_joint 0.151 contact_match 0.922 term 0.334 finish 0.632 csi 0.002 kl 0.0167 lr 1.0e-04 std 0.321
+it 34700 fps 28913 rew 0.1156 e_pos 1.344 e_joint 0.149 contact_match 0.922 term 0.343 finish 0.621 csi 0.002 kl 0.0182 lr 1.0e-04 std 0.327
+it 34710 fps 25551 rew 0.1141 e_pos 1.339 e_joint 0.150 contact_match 0.921 term 0.338 finish 0.623 csi 0.002 kl 0.0156 lr 1.0e-04 std 0.333
+it 34720 fps 30122 rew 0.1095 e_pos 1.329 e_joint 0.151 contact_match 0.922 term 0.335 finish 0.628 csi 0.002 kl 0.0160 lr 1.0e-04 std 0.338
+it 34730 fps 29973 rew 0.1099 e_pos 1.333 e_joint 0.150 contact_match 0.922 term 0.337 finish 0.623 csi 0.002 kl 0.0176 lr 1.0e-04 std 0.344
+[save] latest.pt at iteration 34730 (time-based, every 20.0 min)
+it 34740 fps 30612 rew 0.1102 e_pos 1.337 e_joint 0.151 contact_match 0.921 term 0.332 finish 0.632 csi 0.002 kl 0.0155 lr 1.0e-04 std 0.349
+it 34750 fps 30048 rew 0.1150 e_pos 1.338 e_joint 0.149 contact_match 0.921 term 0.329 finish 0.633 csi 0.002 kl 0.0165 lr 1.0e-04 std 0.354
+[pool-rot] arch_merged=4616 arch_replaced=1666 arch_age_replaced=1666 arch_newest=229 arch_evict_cap=0 replay_added=6499 replay_dropped=799 replay_evicted=1611 replay_q_drop_route=95 replay_q_admit_age=790 replay_q_admit_better=0 tab_arch_walks=15709 tab_arch_walks_before=15106 tab_arch_new_entries=2098 tab_arch_fresh=2098 tab_arch_legacy=0 tab_replay_fresh=4888 it_from=34500 it_to=34750
+it 34760 fps 23667 rew 0.1172 e_pos 1.338 e_joint 0.149 contact_match 0.921 term 0.334 finish 0.624 csi 0.002 kl 0.0151 lr 1.0e-04 std 0.360
+it 34770 fps 29514 rew 0.1116 e_pos 1.337 e_joint 0.149 contact_match 0.921 term 0.336 finish 0.628 csi 0.002 kl 0.0165 lr 1.0e-04 std 0.365
+it 34780 fps 29355 rew 0.1066 e_pos 1.336 e_joint 0.150 contact_match 0.921 term 0.333 finish 0.626 csi 0.002 kl 0.0159 lr 1.0e-04 std 0.370
+it 34790 fps 29777 rew 0.1080 e_pos 1.321 e_joint 0.152 contact_match 0.921 term 0.343 finish 0.619 csi 0.002 kl 0.0149 lr 1.0e-04 std 0.375
+it 34800 fps 28864 rew 0.1093 e_pos 1.318 e_joint 0.152 contact_match 0.921 term 0.353 finish 0.608 csi 0.002 kl 0.0152 lr 1.0e-04 std 0.380
+it 34810 fps 29582 rew 0.1098 e_pos 1.322 e_joint 0.153 contact_match 0.921 term 0.346 finish 0.619 csi 0.002 kl 0.0151 lr 1.0e-04 std 0.386
+it 34820 fps 29315 rew 0.1220 e_pos 1.308 e_joint 0.155 contact_match 0.920 term 0.372 finish 0.592 csi 0.002 kl 0.0147 lr 1.0e-04 std 0.391
+it 34830 fps 29595 rew 0.1164 e_pos 1.302 e_joint 0.156 contact_match 0.920 term 0.353 finish 0.610 csi 0.002 kl 0.0141 lr 1.0e-04 std 0.396
+it 34840 fps 29845 rew 0.1162 e_pos 1.290 e_joint 0.156 contact_match 0.920 term 0.358 finish 0.607 csi 0.002 kl 0.0142 lr 1.0e-04 std 0.400
+it 34850 fps 29473 rew 0.1121 e_pos 1.302 e_joint 0.156 contact_match 0.920 term 0.358 finish 0.612 csi 0.002 kl 0.0142 lr 1.0e-04 std 0.405
+it 34860 fps 30484 rew 0.1144 e_pos 1.309 e_joint 0.157 contact_match 0.920 term 0.352 finish 0.613 csi 0.002 kl 0.0143 lr 1.0e-04 std 0.410
+it 34870 fps 30402 rew 0.1119 e_pos 1.327 e_joint 0.157 contact_match 0.920 term 0.350 finish 0.617 csi 0.002 kl 0.0134 lr 1.0e-04 std 0.414
+[save] latest.pt at iteration 34872 (time-based, every 20.0 min)
+it 34880 fps 29803 rew 0.1158 e_pos 1.326 e_joint 0.156 contact_match 0.921 term 0.345 finish 0.621 csi 0.002 kl 0.0128 lr 1.0e-04 std 0.419
+it 34890 fps 29284 rew 0.1105 e_pos 1.315 e_joint 0.157 contact_match 0.920 term 0.344 finish 0.618 csi 0.002 kl 0.0134 lr 1.0e-04 std 0.423
+it 34900 fps 28873 rew 0.1082 e_pos 1.311 e_joint 0.158 contact_match 0.920 term 0.350 finish 0.615 csi 0.002 kl 0.0139 lr 1.0e-04 std 0.427
+it 34910 fps 29076 rew 0.1140 e_pos 1.295 e_joint 0.159 contact_match 0.920 term 0.357 finish 0.605 csi 0.002 kl 0.0137 lr 1.0e-04 std 0.431
+it 34920 fps 28720 rew 0.1108 e_pos 1.310 e_joint 0.159 contact_match 0.919 term 0.335 finish 0.631 csi 0.002 kl 0.0142 lr 1.0e-04 std 0.435
+it 34930 fps 29590 rew 0.1060 e_pos 1.317 e_joint 0.160 contact_match 0.920 term 0.348 finish 0.612 csi 0.002 kl 0.0139 lr 1.0e-04 std 0.440
+it 34940 fps 30608 rew 0.1043 e_pos 1.306 e_joint 0.160 contact_match 0.920 term 0.348 finish 0.618 csi 0.002 kl 0.0136 lr 1.0e-04 std 0.444
+it 34950 fps 27921 rew 0.1106 e_pos 1.309 e_joint 0.160 contact_match 0.919 term 0.334 finish 0.628 csi 0.002 kl 0.0134 lr 1.0e-04 std 0.447
+it 34960 fps 28758 rew 0.1096 e_pos 1.318 e_joint 0.162 contact_match 0.920 term 0.363 finish 0.598 csi 0.002 kl 0.0133 lr 1.0e-04 std 0.451
+it 34970 fps 28889 rew 0.1094 e_pos 1.314 e_joint 0.162 contact_match 0.920 term 0.353 finish 0.611 csi 0.002 kl 0.0128 lr 1.0e-04 std 0.455
+it 34980 fps 28143 rew 0.1064 e_pos 1.315 e_joint 0.163 contact_match 0.920 term 0.355 finish 0.610 csi 0.002 kl 0.0131 lr 1.0e-04 std 0.459
+it 34990 fps 29965 rew 0.1073 e_pos 1.312 e_joint 0.163 contact_match 0.919 term 0.352 finish 0.612 csi 0.002 kl 0.0130 lr 1.0e-04 std 0.462
+[save] latest.pt at iteration 34994 (time-based, every 20.0 min)
+it 35000 fps 27911 rew 0.1132 e_pos 1.297 e_joint 0.163 contact_match 0.919 term 0.355 finish 0.612 csi 0.002 kl 0.0129 lr 1.0e-04 std 0.466
+[pool-rot] arch_merged=2232 arch_replaced=668 arch_age_replaced=668 arch_newest=94 arch_evict_cap=0 replay_added=3790 replay_dropped=3658 replay_evicted=3458 replay_q_drop_route=0 replay_q_admit_age=765 replay_q_admit_better=0 tab_arch_walks=16089 tab_arch_walks_before=15709 tab_arch_new_entries=1073 tab_arch_fresh=1073 tab_arch_legacy=0 tab_replay_fresh=2250 it_from=34750 it_to=35000
+it 35010 fps 17880 rew 0.1018 e_pos 1.307 e_joint 0.163 contact_match 0.918 term 0.347 finish 0.614 csi 0.002 kl 0.0131 lr 1.0e-04 std 0.468
+it 35020 fps 23884 rew 0.1034 e_pos 1.318 e_joint 0.164 contact_match 0.919 term 0.358 finish 0.610 csi 0.002 kl 0.0133 lr 1.0e-04 std 0.471
+it 35030 fps 24435 rew 0.1026 e_pos 1.318 e_joint 0.165 contact_match 0.919 term 0.352 finish 0.614 csi 0.002 kl 0.0121 lr 1.0e-04 std 0.474
+it 35040 fps 25087 rew 0.1024 e_pos 1.308 e_joint 0.167 contact_match 0.919 term 0.350 finish 0.616 csi 0.002 kl 0.0127 lr 1.0e-04 std 0.477
+it 35050 fps 25435 rew 0.0998 e_pos 1.312 e_joint 0.168 contact_match 0.919 term 0.351 finish 0.618 csi 0.002 kl 0.0133 lr 1.0e-04 std 0.480
+it 35060 fps 24038 rew 0.1000 e_pos 1.316 e_joint 0.168 contact_match 0.919 term 0.370 finish 0.593 csi 0.002 kl 0.0129 lr 1.0e-04 std 0.483
+it 35070 fps 23782 rew 0.0973 e_pos 1.312 e_joint 0.169 contact_match 0.919 term 0.354 finish 0.608 csi 0.002 kl 0.0127 lr 1.0e-04 std 0.486
+it 35080 fps 23628 rew 0.0967 e_pos 1.319 e_joint 0.169 contact_match 0.919 term 0.347 finish 0.617 csi 0.002 kl 0.0122 lr 1.0e-04 std 0.489
+it 35090 fps 25086 rew 0.0946 e_pos 1.310 e_joint 0.169 contact_match 0.919 term 0.336 finish 0.626 csi 0.002 kl 0.0128 lr 1.0e-04 std 0.491
+[save] latest.pt at iteration 35099 (time-based, every 20.0 min)
+it 35100 fps 25280 rew 0.0959 e_pos 1.301 e_joint 0.169 contact_match 0.918 term 0.354 finish 0.612 csi 0.002 kl 0.0122 lr 1.0e-04 std 0.493
+it 35110 fps 25387 rew 0.0949 e_pos 1.287 e_joint 0.169 contact_match 0.919 term 0.356 finish 0.605 csi 0.002 kl 0.0128 lr 1.0e-04 std 0.496
+it 35120 fps 25574 rew 0.0977 e_pos 1.290 e_joint 0.169 contact_match 0.919 term 0.371 finish 0.592 csi 0.002 kl 0.0128 lr 1.0e-04 std 0.498
+it 35130 fps 26792 rew 0.0989 e_pos 1.299 e_joint 0.169 contact_match 0.919 term 0.362 finish 0.606 csi 0.002 kl 0.0122 lr 1.0e-04 std 0.500
+[realism] config /mnt/filesystem-g4/tracks/acp/runs/smpf_1gpu/code/config/sim_realism.yaml sha256 b95e8ccd3c61: settings ok; solid audit {'stairs_up': 0, 'stairs_down': 0, 'ext_single_beams': 0, 'ext_beam_fields': 0, 'ext_stairs': 0, 'ext_nosed_stairs': 0, 'ext_real_stairs': 0, 'riser_reach: risers': 13234, 'riser_reach: past_3cm': 0, 'objects: stage1 dropped harvest_release_props_quat.json': 0, 'objects: stage3 dropped': 0, 'seen: routes off': 0, 'seen: clips off': 0, 'seen: seen_footmax': 0}
+[ft] target_kl 0.02 ent 0.003 clip 0.2 lr_max 0.0001 std_cap True anchor_w 0.0 plr0 0.0001 ramp 1000 from it 23000
+[data] x2_loco_flat_train_hold.pkl: 208 of 351 clips left out by the quality filters
+[data] x2_loco_blocks_train_hold.pkl: 208 of 351 clips left out by the quality filters
+[data] x2_chains_far_hs.pkl: 55 of 96 clips left out by the quality filters
+[data] tp_stairs_x10_sh2_hs.pkl: 22 of 88 clips left out by the quality filters
+[data] gst_v1_hs.pkl: 27 of 113 clips left out by the quality filters
+[data] tp_t4x4u_y20_hs.pkl: 2 of 56 clips left out by the quality filters
+[data] pico_2026-10-29_2x2_train_hold.pkl: 1 of 10 clips left out by the quality filters
+[data] tp_t4x4u_y20_mir_hs.pkl: 2 of 56 clips left out by the quality filters
+[data] goal tiles: 5683 from /mnt/filesystem-g4/tracks/acp/data/goals/goal_tiles_v5z.json
+[data] props_as_walls: 6820 clips take their route's storage (wall slots: most 526; route boxes: most 26)
+[data] ground_stance: 108 of 667 clips lifted (largest 4.3 cm)
+[data] armfix: /mnt/filesystem-g4/tracks/acp/code/cfg/armfix_stage2h_sets.pt applied (484202 of 3552422 frames changed, largest 0.60 rad)
+[data] route_seen_maps: 5683 route patches, 6820 props_as_walls clips on their route's patch, 192.9 M cells, 735.7 MB (torch.float32), built in 87.1 s
+[data] clips 14778 frames 3552422 (1184.1 min) prop slots 131 contact frac per body [0.692, 0.683, 0.001, 0.001, 0.0, 0.0, 0.0, 0.0, 0.0] occ [0.828, 0.831, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+Warp 1.18.0 initialized:
+   CUDA Toolkit 13.4, Driver 13.0
+   Devices:
+     "cpu"      : "x86_64"
+     "cuda:0"   : "NVIDIA RTX PRO 6000 Blackwell Server Edition" (95 GiB, sm_120, mempool enabled)
+   Kernel cache:
+     /home/NODE_USER/.cache/warp/1.18.0
+[resume] /mnt/filesystem-g4/tracks/acp/runs/smpf_1gpu/latest.pt at iteration 35099, lr 1.00e-04, mean phase 0.002
+[env] envs 12000 actor 588 critic 393 actions 31
+[recorder] MAXT 3371 steps (67 s)
+[pool] ACP_POOL_Q on: per-route Q = contacts + 0.2 x instability, keep 5 walks per route, sampling 2^-rank within a route, targets near contact events x0.25
+[pool] planner feedback: admit age (band 0.1 / same bucket), newest slot 1, rebalance 1, score v2 {'contact': 1.0, 'strike': 0.5, 'trip': 1.0, 'desc': 0.5, 'cross': 0.5, 'giant': 0.25, 'stab': 0.2, 'stand': 0.5, 'retry': 0.25}, weights adv (beta 2.0, clip 1.5)
+[pool] ACP_POOL_ARCHIVE on: best 2 walks per route, rank-local, 16089 walks loaded (3352394 samples), archive share of planner samples 0.2
+[stage 3] paper rules on: TileReplay over 72 types (19 goal families), capacity 1000000
+[schedule] FIXED: eta_obs = min(1, 1.0 + (it - 19218) / 6000), eta_rew = min(1, 1.0 + (it - 19218) / 6000); replay sampling none
+[stage 2] planner attn (802353 parameters), stage-2 start iteration 5500, u_obs 200 u_rew 1700 N_ann 6000, recorder envs 1500
+[stage 3] goal envs 6000 of 12000, families ['stairs_up', 'stairs_down', 'logs', 'corridor', 'blocks', 'flat_turns', 'ext_single_beams', 'ext_beam_fields', 'ext_blocks', 'ext_wedges', 'ext_tight_spots', 'ext_log_corridors', 'ext_homes', 'ext_street_front', 'ext_stairs', 'ext_nosed_stairs', 'ext_wedge_field', 'ext_real_stairs', 'ext_slopes'], stage-3 start iteration 19218, warm-up 500, V_fs input 322
+Module reset_data__locals__reset_xfrc_applied_352ea78a 352ea78 load on device 'cuda:0' took 0.81 ms  (cached)
+Module reset_data__locals__reset_M_eec0f906 eec0f90 load on device 'cuda:0' took 0.63 ms  (cached)
+Module reset_data__locals__reset_mocap_fc232d6e fc232d6 load on device 'cuda:0' took 0.59 ms  (cached)
+Module reset_data__locals__reset_contact_d6a2627b d6a2627 load on device 'cuda:0' took 0.95 ms  (cached)
+Module reset_data__locals__reset_sleep_992f6739 992f673 load on device 'cuda:0' took 0.64 ms  (cached)
+Module reset_data__locals__reset_nworld_dc537fa5 dc537fa load on device 'cuda:0' took 0.63 ms  (cached)
+[stage 2] probe envs 90 (planner contacts always); gate signal probe
+[schedule] eta_hold 4561 carried from the checkpoint
+[zone] stage 0 (SX 0.0, SZ 0.0, W 0.0); stages [(0.0, 0.0, 0.0, 0.0), (0.01, 0.005, -4.0, 1.0), (0.02, 0.01, -4.0, 2.0), (0.03, 0.015, -4.0, 3.0), (0.04, 0.02, -4.0, 4.0), (0.06, 0.03, -4.0, 4.0), (0.08, 0.04, -4.0, 4.0)]; auto False
+[pool] ACP_POOL_BATCH on: rotate every 250 its, ~15 envs per route, 0.3 of goal resets on random routes
+[ft] anchor (start weights): std 0.4929
+Module mujoco_warp._src.smooth 11fd811 load on device 'cuda:0' took 1.15 ms  (cached)
+Module _subtree_com_acc__locals__kernel_edcab3a5 edcab3a load on device 'cuda:0' took 0.42 ms  (cached)
+Module _crb_accumulate__locals__kernel_c473801d c473801 load on device 'cuda:0' took 0.39 ms  (cached)
+Module _nxn_broadphase__locals__kernel_4b8b6453 4b8b645 load on device 'cuda:0' took 0.40 ms  (cached)
+Module _nxn_broadphase__locals__kernel_4b8b6453 6f1f46f load on device 'cuda:0' took 0.36 ms  (cached)
+Module ccd_hfield_kernel_builder__locals__ccd_hfield_kernel_81b96c7c 81b96c7 load on device 'cuda:0' took 0.87 ms  (cached)
+Module ccd_hfield_kernel_builder__locals__ccd_hfield_kernel_8828d151 8828d15 load on device 'cuda:0' took 0.75 ms  (cached)
+Module ccd_hfield_kernel_builder__locals__ccd_hfield_kernel_0b0767fb 0b0767f load on device 'cuda:0' took 0.84 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_c0182599 c018259 load on device 'cuda:0' took 0.99 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_bcdac240 bcdac24 load on device 'cuda:0' took 1.10 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_c1a8314f c1a8314 load on device 'cuda:0' took 1.32 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_204d003d 204d003 load on device 'cuda:0' took 1.46 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_a6f32ed6 a6f32ed load on device 'cuda:0' took 1.13 ms  (cached)
+Module _primitive_narrowphase__locals__primitive_narrowphase_6a18e575 6a18e57 load on device 'cuda:0' took 1.16 ms  (cached)
+Module mujoco_warp._src.constraint 8d4d513 load on device 'cuda:0' took 0.59 ms  (cached)
+Module _friction_dof__locals__kernel_83c940b4 83c940b load on device 'cuda:0' took 0.64 ms  (cached)
+Module _limit_slide_hinge__locals__kernel_3767ad80 3767ad8 load on device 'cuda:0' took 0.62 ms  (cached)
+Module _efc_contact_init__locals__kernel_94447ec2 94447ec load on device 'cuda:0' took 0.54 ms  (cached)
+Module _efc_contact_jac_sparse__locals__kernel_63d39725 63d3972 load on device 'cuda:0' took 0.40 ms  (cached)
+Module _efc_contact_update__locals__kernel_efb3ac6e efb3ac6 load on device 'cuda:0' took 0.41 ms  (cached)
+Module _transmission__locals__kernel_1bdbf482 1bdbf48 load on device 'cuda:0' took 0.51 ms  (cached)
+Module mujoco_warp._src.sensor 58d1d42 load on device 'cuda:0' took 1.10 ms  (cached)
+Module mujoco_warp._src.forward 827bf97 load on device 'cuda:0' took 0.98 ms  (cached)
+Module mujoco_warp._src.passive 051fd2b load on device 'cuda:0' took 0.71 ms  (cached)
+Module _gravity_force__locals__kernel_0a335ab0 0a335ab load on device 'cuda:0' took 0.37 ms  (cached)
+Module _qfrc_passive_kernel__locals__kernel_976399dd 976399d load on device 'cuda:0' took 0.35 ms  (cached)
+Module _cfrc_backward__locals__kernel_2b55454e 2b55454 load on device 'cuda:0' took 0.44 ms  (cached)
+Module _qfrc_actuator__locals__kernel_5704235d 5704235 load on device 'cuda:0' took 0.40 ms  (cached)
+Module _qfrc_smooth__locals__kernel_8b823980 8b82398 load on device 'cuda:0' took 0.44 ms  (cached)
+Module mujoco_warp._src.support 970ef9a load on device 'cuda:0' took 0.47 ms  (cached)
+Module _tile_cholesky_factorize_solve_block__locals__kernel_4e665fd1 985690b load on device 'cuda:0' took 29.92 ms  (cached)
+Module _solve_init_dof__locals__kernel_7cb1664a 7cb1664 load on device 'cuda:0' took 0.38 ms  (cached)
+Module mujoco_warp._src.solver 38fd86c load on device 'cuda:0' took 0.75 ms  (cached)
+Module _solve_init_jaref_kernel__locals__kernel_ad7e9f46 ad7e9f4 load on device 'cuda:0' took 0.42 ms  (cached)
+Module mul_m_kernel__locals___mul_m_f3de1cc7 f3de1cc load on device 'cuda:0' took 0.40 ms  (cached)
+Module _update_constraint_efc__locals__kernel_867d7711 867d771 load on device 'cuda:0' took 0.42 ms  (cached)
+Module _update_constraint_init_qfrc_constraint_sparse__locals__kernel_f3e8944e f3e8944 load on device 'cuda:0' took 0.41 ms  (cached)
+Module _update_gradient_zero_grad_dot__locals__kernel_b20934d7 b20934d load on device 'cuda:0' took 0.41 ms  (cached)
+Module _update_gradient_grad__locals__kernel_b7028268 b702826 load on device 'cuda:0' took 0.41 ms  (cached)
+Module _update_gradient_init_h_sparse__locals__kernel_e5b2383e e5b2383 load on device 'cuda:0' took 0.38 ms  (cached)
+Module _JTDACJ_sparse__locals__kernel_78c842fc 78c842f load on device 'cuda:0' took 0.42 ms  (cached)
+Module _update_gradient_cholesky_blocked__locals__kernel_48b3b449 1d8cbd0 load on device 'cuda:0' took 66.49 ms  (cached)
+Module _linesearch_jv_fused_kernel__locals__kernel_dfae6f8f dfae6f8 load on device 'cuda:0' took 0.56 ms  (cached)
+Module _linesearch_iterative_kernel__locals__kernel_99a66ca2 0392292 load on device 'cuda:0' took 0.59 ms  (cached)
+Module _update_constraint_efc__locals__kernel_ed0ab50a ed0ab50 load on device 'cuda:0' took 0.45 ms  (cached)
+Module _update_gradient_zero_grad_dot__locals__kernel_e9f8c963 e9f8c96 load on device 'cuda:0' took 0.39 ms  (cached)
+Module _update_gradient_grad__locals__kernel_a0aed6fb a0aed6f load on device 'cuda:0' took 0.39 ms  (cached)
+Module _update_gradient_h_incremental_sparse__locals__kernel_2d9d8eb4 2d9d8eb load on device 'cuda:0' took 0.39 ms  (cached)
+Module _update_gradient_cholesky_blocked_skip_unchanged__locals__kernel_deeb3347 7295160 load on device 'cuda:0' took 72.04 ms  (cached)
+Module _solve_done__locals__kernel_5c8f0d18 5c8f0d1 load on device 'cuda:0' took 0.53 ms  (cached)
+Module _cfrc_ext_contact__locals__kernel_acfe6771 acfe677 load on device 'cuda:0' took 0.44 ms  (cached)
+Module mujoco_warp._src.derivative b739a14 load on device 'cuda:0' took 0.88 ms  (cached)
+Module _qderiv_actuator_passive_actuation_sparse__locals__kernel_78ba6323 78ba632 load on device 'cuda:0' took 0.44 ms  (cached)
+Module _next_time_builder__locals___next_time_bc454e15 bc454e1 load on device 'cuda:0' took 0.42 ms  (cached)
+/mnt/filesystem-g4/tracks/acp/runs/smpf_1gpu/code/acp/train.py:798: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:836.)
+  "ppo/policy_loss": round(float(torch.stack(pls).mean()), 5), "ppo/action_std": round(float(ac.log_std.exp().mean()), 4),
+it 35100 fps 32794 rew 0.3368 e_pos 0.076 e_joint 0.143 contact_match 0.936 term 0.057 finish 0.000 csi 0.002 kl 0.0119 lr 1.0e-04 std 0.492
+it 35110 fps 31675 rew 0.2250 e_pos 0.551 e_joint 0.181 contact_match 0.916 term 0.818 finish 0.128 csi 0.002 kl 0.0133 lr 1.0e-04 std 0.487

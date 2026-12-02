@@ -496,6 +496,74 @@ NOT in next3, part of the Nebius plan:
 
 6. Gamepad-style training routes (APPROVED 2026-11-30, ACP_PAD_ROUTES, ~25 % of goal envs): pad-like goal ~1 m ahead refreshed every 0.1 s, walk / stop / pad-style turn phases; see docs/SIM_TO_REAL_OBSTACLE_GAP.md "Gamepad command mismatch".
 
+## 2026-12-01 What changed during the fine-tune s3_ft1 (8-GPU), and what the next switch carries (for later reference)
+s3_ft1 = stage-3 fine-tune from release s3_v2 23,000 on the Nebius 8x RTX 6000 node, 96,000 envs, launched 2026-12-01 ~04:57 UTC (sections
+"2026-12-01 Fine-tune launch" and "8-GPU training" below). It carries everything listed above for the Nebius run except the fresh start,
+ramped in over 1,000 iterations (ACP_FT_RAMP, ACP_FT_IT0 23000), with fine-tune limits added for this run only: LR cap, target KL 0.004,
+clip 0.1, entropy 0.001, action std capped at the release's, anchor KL 0.1 to the release on reference envs. Changes made while it ran:
+
+**Training (live switches, each from a checkpoint; fallback to the previous code / flags kept each time)**
+1. 23,250 - per-route seen maps (route_seen_maps: the planner's map = what the physics stands on, walls at real height; user: "make sure such
+   discrepancies don't creep up into training or evals") and the pool contact count over all 10 foot-ring spheres (ACP_POOL_RING=all; user:
+   "anything the upper foot spheres touches"). Harvested reference clips take their route's goal-tile storage (props_as_walls; the 40 s/it
+   slowdown fix).
+2. 27,000 - LR cap 1.25e-5 -> 2.5e-5 (ACP_FT_LR_MAX; the LR had sat at the cap since 23,000 with KL ~0.001 of the 0.004 target; user:
+   "increase that learning rate to cut down those bumps").
+3. 27,750 - phantom riser fix (data v5z): solid_prims.raster_risers boxes clipped to their source cells + 3 cm (the 72 deg slab at apparatus
+   button 3; 59 phantoms within 0.25 m of real-stairs routes, worst 1.6 m); new permanent riser_reach gate in training and eval; two crash
+   fixes (planner Recorder slot count ceil(MAXT/2); label cache written atomically). Section "Phantom obstacle boxes from the riser fit".
+4. 28,750 - planner archive share 0.5 -> 0.2 (ACP_POOL_ARCH_SHARE; the planner trained mostly on stale archive walks; user: "6 hrs of fine
+   tune on 8 gpus without any progress").
+Result over ~6 h: success ~0.70, falls ~0.23, contacts per handed walk ~3.0-3.1; approach (stance gap ~0.83, toe on the face before lift
+~0.24, swing brush ~0.78) and descent (landing too far ~0.85, heel gap ~0.21, support ~0.22) flat; arms drifted (arm_style 0.28 -> 0.19,
+arm_pose 0.014 -> 0.032; the arm terms are ~1.5 % of the walking reward). Official apparatus 40-48 / 50 full runs, 0 bump-free runs in 300,
+~26 side hits per run.
+
+**Diagnosis that drives the next switch** (docs/FINDINGS.md "Planner pool admission: strict best-ever ..."): the planner learns only by
+imitating successful tracker walks from the pool; admission is strict best-ever (live replay drops ~42 % of new walks; the archive replaces
+2-5 % of candidates per rotation, falling 141 -> 42), the archive is full (2.5M samples per rank) so routes keep 1 walk, ~70 % of archived
+walks predate 26,000, and the quality score (contacts + 0.2 x instability) ties most walks (65 % have 0 contacts) and ignores how hard a tap
+was, landing margins and clearance. So the planner keeps the footholds near the faces and the tracker, which is paid ~0.03 / step for the
+plan against ~-0.21 / step for standing near a face, executes them.
+
+**Next switch (user go, 2026-12-01: "that warrants adding our new features and starting training with those"; then narrowed: "lets save time and focus on the planner feedback. because if that doesn't work, all the other changes are useless" -> planner feedback ONLY; the thin-obstacle map, arm weights and beam pile below wait for a later restart)** - every item a flag:
+- Planner feedback: (a) admission: a new walk within the noise band of a route's worst kept walk replaces the OLDEST, one newest-walk slot
+  per route, archive cap rebalanced, episode age kept through restarts (ACP_POOL_NEWEST and admission flags); (b) quality score v2
+  (ACP_POOL_QV2), reward-aligned and measured live: obstacle contacts weighted by severity (light brush ~0.1, cap 1), trips / stumbles,
+  stair landings (heel off the tread or margin < 5 cm, descent heel support < 80 %; 0.5 each), crossings with little clearance / stance gap /
+  toe on the face / swing brush (0.5 each), giant steps (> 0.40 m and > 1.3 x the walk's median step; 0.25 each), stability, stand at goal,
+  work per metre as tie-break; (c) planner targets weighted by how much better a walk scored than its route's mean.
+- Thin-obstacle seen height: max over each map cell's footprint (ACP_SEEN_FOOTMAX).
+- Arm weights raised so arm_style / arm_pose / arm_wall reach ~5 % of the walking reward.
+- Wall-station routes: LEFT OUT of this switch (user 2026-12-01: "not important right now"; official-course failures are not about stopping next to tall structure). Built and switchable (~5 % of goal routes, station 0.25-0.35 m from tall structure, squared up to it, leaving by an in-place turn toward the
+  open side).
+- Beam pile back in training if its import with the clipped risers passes the gates (user: "i like the beam pile").
+Added before the start (user, 2026-12-01): quality v2 parts for stairs going UP (landing on the edge = sole support < 80 %, toe too far
+from or < 3 cm from the next riser; +0.5) and for retries (steps with no forward progress or backward near an obstacle / stair, +0.25;
+station turns and commanded pad steps excluded), each only if built and tested in time; family pause (homes, street front, tight spots,
+corridor at weight 0; 15 families equal; temporary). Metrics (logged, verified from raw sim state): planned vs executed toe-to-face on the
+same foot point (the first version compared the planned ANKLE point with the executed TOE: verified against raw sim state: the plan is accurate (median error 1.2 cm) and the tracker lands 0-5 cm closer than planned
+(median -0.3 cm); toe to face at touchdown planned 9.7 cm, executed 7.5 cm on the live run, user: "thats what i see in renders"); stair landings, planned and executed: going
+down heel tip and toe tip to the landing tread's front edge, going up heel tip to the back edge and toe tip to the next riser, foot yaw and
+tread depth (narrow vs long treads give different heel / toe meanings, user), safety shares per direction.
+Evidence run in parallel: the same planner change on 4x4 families only, single RTX 6000 node (runs/pqv2_4x4_on), with the metrics checked
+against ground truth first (user: "if metrics are not accurate, our results will fall apart"). What should move if it works: side hits and
+stumble penalty per official-course run (~26 / ~18), bump-free runs (0 so far), the approach and descent rates above, pool admission per
+rotation.
+
+**Started 2026-12-01 19:35 UTC from ckpt 29,500 (code_pqv2, flags_pqv2.env = flags_df.env + planner feedback incl. retries + family pause;
+ascent landing part left for the next restart).** First numbers: live replay dropped 1 of 2,043 walks (old run 40-50 %), median walk age 28 its,
+8.2 s/it (old 7.6-8.0). New (to raw-check): stairs up, planned toe 0.4 cm from the next riser, 75 % of up-landings unsafe.
+
+**Eval changes made during the run (scores before and after are not directly comparable)**
+- Eval perfect map = what the physics stands on (eval/seen_map.py, seen gate); release re-baselined.
+- Strike perturbation in the eval read from config/sim_realism.yaml (STRIKE_PERT=config); every checkpoint scored plain and with it.
+- Official apparatus built from the organisers' CAD (ours_v2: 4x4 V, 5 x 20.3 cm stairs, landing 1.02 m, floor target regions); the stairs
+  scored as a separate number until 99 % on training routes (user). The old 'ours' differed (valve post, 4x4 layout, stairs, landing).
+- Solid code frozen per course (riser-clip copy) after a half-edited solid_prims leaked into a score; scorer v4 with a stall guard.
+- Route eval without the skipped types (gauntlet, stepping stones, loose debris; only ever in the eval) and +53 held-out 4x4 / stair routes
+  (routes_plan_20261201.json).
+
 ## 2026-11-30 Planner hindsight quality score (proposal) - nothing coded or launched
 
 User: "When the tracker gives success paths to the planner - is there any way to provide some metric that can help the planner choose
@@ -681,3 +749,163 @@ turn test 3 walks (spawn yaw 0 / +10 / -10 deg) and next1/flat_agg.py reports me
 Follow-up the same night (coordinator: stepping in place 33 /s vs standing 40 /s was too close): a stop phase pays only with both feet planted
 for 0.8 s since the last lift-off (pad_routes.STILL_HOLD; any lift-off zeroes move2goal's at-goal part and standatgoal). Tests 25/25: standing
 40 /s, stepping in place 0, slow shuffle 0, walking off 0; CPU smoke: the release's stop phases drop 23 -> 5.7 /s (it keeps stepping at 0.18 m/s).
+
+## 2026-12-01 Fine-tune launch: 40 s/it slowdown from the harvested walks' object storage (fixed), and seen vs physical height
+
+The user chose a stage-3 fine-tune of the release s3_v2 23,000 on the 8-GPU node with all the new features ("last mile fine tuning ...
+delicate and minute alterations"). Run s3_ft1, 23,000 -> 31,000, data ft_s3_mix (v5u routes + harvested walks of all 19 families).
+
+### The slowdown
+- First 8-rank smoke: about 40 s per iteration (desktop smoke 5 s; the earlier 8-GPU run s3_all8 about 7 s); 8,000 iterations would
+  have taken about 90 hours. GPUs were busy (96-99 %), so it was not a stall.
+- Node bench, 1 GPU, 12,000 envs: v5u data alone 49,944 env-steps/s (4.3 s per rollout); v5u + harvested walks 7,427 (29.1 s).
+- Cause: the same objects were stored two different ways.
+  - v5u routes: each route's solids are tile_walls, loaded into the per-world wall slots (373, physics only); heights come from the scan
+    raster plus the route's own small box list (at most 27). One cheap grid lookup per point.
+  - Harvested walks (export of 2026-11-30): the same objects copied into each clip's own box list, loaded through the per-robot prop
+    slots added the same day. The ground-height lookup (`Terrain.height` / `penetration`, used by the height scans, foothold labels,
+    planner and stability terms) tests every point against every box slot, and the slot count is set by the busiest clip: 365
+    (ref_ext5c_street_front_L9_v0_r8_p1_g90, a raised front yard with debris blocks, a gravel patch of small stones, shrubs and front
+    steps; median clip 17, 237 clips over 100). Desktop RTX 5090: 38 ms per height call at 40 slots, 354 ms at 365, several calls per step.
+  - Not the cause: the physics step (365 extra parked slots cost MuJoCo Warp only +25 %), the 8 GPUs, or the new reward / pool features.
+    Cropping clip boxes to 2-3 m of the path does not help (the boxes really are dense near the path: K stays 312-349).
+- Fix (acp/data.py set key `props_as_walls`, set on the harvest sets by ops_g8/fresh/make_cfgs.py): each harvested clip takes its
+  manifest route's storage exactly - the route's tile boxes as props (at most 26), its tile_walls in the wall slots. Checked: the
+  harvested boxes equal the route's solids (0 cm median difference along routes). A first version that read heights from the raster
+  only was wrong: the separate stair tiles (goal_stairs_up / down) keep their steps only in the tile box list.
+- Result: node bench 48,856 env-steps/s with the harvested walks (4.4 s per rollout); 8-rank smoke 6.94 s/it. Fine-tune started
+  2026-12-01 04:57 UTC (units acp-s3_ft1, acp-export-s3_ft1, acp-ftscore-ft1). Gentle settings: lr 1.25e-5, target_kl 0.004, clip 0.1,
+  anchor to the release 0.1, new terms ramped over 30 iterations, planner lr 2.5e-5.
+- Lesson: any new data path must store objects the way the routes do, and a 1-GPU bench against the plain v5u cfg belongs in every
+  smoke so a 7x step cost is caught before a launch, not after.
+
+### Seen vs physical ground height (found while checking the fix; user: "make sure such discrepancies don't creep up into training or
+evals and result in sim to real gap")
+- What the policy sees as ground (scan raster + tile boxes) and what the feet stand on (physics raster + tile boxes + tile walls) were
+  built separately (tools/import_extended_v5.py). Audit tool models/acp/code/tools/audit_seen_phys.py (a point counts as off when seen
+  is more than 3 cm outside the physical heights within one 4 cm cell): current v5u maps 0.33 % of 1.24 M route points off, on 556 of
+  5,683 routes; 388 routes have a point over 10 cm, worst 3.6 m (ext5c_stairs_L8_v0_r23). Pre-existing: the release model trained on it.
+- One scan raster rebuilt from all physics objects (tools/seen_raster.py) halves it (0.06 %, 194 routes over 10 cm) but cannot be exact,
+  because neighbouring routes' solid sets differ where they overlap.
+- Decision (user, 2026-12-01: "start now, switch later"): the fine-tune runs on the current maps; exact per-route height maps (each
+  route's own physics objects), a launch gate that refuses any route or reference clip over tolerance, and the same check for the eval
+  courses are being built in parallel; the run switches to them at a checkpoint once every route passes.
+- Open question for the stairs: the stair edges are among the off points, which may play into the real robot landing near the tread
+  edge on the way down (a guess until the per-route maps are in and compared).
+
+## 8-GPU training (Nebius 8x RTX 6000 node; fine-tune s3_ft1, 2026-12-01)
+
+### Size and speed
+| run | GPUs | envs total | envs per GPU | env-steps per iteration | s per iteration | env-steps/s |
+|---|---|---|---|---|---|---|
+| s2_v2 / s3_v2 (release, single RTX 6000) | 1 | 36,000 | 36,000 | 864,000 | 12.6 / 14.1 | ~61,000 |
+| s3_all8 (first 8-GPU run, 2026-11-29) | 8 | 96,000 | 12,000 | 2,304,000 | ~7-8.4 | ~300,000 |
+| s3_ft1 (this fine-tune) | 8 | 96,000 | 12,000 | 2,304,000 | ~7.0 | ~330,000 |
+
+- Why 12,000 per GPU and not 36,000: the GPU's simulation throughput is close to saturated at 12,000 (desktop 5090 ~50,000 env-steps/s
+  at 12,000; the RTX 6000 ~61,000 at 36,000 - three times the robots for ~1.5x the throughput). 36,000 per GPU would make each iteration
+  ~15-20 s for little more experience per hour; policy updates per hour matter for learning, and a gentle fine-tune wants frequent small
+  updates on a large batch (2.3 M steps per iteration, ~2.7x the release's). Memory is not the limit (~28 GB of 96 GB per GPU).
+- Half of each GPU's robots walk goal routes (6,000 per GPU), the rest track reference clips. Route batches rotate every 250 iterations
+  at ~15 robots per route (planner pool design). 8,000 iterations (23,000 -> 31,000) take ~15-16 h.
+
+### Launch timeline (2026-12-01, UTC)
+- 02:45 first smoke: 40 s/it (harvest storage, see the section above). 04:21 prepare with the fix; 04:38 smoke 6.94 s/it.
+- 04:57 start (units acp-s3_ft1, acp-export-s3_ft1, acp-ftscore-ft1). First 250 its: goal success 27 % -> 73 %, falls 59 % -> 21 %,
+  gamepad-style walks entering the planner pool (37), reward per step 0.39 -> 0.34 (the new penalty terms ramping in over 1,000 iterations: ramp 0.22 at 23,250).
+- The smoke's export failed: the closed-loop check (tools/pair_eval.py, 4 episodes per set on the 52-set cfg on the CPU) ran past its
+  25 min timeout. Fixed by the agent: 1 episode per set, and a failed check publishes the pair with OBS_CHECK_PAIR_MISSING instead of
+  failing the export.
+- 05:35 switch at checkpoint 23,250 to exact per-route height maps (cfg route_seen_maps, 5,683 route patches, 736 MB, ~75 s build at
+  load) and the user's contact rule for the pool (ACP_POOL_RING=all: any touch of the 10 foot-ring spheres counts). Gate: solid audit 0,
+  seen-vs-physics routes off 0, clips off 0. Resumed from latest.pt at 23,250 (lr 1.25e-5), 7.1 s/it. Not waited for the 23,250 export:
+  the export has its own copy of the checkpoint, and every step past the last checkpoint is lost at a restart.
+
+### Settings (gentle fine-tune)
+lr 1.25e-5 (floor 1e-5; the release ended at 5.06e-5), target KL 0.004, clip 0.1, entropy 0.001, action std capped at the release's
+0.222, KL anchor to the release actor on the reference envs (weight 0.1); new terms, pad-route share and strike probability ramp 0 -> 1
+over 1,000 iterations (to 24,000; the smoke used a 30-iteration ramp), planner lr 2.5e-5 -> 1e-4 with the ramp; data ft_s3_mix (v5u routes + harvested walks of 19 families, equal family shares) with
+route_seen_maps after 23,250.
+
+### Reviewing it in TensorBoard (desktop, http://192.168.1.222:6006; node run synced every 2 min)
+| what | filter (tag regex), run | what to look for |
+|---|---|---|
+| the user's key metric | `KEY`, run ft1_KEY_contacts | contacts per walk handed to the planner (per 25 its) going down within each 250-it route batch (`KEY/route_batch_index`); not comparable across the 23,250 switch (heel / side ring touches count since) |
+| run health | `^(iter_s|env_steps_per_s|envs)$` | ~7 s/it, steady; a jump means a slowdown or restart |
+| goal routes overall | `^goal/(success|fall|level_mean|waypoint_index_mean)$` | success up, falls down, level up |
+| per family | `^goal/success_rate/`, `^goal/fall_rate/`, `^goal/level/` | no family losing ground; weak families named |
+| gentleness | `^ft/|^ppo/(kl|lr|action_std)$` | anchor KL small and not climbing, KL near 0.004 or below |
+| learning health | `^ppo/` | value loss settling, no spikes |
+| planner pool | `^pool/|^planner/(replay_pad|recorded_pad|recorded_successes$|replay_size)` | walks and archive growing, pad walks admitted |
+| obstacle approach | `^approach/(rate_|stall_rate|inplace_rate|crossings)` | face-before-lift, stalls, brushes going down |
+| stairs down | `^descent/` | heel gap and nosing contacts down, support up |
+| speed band | `^speed/` | walking speed in 0.3-0.5 m/s |
+| reward terms | `^weighted/goal/`, `^weighted/(track|action|joint|torque|dof)` | which term moves when the reward moves |
+| reference clips | `^probe/finish/` | tracking of reference sets not degrading |
+
+### Eval fixed the same way (2026-12-01) and the new baseline
+- The apparatus eval's perfect-map scan now comes from its physics objects (eval/seen_map.py) and the harness refuses to score on a
+  mismatch. Before: course "ours" had 52 of 1,007 checked points off (worst 1.12 m), stairs_up_L3 / stairs_down_L3 22-24 (worst 2.12 m).
+- Release s3_v2 23,000, same 50 seeds: perfect maps 42 -> 26/50; student 42 -> 42; student + noise 46 -> 45. The student (depth camera)
+  always saw the real objects, so its score is unchanged; the perfect-map planner now sees a 1.5 m post and a 0.9-1.0 m wall 0.3 m from
+  button 3 (waypoint 12) that the old scan left out, and stalls (6) or falls (6) there. These are the numbers the fine-tune is compared to.
+
+## 2026-12-01 Phantom obstacle boxes from the riser fit (eval apparatus and training stairs)
+**How it showed up.** The fine-tune's commonest apparatus failure was at button 3: stalls in the corner and falls. Renders of checkpoint
+26,500 (seeds 2001, 2007, 2010; eval/out/ft1_026500_button3_renders/) showed the right knee hitting a thin board, 2 cm thick and 0.37 m
+high, lying diagonally beside the station: 1,405 N in seed 2007, after which the robot fell back. The board was in the robot's map only
+some of the time (planner about 70 % of frames, tracker 25-50 %), because it is thinner than a map cell.
+
+**What it is.** No such part exists. The source CAD (loco-manip-apparatus, model.build()) has open ramp surface at x 5.92-6.06 m. The
+box was made by models/acp/code/tools/solid_prims.py raster_risers, which turns step edges in a height raster into solid riser boxes:
+- it fitted an edge to the step cells of our valve board's cleat and lever (x 6.13-6.19 m);
+- the edge's two ends were 0.04 m and 0.34 m high over 10 cm, and the box was tilted to follow that "slope": atan2(zq - zp, L) = 72 deg;
+- the tilt laid the box's height axis nearly flat, so the box swept 0.24 m past its source cells onto the open ramp: a phantom slab.
+On our eval apparatus 47 of 287 riser boxes reach more than 5 cm past their source cells and 30 more than 10 cm (worst 0.52 m).
+
+**Training was hit too.** The training-data import (tools/import_extended_v5.py, SOLID_ALL, the 2026-11-29/30 "solid obstacles
+everywhere" work) uses the same function for raster-only steps. Audit of the data s3_ft1 trains on
+(eval/out/ft1_026500_button3_renders/tools/train_risers_audit.py):
+
+| family | riser boxes | tilt > 30 deg | reach > 10 cm | phantoms within 0.25 m of a route | within 0.5 m |
+|---|---|---|---|---|---|
+| ext_real_stairs | 6,471 | 267 | 844 | 59 (26 tiles, 160 routes) | 326 |
+| ext_slopes | 1,200 | 61 | 60 | 0 | 1 |
+| ext_homes | 17 | 0 | 0 | 0 | 0 |
+
+The worst reach 1.0-1.6 m, some across the route itself, mostly at foot and shin height. The per-route seen maps include them, so the
+planner saw them too. The other 16 trained families were not built by raster_risers and are clean.
+
+**Why no check caught it.** The solid audit tests only that every raster step is covered by a box; an oversized box still covers its
+step. The seen-vs-physical check (seen_phys) passes because the phantom is in both the map and the physics. Nothing tested that a box
+stays within the part it was made from.
+
+**What it costs.** Phantom contacts are counted as obstacle bumps and penalised, so the robot was punished for walking normally on
+those stairs. It learned to plan around slabs the real stairs do not have (higher lifts, avoided footholds, hesitation), which is a
+self-made sim-to-real gap. The pool stored walks shaped around phantoms. Part of the weak real-stairs training score (0.55 -> about 0.48)
+may be phantoms rather than stair difficulty. About 2 % of goal routes, but concentrated on the stair skill closest to the official 20 cm
+stairs.
+
+**Fix (user, 2026-12-01: "get rid of that red slab artifact", "fix them").**
+- Eval, done on the desktop: a top edge steeper than 30 deg gets an upright box on its own cells (MAX_TILT). The button-3 slab is gone
+  (0 boxes over 30 deg, gates pass). The release is being re-scored on the fixed course; earlier 'ours' numbers are not directly
+  comparable.
+- The audit showed MAX_TILT is not enough: it removes only 24 of the 59 near-route phantoms. The rest are tall boxes along sloped
+  stringer and spiral edges tilted 30 deg or less.
+- Proper fix, in progress (ACP agent): clip every riser box to its source cells + 3 cm; re-import the training tiles into new files;
+  rebuild route_seen; a new permanent gate check in training (realism_gate) and eval (solid gate) that refuses any box reaching more
+  than 3 cm past its source cells. The current data must fail it and the fixed data pass. Switch as its own restart, on top of the
+  learning-rate change, as soon as it is verified.
+- The official-CAD apparatus (ours_v2) is built from CAD part boxes rather than raster-fitted risers, and has the same past-source check.
+
+Details: docs/FINDINGS.md, "Phantom obstacle at button 3".
+
+## 2026-12-02 Why the fine-tune did not learn to avoid 4x4 faces: the fine-tune limits (and what the night's planner changes showed)
+- Overnight (smpf_1gpu, 31,000 -> 34,500, single RTX 6000) every change was planner-side: per-step marks with bad steps at planner weight 0 (stance clauses only, user: strikes / grazes / trips all count), band (walk-score stance fault < 5 cm), marks on reference and harvested walks (86 % of planner samples had been unmarked), close-stance rule (toe < 5 cm at lift-off zeroes that stance), Part C (planner's 2nd choice at remembered bad spots, then >= 10 cm away). None moved the clean-step numbers: 4x4 walks with no contact 4.7 -> 5.3 %, toe on face 20.5 % both, stairs down/up unsafe 30/38 -> 29/41 %, success 49 -> 51 %. Part C alternatives 50.5 % clean vs 51.1 % top choice.
+- Side findings: low clearance (< 3 cm) does not predict bumps (84 vs 83 % contact); the swing-brush counter over-fires (~1/3 ordinary touchdowns, ~1/4 taps); every on-top landing seen (41) was an edge landing.
+- Comparison with s4x4 (the local run that learned to stop back and step over, 4/30 -> 30/30 in ~2,000 iterations): same approach terms, but s4x4 trained with LR 1e-4, target KL 0.02, entropy 0.006, no anchor, no std cap; the fine-tune since 2026-12-01 ran LR <= 2.5e-5 (sat at the cap, KL ~0.001), KL 0.004, clip 0.1, entropy 0.001, std capped at the release's, KL anchor 0.1 to the release. The tracker was held at the release, which walks into the faces.
+- 2026-12-02 12:04 UTC restart r9 from 34,500 with the limits loosened to s4x4's values (user go), all 4x4 + stair families kept, swing_brush off, Part C off. Detail and rollback rule: docs/FINDINGS.md entry of the same date.
+
+## 2026-12-02 Confirmed: loosening the fine-tune limits made the tracker stop bumping (within ~400 iterations)
+- r9 (12:04 UTC from 34,500; LR 1e-4, KL 0.02, entropy 0.006, clip 0.2, no std cap, no anchor): toe on the face before lift-off 0.19-0.21 (flat since 31,000) -> ~0.135; strikes per crossing ~0.32 -> ~0.19; trips ~0.18 -> ~0.155; foot stands where planned (exec minus plan toe gap -2.7 -> -0.8 cm); toe clearance mean 2.5 -> 4.5 cm; stairs-down far landings 0.85 -> 0.72. Running means at ~34,890.
+- The behaviour s4x4 learned (stop back, lift over) was blocked in the fine-tune by its own limits, not missing from the reward. User: "this could probably be the biggest mistake so far in the past two days". Full entry: docs/FINDINGS.md (same date, CONFIRMED).
