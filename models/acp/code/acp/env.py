@@ -524,7 +524,7 @@ class AcpEnv:
         c, s = torch.cos(heading), torch.sin(heading)
         wx = p[:, :1] + c[:, None] * gx - s[:, None] * gy
         wy = p[:, 1:2] + s[:, None] * gx + c[:, None] * gy
-        return (self.terrain.height(wx, wy, self.motion.clip_id[self.f]) - p[:, 2:3]).clamp(-2.0, 2.0)
+        return (self.terrain.height(wx, wy, self.motion.clip_id[self.f], seen=True) - p[:, 2:3]).clamp(-2.0, 2.0)   # seen: ACP_SEEN_FOOTMAX
 
     # ------------------------------------------------------------ resets
 
@@ -933,6 +933,8 @@ class AcpEnv:
             g_xy = (dist < GOAL_R3).float()
             if NT.SPEED_BAND:                                         # next_terms (5): smooth band, 1 on 0.3-0.5 m/s, 0 from 0.7
                 g_v = NT.speed_band(v_to, speed, d.goal_vmax[cid])
+                if NT.FT_R < 1.0:                                     # FT> finetune ramp: old step term -> band
+                    g_v = NT.FT_R * g_v + (1 - NT.FT_R) * ((v_to > V_MIN) & (speed <= d.goal_vmax[cid])).float()   # <FT
             else:
                 g_v = ((v_to > V_MIN) & (speed <= d.goal_vmax[cid])).float()
             last = self.g_wp >= d.goal_n[cid] - 1
@@ -956,6 +958,8 @@ class AcpEnv:
             if NT.GOAL_STAND_CAP:                                     # next_terms (7): at the final waypoint, at-goal rewards for 2 s of stable stand
                 pay, self.gc_s, self.gc_i = NT.stand_cap(self.gc_s, self.gc_i, gm & last, (g_h * g_psi) > 0.5, g_xy > 0.5)
                 self.cap_last = (gm & last & (g_xy > 0.5), pay)                         # preflight only
+                if NT.FT_R < 1.0:                                     # FT> finetune ramp: uncapped -> capped
+                    pay = NT.FT_R * pay + (1 - NT.FT_R)               # <FT
             # PAD>
             if pad_ is not None:                                      # stop phase: at-goal pay ends after 2 s of stable stand in the phase
                 pst_ = pad_.active() & (pad_.phase == PR.STOP)
@@ -976,6 +980,8 @@ class AcpEnv:
                 if NT.STABLE_MULT:                                    # next_terms (6b): progress and stand rewards x (0.5 + 0.5 s)
                     s_st = NT.stab_score(t_roll, t_pitch, w_t, torch.where(g_xy > 0.5, speed, v_lat.abs()))
                     mult = NT.stab_mult(s_st)
+                    if NT.FT_R < 1.0:                                 # FT> finetune ramp: x1 -> x(0.5 + 0.5 s)
+                        mult = NT.FT_R * mult + (1 - NT.FT_R)         # <FT
                 self.wq_last = (speed, v_to, t_roll, t_pitch, w_t, v_lat, gm & walking_)   # preflight only
             tg = dict(move2goal=((1 - g_xy) * g_v + g_xy * pay) * mult,
                       standatgoal=sag * pay * mult,
@@ -1095,7 +1101,7 @@ class AcpEnv:
                     for _t, _v in self.zones.app_raw.items():
                         tg["app_" + _t] = _v
                     G.update(self.app_w.weights(DT))
-            r = torch.where(gm, DT * sum(G[k] * x for k, x in tg.items()), r)
+            r = torch.where(gm, DT * sum(G[k] * NT.ft_w(k) * x for k, x in tg.items()), r)   # FT: ft_w = 1 unless ACP_FT_RAMP
             self.tg_last = tg                                         # raw goal terms of this step (preflight / diagnostics only)
             if self.zones is not None:
                 self.zones.add_reward(r, gm, self.g_fam)
@@ -1145,6 +1151,10 @@ class AcpEnv:
         # POOL>
         if POOL.Q_ON and self.paper_s3 and self.rec is not None:     # per-walk contact events and stability of the recorded envs
             self.rec.pool_step(*POOL.step_events(self, Fz, Fxy, c_meas, R, self.rec.n))
+            if POOL.QV2_ON and getattr(self, "pool_p2", None) is not None:   # v2 score parts (pool.step_events)
+                self.rec.pool_step2(self.pool_p2)
+                if POOL.PROBE_K:
+                    POOL.probe_step(self, Fz, Fxy)
         # <POOL
         clip = m.clip_id[f]
         timeout = (torch.where(gm, self.ep_step >= self.data.goal_T[clip], f >= m.clip_end[clip]) | bad) & ~term   # per-route time (data.goal_T; 750 by default)

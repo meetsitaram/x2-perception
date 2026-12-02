@@ -27,10 +27,12 @@ while true; do
   TARGS="--data ${DATA:-cfg/stage1_sets.json} --run $RUN --envs $ENVS --iters $ITERS --njmax ${NJMAX:-450} --resume ${EXTRA:-}"
   if [ "${ACP_NGPU:-1}" -gt 1 ]; then       # multi-GPU (acp/dist.py): ACP_NGPU=4 ACP_GPUS=0,1,2,3; --envs is then the total over the GPUs
     # the training flags go to the ranks in ACP_TRAIN_ARGS (torchrun's parser rejects "--run" as an ambiguous prefix of its options)
-    cd "$CODE" && OMNI_KIT_ACCEPT_EULA=YES PYTHONUNBUFFERED=1 ACP_RANK_LOG_DIR="$RUN" ACP_TRAIN_ARGS="$TARGS" \
-      "$(dirname "$PY")/torchrun" --standalone --nproc_per_node "$ACP_NGPU" --no-python bash "$CODE/ops/dist_rank.sh" "$PY" >> "$LOG" 2>&1 &
+    # exec: $! is torchrun itself, so a STOP / stall kill reaches it (2026-12-01: with "cd && ... &" the kill hit the subshell and
+    # left torchrun and its 8 ranks running outside any unit, ft1 smoke)
+    ( cd "$CODE" && exec env OMNI_KIT_ACCEPT_EULA=YES PYTHONUNBUFFERED=1 ACP_RANK_LOG_DIR="$RUN" ACP_TRAIN_ARGS="$TARGS" \
+      "$(dirname "$PY")/torchrun" --standalone --nproc_per_node "$ACP_NGPU" --no-python bash "$CODE/ops/dist_rank.sh" "$PY" >> "$LOG" 2>&1 ) &
   else
-    cd "$CODE" && OMNI_KIT_ACCEPT_EULA=YES PYTHONUNBUFFERED=1 "$PY" -m acp.train $TARGS >> "$LOG" 2>&1 &
+    ( cd "$CODE" && exec env OMNI_KIT_ACCEPT_EULA=YES PYTHONUNBUFFERED=1 "$PY" -m acp.train $TARGS >> "$LOG" 2>&1 ) &
   fi
   pid=$!
   started=$(date +%s)

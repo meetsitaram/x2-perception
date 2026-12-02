@@ -80,3 +80,46 @@ One place: agentic/config/nodes.local.json (git-ignored), read by agentic/script
 eval/node.sh and agentic/scripts/node_check.sh / sync_track_code.sh read nodes.local.json by node name; the dashboard heartbeats come
 over the shared filesystem. Desktop user services that hold an address in their own unit or script: fam-puller (~/.local/bin/fam_puller.sh,
 the 6000 node, outside the repo) - change it to `N=$(bash <repo>/agentic/scripts/node_addr.sh acp)` when it is next restarted.
+
+## Fine-tune (MODE=finetune) - the Nebius run of record from 2026-12-01
+User 2026-12-01: "I feel good about the model we trained so far ... It just needs last mile fine tuning"; then "Any fine tuning has to
+be delicate and minute alterations. I feel confident in all the features we added." So: stage 3 only, from the release training
+checkpoint s3_v2 23,000, every switch of ops/nebius_flags.env, and gentle settings. The fresh stage-1/2 path above is not used.
+
+Commands (node, as ubuntu; the coordinator starts the node):
+    CODE_FROM=<staged code + config/> MODE=finetune BASE=ft1 bash ops_g8/fresh_run.sh prepare
+    MODE=finetune BASE=ft1 bash <frozen>/ops_g8/fresh_run.sh smoke      # 8 ranks x 60 iterations, runs/smoke_ft1/smoke_report.txt
+    MODE=finetune BASE=ft1 bash <frozen>/ops_g8/fresh_run.sh start      # acp-s3_ft1 + acp-export-s3_ft1 + acp-ftscore-ft1
+    MODE=finetune BASE=ft1 bash <frozen>/ops_g8/fresh_run.sh status | stop
+Desktop: RUN_NAME=s3_ft1 NODE_EVAL=/mnt/filesystem-g4/tracks/acp/eval NODE_RUN=/mnt/filesystem-g4/tracks/acp/runs/s3_ft1 bash models/acp/code/ops/node_score_loop.sh
+
+- Init: runs/s3_v2/ckpt_023000.pt (else runs/s3_all8/forked_from_ckpt_023000.pt, or INIT=); prepare refuses unless iteration = 23,000
+  and sha256 = the desktop copy (dd3ab39c...; ALLOW_INIT_SHA=1 overrides). Copied to runs/finetune_<BASE>/init_ckpt_023000.pt (also the anchor).
+- Stage-3 args = s3_v2's (eta 1, anchor 19218, goal share 0.5, --s3-paper 1; s3_start carried, so no second warm-up) + --replay 8000000
+  --rec-envs 12000 --probe-envs 720 (POOL); 96,000 envs over 8 ranks; checkpoints and exports every 250; length FT_LEN 8,000 (23,000 -> 31,000).
+  Time: s3_all8 measured 6.75-7.0 s/it at 96k (5.0 s/it per rank on the 5090 smoke + sync) -> 8,000 x 6.5-7 s = 14.5-15.5 h; first export 23,250 after ~30 min.
+- Data (make_cfgs.py --finetune): ft_s3_v5u.json = stage3v5u (raster v5u, hmap_phys, wall_slots 373, goal tiles v5u = 19 families equal
+  shares, armfix) with ACP_SET_W_MULT pico1128:3,turn_place:3 baked into the weights (flags clear ACP_SET_W_MULT). ft_s3_mix.json = the
+  same with the reference half = v5u's own sets x 0.5 + harvested-motions/reference_all one set per family x 0.5 (FT_HARVEST), built only
+  when the harvest raster is v5u and it has props_goal_tiles; used when the realism gate passes it (MIX=0 forces v5u, MIX=1 requires the
+  mix). Choice in runs/finetune_<BASE>/cfg/ft_choice.txt. Why half: the release keeps the reference data it learned its style on (and the
+  armfix covers it); the harvest adds clean walks on every route of the 19 families.
+- Gentle settings (flags.env ACP_FT_*; acp/train.py and acp/next_terms.py FT blocks; all off when unset):
+  | setting | value | release / s3 run | why |
+  |---|---|---|---|
+  | target KL (adaptive LR) | 0.004 | 0.01 | smaller policy steps |
+  | actor LR ceiling | 1.25e-5 (floor 1e-5) | ended at 5.06e-5 | ~1/4 of the release's final LR |
+  | PPO policy clip | 0.1 | 0.2 | value clip unchanged |
+  | entropy coef | 0.001 | 0.002 | no std push |
+  | action std | capped at the release's (mean 0.222) per joint | free | no exploration bump |
+  | anchor | KL(pi || frozen release actor) on the reference envs, weight 0.1; ft/anchor_kl logged | none existed | built (about 20 lines) |
+  | new-term ramp | 0 -> 1 over 1,000 iterations from 23,000; ft/ramp logged | - | turn_head, turn_prog, arm_*, pad_turn, side_hit, zone, strike and every approach term (app_*, incl. toe-only / capped / descent) weighted x ramp; speed band, stability multiplier, stand cap blended old -> new; pad-route share and strike-perturbation probability x ramp |
+  | planner LR | 2.5e-5 -> 1e-4 with the ramp | 1e-4 | gentler planner updates first |
+  Not ramped: foot ring and box contact (physics, gate-enforced), turn_alt progress rule, route-adaptive sampling, pool batching.
+- Regression vs the release (ops_g8/fresh/ft_score.sh, unit acp-ftscore-<BASE>): the release pair and every export scored with the node
+  evalkit (score_g8.sh, STUDENTS=y3), eval_g8/ft_<BASE>/regression.md / .jsonl, REGRESSION flag when apparatus perfect maps drop more than
+  4 / 50 under the release on the same evalkit (desktop reference docs/EVAL.md 2026-11-30 late: 42 / 50). Flat speed / turn rate,
+  beams / stairs in the deploy sim: node_score_loop.sh on the desktop.
+- Smoke (8 x 60, ACP_FT_RAMP 30 there so new terms are at full weight by the end): ft_smoke_check.py prints s/it, peak memory, overflow /
+  traceback / drift / NaN, [ft] [pool] [pad] [resume] lines, ft/ramp, and PAD ADMITTED when planner/replay_pad_share > 0; then export.
+- CPU smoke on the desktop: ops_g8/fresh/ft_cpu_smoke.sh (2 gloo ranks, release ckpt, local ft_s3_v5u.json, export + deploy compat).

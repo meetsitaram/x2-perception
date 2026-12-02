@@ -48,6 +48,29 @@ import os
 
 from acp.approach_terms import _clip, _f, _is_torch, _where
 
+# FT> finetune ramp (ops_g8/fresh_run.sh MODE=finetune; user 2026-12-01: "Any fine tuning has to be delicate and minute alterations").
+# FT_R in [0, 1] is set by acp/train.py at every iteration: (it - ACP_FT_IT0) / ACP_FT_RAMP; stays 1.0 (no effect) when ACP_FT_RAMP is
+# unset. Terms new since the release (s3_v2 23,000) have their weight x FT_R (env.py goal-reward sum); the modifiers of old terms blend
+# old -> new by FT_R (speed band, stability multiplier, stand cap: env.py); pad-route share (pad_routes.py) and strike-perturbation
+# probability (zones.py) x FT_R. Not ramped: geometry / physics (foot ring, box contact), toe-only and turn_alt progress (inside terms).
+FT_RAMP = int(os.environ.get("ACP_FT_RAMP", "0") or 0)
+FT_IT0 = int(os.environ.get("ACP_FT_IT0", "0") or 0)
+FT_R = 1.0
+FT_NEW = ("turn_head", "turn_prog", "arm_style", "arm_pose", "arm_wall", "stable_walk", "pad_turn", "side_hit", "zone", "strike")
+
+
+def ft_set(it):
+    """Called by train.py once per iteration (same value on every rank: it is the global iteration)."""
+    global FT_R
+    FT_R = 1.0 if FT_RAMP <= 0 else min(1.0, max(0.0, (it - FT_IT0) / FT_RAMP))
+    return FT_R
+
+
+def ft_w(k):
+    """Ramp factor of goal-reward term k (new terms and every approach term app_*)."""
+    return FT_R if (k in FT_NEW or k.startswith("app_")) else 1.0
+# <FT
+
 TOE_ONLY = os.environ.get("ACP_TOE_ONLY", "0") == "1"
 CAP_ON = os.environ.get("ACP_APP_CAP", "0") == "1"
 TURN_HEAD = os.environ.get("ACP_TURN_HEAD", "0") == "1"

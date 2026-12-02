@@ -237,7 +237,8 @@ class PadState:
     def reset(self, ids, eligible, wp, nwp, p, yaw):
         """ids (n,), eligible (n,) bool, waypoints (n, W, 5), count (n,), spawn position (n, 3), yaw (n,). Draws the pad flag."""
         n = len(ids)
-        m = eligible & (torch.rand(n, device=self.dev, generator=self.gen) < SHARE)
+        from acp import next_terms as _NT                            # FT> finetune ramp: share x FT_R (1.0 without ACP_FT_RAMP) <FT
+        m = eligible & (torch.rand(n, device=self.dev, generator=self.gen) < SHARE * _NT.FT_R)
         self.mask[ids] = m
         pts, cum, npt, ssh = polyline(p, wp, nwp)
         self.pts[ids], self.cum[ids], self.npt[ids], self.ssh[ids], self.nwp[ids] = pts, cum, npt, ssh, nwp

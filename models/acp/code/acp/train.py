@@ -25,6 +25,7 @@ from acp import prof as PROF
 from acp import arms as ARMS
 from acp import dist as D                  # multi-GPU switch ACP_DIST=1 (acp/dist.py); off: every D call is the old expression
 from acp import zones as ZONES
+from acp import next_terms as NT          # FT> finetune ramp state (ACP_FT_RAMP; off: FT_R = 1) <FT
 # POOL>
 from acp import pool as POOL               # planner pool redesign ACP_POOL_Q / _BATCH / _ARCHIVE (acp/pool.py); off: old code path
 # <POOL
@@ -175,6 +176,19 @@ def main():
     D.init()
     dev = torch.device(args.device)
     target_kl, ent = {1: (TARGET_KL, ENT), 2: (0.01, 0.005), 3: (0.01, 0.002)}[args.stage]   # Table S6
+    # FT> finetune switches (ops_g8/fresh_run.sh MODE=finetune; user 2026-12-01: "delicate and minute alterations"). Unset = unchanged.
+    #   ACP_FT_KL / ACP_FT_ENT / ACP_FT_CLIP: target KL, entropy coefficient, PPO policy clip (value clip stays CLIP)
+    #   ACP_FT_LR_MAX: ceiling of the adaptive actor LR;  ACP_FT_STD_CAP=1: action std never above the anchor's (or the start's)
+    #   ACP_FT_ANCHOR_CKPT + ACP_FT_ANCHOR_W: KL(pi || frozen release actor) on the reference envs, weight W, added to the actor loss
+    #   ACP_FT_PLR0: planner LR at the ramp start, linear to its own LR (1e-4, Table S5) at FT_R = 1
+    _fe = os.environ.get
+    target_kl = float(_fe("ACP_FT_KL") or target_kl); ent = float(_fe("ACP_FT_ENT") or ent)
+    clip = float(_fe("ACP_FT_CLIP") or CLIP); ft_lr_max = float(_fe("ACP_FT_LR_MAX") or 0)
+    ft_std_cap = _fe("ACP_FT_STD_CAP") == "1"; ft_anchor_w = float(_fe("ACP_FT_ANCHOR_W") or 0); ft_plr0 = float(_fe("ACP_FT_PLR0") or 0)
+    if NT.FT_RAMP or ft_lr_max or ft_anchor_w or _fe("ACP_FT_KL"):
+        print(f"[ft] target_kl {target_kl} ent {ent} clip {clip} lr_max {ft_lr_max or 'off'} std_cap {ft_std_cap} anchor_w {ft_anchor_w} "
+              f"plr0 {ft_plr0 or 'off'} ramp {NT.FT_RAMP} from it {NT.FT_IT0}", flush=True)
+    # <FT
     torch.manual_seed(D.seed(args.seed))
     os.makedirs(args.run, exist_ok=True)
     data = Dataset(args.data, dev, cache=os.path.join(os.path.dirname(args.data), "labels_" + os.path.basename(args.data) + ".pt"))
@@ -259,8 +273,12 @@ def main():
             if POOL.Q_ON:                                        # per-route quality key, rank weights, target weights
                 print(f"[pool] ACP_POOL_Q on: per-route Q = contacts + 0.2 x instability, keep {replay.keep} walks per route, "
                       f"sampling 2^-rank within a route, targets near contact events x{POOL.EV_W}", flush=True)
+                if POOL.META_ON:
+                    print(f"[pool] planner feedback: admit {'age (band ' + str(POOL.NEAR) + ' / same bucket)' if POOL.ADMIT_AGE else 'best'}, "
+                          f"newest slot {int(POOL.NEWEST)}, rebalance {int(POOL.REBAL)}, score {'v2 ' + str(POOL.PQ_W) if POOL.QV2_ON else 'v1'}, "
+                          f"weights {POOL.WMODE} (beta {POOL.BETA}, clip {POOL.ADV_CLIP})", flush=True)
                 if POOL.ARCHIVE_ON:
-                    pool_arch = POOL.RouteArchive(os.path.join(args.run, "pool_archive"), D.rank, D.world, clip_type, dev)
+                    pool_arch =POOL.RouteArchive(os.path.join(args.run, "pool_archive"), D.rank, D.world, clip_type, dev)
                     nl = pool_arch.load()
                     print(f"[pool] ACP_POOL_ARCHIVE on: best {POOL.ARCH_K} walks per route, rank-local, {nl} walks loaded "
                           f"({pool_arch.size} samples), archive share of planner samples {POOL.ARCH_SHARE}", flush=True)
@@ -389,12 +407,47 @@ def main():
     if POOL.ARCHIVE_ON and pool_arch is None:
         print("[pool] ACP_POOL_ARCHIVE needs ACP_POOL_Q and the stage-3 paper buffer: archive off", flush=True)
     # <POOL
+    # FT> frozen release actor (anchor) and the std ceiling; LR ceiling applied to the resumed LR
+    ft_ref, ft_lstd = None, None
+    if ft_anchor_w > 0 or ft_std_cap:
+        import copy as _copy
+        ft_ref = _copy.deepcopy(ac)
+        if _fe("ACP_FT_ANCHOR_CKPT"):
+            _rs = torch.load(_fe("ACP_FT_ANCHOR_CKPT"), map_location=dev, weights_only=False)["model"]
+            for key, nm, dim in (("actor", "an", env.actor_dim), ("critic", "cn", env.critic_dim)):
+                pad = ARMS.widen(_rs, key, dim)
+                if pad:
+                    _rs[nm + ".mean"] = torch.cat((_rs[nm + ".mean"], torch.zeros(pad, device=dev))); _rs[nm + ".var"] = torch.cat((_rs[nm + ".var"], torch.ones(pad, device=dev)))
+            ft_ref.load_state_dict(_rs)
+        elif ft_anchor_w > 0:
+            raise SystemExit("ACP_FT_ANCHOR_W needs ACP_FT_ANCHOR_CKPT (the release checkpoint; a resume must not re-anchor on itself)")
+        for _p in ft_ref.parameters():
+            _p.requires_grad_(False)
+        ft_lstd = ft_ref.log_std.detach().clone()
+        print(f"[ft] anchor {_fe('ACP_FT_ANCHOR_CKPT') or '(start weights)'}: std {float(ft_lstd.exp().mean()):.4f}", flush=True)
+    if ft_lr_max:
+        lr = min(lr, ft_lr_max)
+    ft_akl = []
+    # <FT
     for it in range(it0, args.iters):
         _pt0 = PROF.begin(it)
+        NT.ft_set(it)                                            # FT: ramp factor (1.0 unless ACP_FT_RAMP)
+        if popt is not None and ft_plr0 > 0:                     # FT: gentle planner updates at the start
+            for gp in popt.param_groups:
+                gp["lr"] = ft_plr0 + (1e-4 - ft_plr0) * NT.FT_R
         # POOL>
+        if (POOL.META_ON or POOL.QV2_ON) and getattr(replay, "it_now", None) is not None:
+            replay.it_now = it                                    # age stamp of the walks flushed this iteration
+            env.pool_it = it                                      # (probe / walk log stamps)
         if (env.pool_batch is not None or pool_arch is not None) and POOL.rotation_due(it, it0):
             if pool_arch is not None and it > it0:                # save each route's best walks before the batch changes
+                if POOL.META_ON or POOL.QV2_ON:                   # per-rotation counters (deltas) + direct table counts
+                    if not hasattr(pool_arch, "_rl_it"):
+                        pool_arch._rl_it = it0
+                    POOL.rot_log_begin(replay, pool_arch)
                 pool_arch.merge(replay); pool_arch.save()
+                if POOL.META_ON or POOL.QV2_ON:
+                    POOL.rot_log_end(replay, pool_arch, it)
             if env.pool_batch is not None:
                 env.pool_batch.rotate(it // POOL.ROTATE)
         # <POOL
@@ -519,6 +572,7 @@ def main():
         warm = args.stage == 3 and (it - s3_start) < args.s3_warmup
         vgl = []
         kls, vls, pls = [], [], []
+        ft_akl.clear()                                            # FT
         for _ in range(EPOCHS):
             perm = torch.randperm(B, device=dev)
             for mb in perm.chunk(MINIBATCHES):
@@ -530,18 +584,18 @@ def main():
                     kl = (torch.log(dist.stddev / s0) + (s0**2 + (mu0 - dist.mean) ** 2) / (2 * dist.stddev**2) - 0.5).sum(-1).mean()
                     kl = D.mean(kl)                               # multi-GPU: the adaptive LR sees the global KL
                     if kl > 2 * target_kl:
-                        lr = max(1e-5, lr / 1.5)
+                        lr = max(min(1e-5, ft_lr_max or 1e-5), lr / 1.5)
                     elif kl < target_kl / 2 and kl > 0:
-                        lr = min(1e-2, lr * 1.5)
+                        lr = min(ft_lr_max or 1e-2, lr * 1.5)       # FT: ceiling ACP_FT_LR_MAX
                     for gp in opt.param_groups:
                         gp["lr"] = lr
                 ratio = (logp - flat["logp"][mb]).exp()
                 a_ = adv_f[mb]
                 pw = torch.ones_like(a_) if not warm else (~gm_f[mb]).float()   # warm-up: goal samples out of the actor loss
                 if warm:                                          # stage-3 warm-up: goal samples out of the actor loss
-                    pl_ = -(torch.min(ratio * a_, ratio.clamp(1 - CLIP, 1 + CLIP) * a_) * pw).sum() / D.count(pw.sum()).clamp(min=1.0)
+                    pl_ = -(torch.min(ratio * a_, ratio.clamp(1 - clip, 1 + clip) * a_) * pw).sum() / D.count(pw.sum()).clamp(min=1.0)
                 else:                                             # stages 1, 2 (unchanged) and stage 3 after the warm-up
-                    pl_ = -torch.min(ratio * a_, ratio.clamp(1 - CLIP, 1 + CLIP) * a_).mean()
+                    pl_ = -torch.min(ratio * a_, ratio.clamp(1 - clip, 1 + clip) * a_).mean()
                 v0 = flat["v"][mb]
                 if args.stage == 3:
                     g_ = gm_f[mb]
@@ -557,6 +611,15 @@ def main():
                 else:
                     vl, vlg = vle.mean(), 0.0
                 loss = (pl_ + VCOEF * (vl + vlg) if args.stage == 3 else pl_ + VCOEF * vl) - ent * dist.entropy().sum(-1).mean()
+                if ft_anchor_w > 0:                               # FT> KL(pi || release) on the reference envs (goal envs free)
+                    with torch.no_grad():
+                        ao_ = flat["ao"][mb]; mr_ = ft_ref.actor(ft_ref.an(ao_)); sr_ = ft_ref.log_std.exp()
+                    sd_ = dist.stddev
+                    akl = (torch.log(sr_ / sd_) + (sd_ ** 2 + (dist.mean - mr_) ** 2) / (2 * sr_ ** 2) - 0.5).sum(-1)
+                    rm_ = (~gm_f[mb]).float() if args.stage == 3 else torch.ones_like(akl)
+                    akl = (akl * rm_).sum() / D.count(rm_.sum()).clamp(min=1.0)
+                    loss = loss + ft_anchor_w * akl
+                    ft_akl.append(akl.detach())                   # <FT
                 opt.zero_grad(set_to_none=True)
                 if vopt is not None:
                     vopt.zero_grad(set_to_none=True)
@@ -564,6 +627,9 @@ def main():
                 D.allreduce_grads(list(ac.parameters()) + (list(vfs.parameters()) if vfs is not None else []))
                 nn.utils.clip_grad_norm_(ac.parameters(), GRADNORM)
                 opt.step()
+                if ft_std_cap:                                    # FT: no std growth above the release's
+                    with torch.no_grad():
+                        ac.log_std.copy_(torch.minimum(ac.log_std, ft_lstd))
                 if vopt is not None:
                     nn.utils.clip_grad_norm_(vfs.parameters(), GRADNORM)
                     vopt.step()
@@ -723,7 +789,7 @@ def main():
                      "end/term_diverged": round(fa["bad"] / dn, 4),
                      "csi/phase_mean": round(float(env.phase.mean()), 4), "csi/phase_p10": round(float(env.phase.quantile(0.1)), 3),
                      "csi/phase_p50": round(float(env.phase.quantile(0.5)), 3), "csi/phase_p90": round(float(env.phase.quantile(0.9)), 3),
-                     "ppo/lr": lr, "ppo/kl": round(float(torch.stack(kls).mean()), 5), "ppo/value_loss": round(float(torch.stack(vls).mean()), 5),
+                     "ppo/lr": lr, "ft/ramp": round(NT.FT_R, 4), "ft/anchor_kl": round(float(torch.stack(ft_akl).mean()), 5) if ft_akl else 0.0, "ppo/kl": round(float(torch.stack(kls).mean()), 5), "ppo/value_loss": round(float(torch.stack(vls).mean()), 5),
                      "ppo/policy_loss": round(float(torch.stack(pls).mean()), 5), "ppo/action_std": round(float(ac.log_std.exp().mean()), 4),
                      "ppo/value_mean": round(float(buf["v"].mean()), 4), "ppo/return_mean": round(float(ret.mean()), 4)})
         for i in range(nset):
@@ -747,6 +813,29 @@ def main():
                              "pool/instability_mean": round(float(plg_[3]) / nw_, 4), "pool/routes_in_replay": len(replay.tile_eps)})
                 if pool_arch is not None:
                     mrow.update({"pool/" + k: v for k, v in pool_arch.stats.items()})
+                p2l_ = getattr(env.rec, "p2log", None)
+                if p2l_:                                                  # ACP_POOL_QV2: per-walk score parts, means over pushed walks
+                    n2_ = max(float(p2l_.get("n", 0)), 1.0)
+                    mrow.update({"pool/" + k + "_mean": round(v / n2_, 4) for k, v in p2l_.items() if k != "n"})
+                    t_ = lambda k: float(p2l_.get("n_" + k, 0.0))           # since process start (as pool/*): toe with toe, stair landings
+                    if t_("pe_toe_n") > 0:
+                        a_, b_ = t_("pe_plan_toe") / t_("pe_toe_n"), t_("pe_exec_toe") / t_("pe_toe_n")
+                        mrow.update({"approach/plan_toe_gap": round(a_, 4), "approach/exec_toe_gap": round(b_, 4), "approach/exec_minus_plan_toe_gap": round(b_ - a_, 4)})
+                    for d_, nm_ in (("sd", "down"), ("su", "up")):
+                        nd_ = t_(d_ + "_n")
+                        if nd_ > 0:
+                            mrow.update({f"stairs/{nm_}_landings": int(nd_), f"stairs/{nm_}_heel_exec_mean": round(t_(d_ + "_heel_exec") / nd_, 4),
+                                         f"stairs/{nm_}_heel_plan_mean": round(t_(d_ + "_heel_plan") / nd_, 4), f"stairs/{nm_}_toe_exec_mean": round(t_(d_ + "_toe_exec") / nd_, 4),
+                                         f"stairs/{nm_}_toe_plan_mean": round(t_(d_ + "_toe_plan") / nd_, 4), f"stairs/{nm_}_yaw_mean_deg": round(t_(d_ + "_yaw") / nd_, 2),
+                                         f"stairs/{nm_}_run_mean": round(t_(d_ + "_run") / nd_, 4), f"stairs/{nm_}_unsafe_exec_share": round(t_(d_ + "_unsafe_exec") / nd_, 4),
+                                         f"stairs/{nm_}_unsafe_plan_share": round(t_(d_ + "_unsafe_plan") / nd_, 4), f"stairs/{nm_}_narrow_share": round(t_(d_ + "_narrow_n") / nd_, 4)})
+                            if t_(d_ + "_narrow_n") > 0:
+                                mrow[f"stairs/{nm_}_narrow_unsafe_exec_share"] = round(t_(d_ + "_narrow_unsafe_exec") / t_(d_ + "_narrow_n"), 4)
+                if getattr(pool_arch, "rot_log", None):                   # the last rotation's counts (not cumulative)
+                    mrow.update({"pool/rot_" + k: v for k, v in pool_arch.rot_log.items()})
+                if POOL.META_ON and replay.eq:                            # age of the kept walks (iterations)
+                    bn_ = torch.tensor([float(m_["born"]) for m_ in replay.eq.values()])
+                    mrow["pool/replay_age_median"] = round(float((it - bn_[bn_ >= 0]).median()), 1) if bool((bn_ >= 0).any()) else -1
                 if env.pool_batch is not None:
                     mrow.update({"pool/batch_" + k: v for k, v in env.pool_batch.stats.items()})
             # <POOL

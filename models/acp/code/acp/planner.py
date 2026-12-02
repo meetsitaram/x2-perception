@@ -244,6 +244,11 @@ class TileReplay(Replay):
             present = int((self.tile_cnt > 0).sum()) + int(self.tile_cnt[k] == 0)
             if mine and self.tile_cnt[k] + n > self.cap / present:
                 worst = max(mine, key=lambda e: self.eps[e][1])
+                # POOL>
+                v_age = self._full_victim_age(mine, q)                        # ACP_POOL_ADMIT=age: a near-tie replaces the oldest
+                if v_age is not None:
+                    self._evict(v_age, freed); continue
+                # <POOL
                 if self.eps[worst][1] <= q:
                     return None                                               # not better than this tile's worst: dropped
                 self._evict(worst, freed)
@@ -257,6 +262,11 @@ class TileReplay(Replay):
         self.eps[eid] = (k, float(q), sl); self.tile_eps.setdefault(k, []).append(eid); self.tile_cnt[k] += n
         return sl
 
+    # POOL>
+    def _full_victim_age(self, mine, q):
+        """The tile is at its share: a kept episode the new one replaces by age (QTileReplay, ACP_POOL_ADMIT=age), or None = the paper rule."""
+        return None
+    # <POOL
     def push_episodes(self, hist, scan, goal, pos, occ, clip, e, q):
         """Samples sorted by episode index e (0..m-1, as Recorder.flush gives them); q (m,) quality per episode (lower = better)."""
         if hist.shape[0] == 0:
@@ -278,6 +288,9 @@ class TileReplay(Replay):
                 self.stats["pad_dropped"] = self.stats.get("pad_dropped", 0) + 1    # pad samples would exceed their share of the buffer
                 continue
             # <PAD
+            # POOL>
+            self._j = int(j)                                                  # episode index for QTileReplay's Q / age
+            # <POOL
             sl = self._alloc(int(cnt[j]), k, q_c[j], freed)
             if sl is None:
                 self.stats["dropped"] += 1; continue
@@ -352,24 +365,69 @@ class QTileReplay(TileReplay):
         self.dirty = set()
         self._tw_in = None
         self.stats.update(q_drop_route=0)
+        self.eq = {}                                                 # episode id -> dict(Q, born, k1, v2) (ages / Q, 2026-12-01)
+        self.it_now = -1                                             # training iteration (train.py), the walks' age stamp
+        self._qin = None
+        self.q_next = None                                           # (m,) Q and v1 keys of the next push (Recorder.flush)
 
     def _evict(self, eid, freed):
         self.dirty.add(self.eps[eid][0])
+        self.eq.pop(eid, None)
         super()._evict(eid, freed)
+
+    def _victim(self, mine, q, full_rule):
+        """The kept walk the new one (key q) replaces, or None (dropped). Default: the worst, if the new one is better. ACP_POOL_ADMIT=age:
+        within the noise band of the worst (POOL.in_band) the oldest walk other than the route's best goes instead."""
+        worst = max(mine, key=lambda e: self.eps[e][1])
+        if POOL.ADMIT_AGE and self._qin is not None:
+            Qn = self._qin[0][self._j]
+            if POOL.in_band(q, Qn, self.eps[worst][1], self.eq.get(worst, {}).get("Q", POOL.key_to_Q(self.eps[worst][1]))):
+                best = min(mine, key=lambda e: self.eps[e][1])
+                old = min((e for e in mine if e != best), key=lambda e: (self.eq.get(e, {}).get("born", -1), e), default=None)
+                if old is not None:
+                    self.stats["q_admit_age"] = self.stats.get("q_admit_age", 0) + 1
+                    return old
+        if self.eps[worst][1] <= q:
+            return None
+        self.stats["q_admit_better"] = self.stats.get("q_admit_better", 0) + 1
+        return worst
+
+    def _full_victim_age(self, mine, q):
+        """ACP_POOL_ADMIT=age at the tile-share rule: the oldest non-best walk when the new one is in the noise band of the worst."""
+        if not POOL.ADMIT_AGE or self._qin is None:
+            return None
+        worst = max(mine, key=lambda e: self.eps[e][1])
+        if not POOL.in_band(q, self._qin[0][self._j], self.eps[worst][1], self.eq.get(worst, {}).get("Q", POOL.key_to_Q(self.eps[worst][1]))):
+            return None
+        best = min(mine, key=lambda e: self.eps[e][1])
+        old = min((e for e in mine if e != best), key=lambda e: (self.eq.get(e, {}).get("born", -1), e), default=None)
+        if old is not None:
+            self.stats["q_admit_age"] = self.stats.get("q_admit_age", 0) + 1
+        return old
 
     def _alloc(self, n, k, q, freed):
         if n > self.cap:
             return None
         mine = self.tile_eps.get(k)
         if mine and len(mine) >= self.keep:                          # the route is full: only a better walk enters
-            worst = max(mine, key=lambda e: self.eps[e][1])
-            if self.eps[worst][1] <= q:
-                self.stats["q_drop_route"] += 1
-                return None
-            self._evict(worst, freed)
+            if POOL.META_ON:
+                v = self._victim(mine, q, False)
+                if v is None:
+                    self.stats["q_drop_route"] += 1
+                    return None
+                self._evict(v, freed)
+            else:
+                worst = max(mine, key=lambda e: self.eps[e][1])
+                if self.eps[worst][1] <= q:
+                    self.stats["q_drop_route"] += 1
+                    return None
+                self._evict(worst, freed)
         sl = super()._alloc(n, k, q, freed)
         if sl is not None:
             self.dirty.add(k)
+            if POOL.META_ON:
+                Q_, k1_ = (self._qin[0][self._j], self._qin[1][self._j]) if self._qin is not None else (POOL.key_to_Q(q), q)
+                self.eq[self.next_id - 1] = dict(Q=float(Q_), born=int(self.it_now), k1=float(k1_), v2=bool(POOL.QV2_ON))
         return sl
 
     def push_episodes(self, hist, scan, goal, pos, occ, clip, e, q, tw=None):
@@ -377,8 +435,11 @@ class QTileReplay(TileReplay):
             tw = getattr(self, "tw_next", None)
         self.tw_next = None
         self._tw_in = tw
+        qn, self.q_next = self.q_next, None
+        self._qin = (qn[0].float().cpu().numpy(), qn[1].float().cpu().numpy()) if qn is not None else None
         super().push_episodes(hist, scan, goal, pos, occ, clip, e, q)
         self._tw_in = None
+        self._qin = None
         self._reweight()
 
     def _pool_write(self, s, d):
@@ -391,7 +452,10 @@ class QTileReplay(TileReplay):
             eids = self.tile_eps.get(k) or []
             if not eids:
                 continue
-            _, w = POOL.rank_weights([self.eps[e][1] for e in eids])
+            if POOL.WMODE != "rank":
+                w = POOL.walk_weights([self.eps[e][1] for e in eids], [self.eq.get(e, {}).get("Q", POOL.key_to_Q(self.eps[e][1])) for e in eids])
+            else:
+                _, w = POOL.rank_weights([self.eps[e][1] for e in eids])
             for e, wr in zip(eids, w):
                 s_ = self.eps[e][2]
                 sl.append(s_); val.append(np.full(len(s_), wr / len(s_)))
@@ -428,7 +492,10 @@ class Recorder:
 
     def __init__(self, n, hist_dim, dev, every=2):
         self.n, self.every, self.dev = n, every, dev
-        K = self.MAXT // every
+        # ceil, not floor (2026-12-01 crash fix, docs/FINDINGS.md "s3_ft1 trainer crashes"): with ACP_REC_MAXT=auto MAXT is the longest goal
+        # episode (3371 steps on v5u, odd), and a recorded episode reaching step MAXT - 1 (even, so a history slot) wrote slot
+        # (MAXT - 1) // every = MAXT // every: one past the end -> CUDA device-side assert (index out of bounds) hours into the run
+        K = self.K = -(-self.MAXT // every)
         self.hist = torch.zeros(n, K, hist_dim, dtype=torch.half, device=dev)
         self.scan = torch.zeros(n, K, NP, dtype=torch.half, device=dev)
         self.goal = torch.zeros(n, K, 3, device=dev)
@@ -452,6 +519,9 @@ class Recorder:
             self.pev = torch.zeros(n, self.MAXT, dtype=torch.bool, device=dev)
             self.pst = torch.zeros(n, self.MAXT, 3, dtype=torch.half, device=dev)
             self.plog = torch.zeros(4, device=dev)                     # walks, sum Q, sum C, sum S (pushed walks)
+            if POOL.QV2_ON:                                            # 2026-12-01: per-walk parts of the v2 score (POOL.PQ_PARTS)
+                self.p2 = torch.zeros(n, len(POOL.PQ_PARTS), device=dev)
+                self.p2log = {}                                        # name -> sum over pushed walks; "n" = walks
         # <POOL
 
     def start(self, ids, clip=None, d0=None):
@@ -467,6 +537,8 @@ class Recorder:
         if getattr(self, "pq", False):
             self.pc[ids], self.pfh[ids], self.ppoor[ids] = 0.0, 0.0, 0.0
             self.pev[ids] = False
+            if getattr(self, "p2", None) is not None:
+                self.p2[ids] = 0.0
         # <POOL
     # POOL>
 
@@ -482,6 +554,11 @@ class Recorder:
             self.pev[i, t] = hit[i]; self.pst[i, t] = rpr[i].half()
     # <POOL
 
+    # POOL>
+    def pool_step2(self, p):
+        """ACP_POOL_QV2: (n, len(PQ_PARTS)) per-step parts (pool.step_events -> env.pool_p2) added to the episodes being recorded."""
+        self.p2 += p * (self.state == 1).float().unsqueeze(-1)
+    # <POOL
     def add_work(self, w):
         """w: (n,) positive mechanical work of this control step; added to the episodes being recorded."""
         self.work += w * (self.state == 1).float()
@@ -501,7 +578,7 @@ class Recorder:
         self.c[i, t] = env.c_prev[:n][i]
         self.pts[i, t] = env.data.body_points(tuple(x[:n][i] for x in S))[0]
         self.root[i, t] = torch.cat((p, torch.atan2(R[:, 1, 0], R[:, 0, 0]).unsqueeze(-1)), -1)
-        ev = (t % self.every) == 0
+        ev = ((t % self.every) == 0) & (t // self.every < self.K)        # guard: never a slot past the end (see __init__)
         j, k = i[ev], t[ev] // self.every
         self.hist[j, k] = env.hist[:n][j].flatten(1).half()
         self.scan[j, k], self.goal[j, k] = scan17[:n][j].half(), goal[:n][j]
@@ -561,8 +638,28 @@ class Recorder:
             # <PAD
             # POOL>
             if pool_q:                                                       # per-route quality key (lower = better), target weights
+                wpm_ = q
                 q, Q, S = POOL.walk_quality(self.pc[i], self.pst[i, :T], self.root[i, :T], ln, self.pfh[i], self.ppoor[i], q)
                 self.plog += torch.stack((torch.tensor(float(len(i)), device=self.dev), Q.sum(), self.pc[i].sum(), S.sum()))
+                k1 = q
+                if getattr(self, "p2", None) is not None:                    # ACP_POOL_QV2: reward-aligned key replaces the v1 key
+                    Tf = int(self.len[i].max())
+                    giant, med, nst = POOL.step_lengths(self.c[i, :T], self.pts[i, :T], self.root[i, :T], ln)
+                    stand = POOL.stand_unstable(self.pst[i, :Tf], self.root[i, :Tf], torch.where(self.cut[i] >= 0, self.cut[i], -1), self.len[i])
+                    q2, Q2, parts = POOL.walk_quality_v2(self.p2[i], S, giant, stand, wpm_)
+                    if POOL.QV2_RANK:
+                        q, Q = q2, Q2
+                    lg = self.p2log
+                    lg["n"] = lg.get("n", 0) + len(i)
+                    for nm, v in parts.items():
+                        lg["q_" + nm] = lg.get("q_" + nm, 0.0) + float(v.sum())
+                    for j_, nm in enumerate(POOL.PQ_PARTS):
+                        lg["n_" + nm] = lg.get("n_" + nm, 0.0) + float(self.p2[i, j_].sum())
+                    POOL.walk_log(self, i, Q, k1, Q2, q2, giant, stand, wpm_, ln, replay)
+                    lg["q2"] = lg.get("q2", 0.0) + float(Q2.sum()); lg["n_giant"] = lg.get("n_giant", 0.0) + float(giant.sum())
+                    lg["step_median"] = lg.get("step_median", 0.0) + float(med.sum())
+                if POOL.META_ON:
+                    replay.q_next = (Q, k1)
                 replay.tw_next = lw.transpose(0, 1)[e, k]                     # read by QTileReplay.push_episodes (as pad_next)
             # <POOL
             replay.push_episodes(*args, e, q)

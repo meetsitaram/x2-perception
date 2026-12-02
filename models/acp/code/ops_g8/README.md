@@ -9,3 +9,5 @@ Copies of the node-side scripts in /mnt/filesystem-g4/tracks/acp/ops_g8/ (the no
 - route_eval.py: probe_routes_perfect.py with ROUTE_ADAPTER and a 64 GB worker cap; routes_plan_4x4_stairs.json: the 126-route subset.
 - memcap.py: the eval kit's eval/memcap.py with the cap from MEMCAP_GB (torch cu128 deadlocks MuJoCo compile under the 6 GB cap).
 - runs.txt: GPU -> run (G0 fixed reference).
+- fresh_run.sh + fresh/ (2026-11-30 late, LAUNCH agent): the Nebius fresh run from random weights, stage 1 -> 2 -> 3 as one 8-rank
+  data-parallel run (prepare / smoke / start / status / stop; stage chain, cfgs, gate, export loop, deploy compat test): fresh/README.md.

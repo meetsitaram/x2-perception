@@ -15,8 +15,11 @@ OK = []
 HERE = os.path.dirname(os.path.abspath(__file__))
 # sha256 of env.py / planner.py / next_terms.py as they were before the pad blocks (2026-11-30 late). If someone changes these files
 # outside the PAD blocks, recompute: the stripped file must still be the code that runs with ACP_PAD_ROUTES unset.
-BASE = {"env.py": "d28ff5be24e7d3ecd5534d9e2a6e1edd488fe272cf4febcf2a70b61b33dae063",
-        "planner.py": "2cf68fed24f22b676ebe868a17b62aea01d909cdc4b4b70b90ea0c966f39334d"}
+# 2026-12-01: env.py recomputed after the FT (finetune ramp) lines, which are no-ops without ACP_FT_RAMP (acp/ft_test.py).
+# 2026-12-01 (restart package): env.py recomputed after _scan_inner's seen=True (a no-op without ACP_SEEN_FOOTMAX, acp/seen_footmax_test.py),
+# planner.py after the Recorder slot fix (crash fix, acp/crash_fix_test.py).
+BASE = {"env.py": "293bf427ace1e4959cbb9d1937ecd01bbe40a1f8b129760766d64466845e8f86",
+        "planner.py": "8d309f3fcb7ba507f9e303ba19d6b8d371032c6fff79c9036bf850fd7ed45de6"}
 
 
 def check(name, ok, info=""):

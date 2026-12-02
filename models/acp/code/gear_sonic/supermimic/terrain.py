@@ -27,6 +27,7 @@ them and with nothing else.
 from __future__ import annotations
 
 import json
+import os
 
 import torch
 
@@ -34,6 +35,13 @@ SCAN_NX, SCAN_NY = 9, 7
 SCAN_X0, SCAN_X, SCAN_Y = -0.2, 0.1, 0.1          # m: first row 0.2 m behind, 0.1 m apart, 0.6 m wide
 SCAN_DIM = SCAN_NX * SCAN_NY
 PARK_Z = -20.0                                    # m: where an unused slot sits
+# Seen height = max over the map cell's footprint (ACP_SEEN_FOOTMAX=1; coordinator / user 2026-12-01, docs/FINDINGS.md "How the fine-tune
+# fails at apparatus button 3": a 2 cm board 0.37 m high beside a station showed in the planner map in ~70 % of frames and in the tracker
+# scan in 25-50 %, because heights were sampled at cell centres; the knee then hit it). Both maps are 10 cm grids, so a seen query
+# (height(..., seen=True): the tracker scan, the planner / critic map) grows every box by SEEN_GROW = 5 cm in its horizontal axes (the
+# box covers the point's 10 cm cell) and reads the route patch's "seen" copy (acp/route_seen.py: boxes grown the same, physics raster
+# max-pooled over 3 x 3 cells). Non-seen queries (foot targets, ground under the feet, rewards) are unchanged. Off: identical to before.
+SEEN_GROW = 0.05 if os.environ.get("ACP_SEEN_FOOTMAX", "0") == "1" else 0.0
 TERRAIN_BIT = 2                                   # conaffinity bit of props and the heightfield (see the module doc)
 
 
@@ -148,6 +156,42 @@ class Terrain:
                     used.add(s); slot_of[c, kk] = s
             self.slot_of = slot_of.to(self.device)
         self.grid = _grid(self.device)
+        self.patch = None                                # per-route seen maps (set_route_seen; cfg "route_seen_maps"), None = off
+
+    def set_route_seen(self, flat: torch.Tensor, off, i0, j0, nx, ny, patch_of, grid: tuple, flat_seen: torch.Tensor | None = None):
+        """Per-route seen maps (2026-12-01, user: "make sure such discrepancies don't creep up into training or evals"): patch p covers
+        global cells i0[p] <= i < i0[p] + nx[p], j0[p] <= j < j0[p] + ny[p] of the grid (x0, y0, res) and is stored row-major in the
+        flat tensor at off[p]; patch_of (C,) = each clip's patch, -1 = none. height() then reads a clip's patch instead of the global
+        raster inside it (acp/route_seen.py builds them from the physics raster + the route's walls + its boxes)."""
+        d = self.device
+        L = lambda v: torch.as_tensor(v, dtype=torch.long, device=d)
+        self.patch = dict(flat=flat.to(d), off=L(off), i0=L(i0), j0=L(j0), nx=L(nx), ny=L(ny), of=L(patch_of),
+                          x0=float(grid[0]), y0=float(grid[1]), res=float(grid[2]))
+        if flat_seen is not None:                        # ACP_SEEN_FOOTMAX: the footprint-max copy read by seen queries
+            self.patch["flat_seen"] = flat_seen.to(d)
+
+    def cell(self, i: torch.Tensor, j: torch.Tensor, clip: torch.Tensor, seen: bool = False) -> torch.Tensor:
+        """(B, N) raster value at global cells (i, j) (B, N) for clips `clip` (B,): the clip's route patch inside it, else the global
+        raster, 0 outside both. One gather each, no box loop."""
+        out = torch.zeros(i.shape, device=self.device)
+        r = self.raster
+        if r is not None:
+            nx, ny = r["t"].shape
+            ok = (i >= 0) & (i < nx) & (j >= 0) & (j < ny)
+            hr = r["t"][i.clamp(0, nx - 1), j.clamp(0, ny - 1)]
+            out = torch.where(ok, hr, out)
+        P = self.patch
+        if P is not None:
+            p = P["of"][clip]                                             # (B,)
+            pc = p.clamp(min=0)
+            di, dj = i - P["i0"][pc][:, None], j - P["j0"][pc][:, None]
+            pnx, pny = P["nx"][pc][:, None], P["ny"][pc][:, None]
+            ins = (p >= 0)[:, None] & (di >= 0) & (di < pnx) & (dj >= 0) & (dj < pny)
+            idx = P["off"][pc][:, None] + di.clamp(min=0) * pny + dj.clamp(min=0)
+            fl = P["flat_seen"] if seen and "flat_seen" in P else P["flat"]
+            hp = fl[torch.where(ins, idx, torch.zeros_like(idx))].float()
+            out = torch.where(ins, hp, out)
+        return out
 
     @staticmethod
     def load(names: list[str], paths: str, device, hmap: str = "", world_slots: bool = False) -> "Terrain":
@@ -178,18 +222,22 @@ class Terrain:
         per-world slots."""
         return torch.cat((self.boxes[clip][..., :3], self.bhalf[clip], self.quat[clip]), -1)
 
-    def height(self, wx: torch.Tensor, wy: torch.Tensor, clip: torch.Tensor) -> torch.Tensor:
+    def height(self, wx: torch.Tensor, wy: torch.Tensor, clip: torch.Tensor, with_raster: bool = True, seen: bool = False,
+               grow: float | None = None) -> torch.Tensor:
         """(B, N) ground height at world points (wx, wy) (B, N) for clips `clip` (B,): the highest box top or raster
         cell under each point (the floor is 0); a tilted box's top is where the vertical line leaves it. Row chunks keep the
         (B, K, N) temporaries ~<= 0.5 GB each: one call on the 65k imagined states x 187 planner points spiked 38.5 GB and
-        spilled the 32 GB card into system RAM."""
+        spilled the 32 GB card into system RAM.
+        seen=True: a map query (ACP_SEEN_FOOTMAX: max over the 10 cm cell, see SEEN_GROW); grow: explicit box growth (m, route_seen)."""
+        g = float(grow) if grow is not None else (SEEN_GROW if seen else 0.0)
         step = max(1, (2**27 if self.rot is None else 2**25) // max(1, self.boxes.shape[1] * wx.shape[1]))
         if wx.shape[0] > step:
-            return torch.cat([self._height(wx[i:i + step], wy[i:i + step], clip[i:i + step])
+            return torch.cat([self._height(wx[i:i + step], wy[i:i + step], clip[i:i + step], with_raster, seen, g)
                               for i in range(0, wx.shape[0], step)])
-        return self._height(wx, wy, clip)
+        return self._height(wx, wy, clip, with_raster, seen, g)
 
-    def _height(self, wx: torch.Tensor, wy: torch.Tensor, clip: torch.Tensor) -> torch.Tensor:
+    def _height(self, wx: torch.Tensor, wy: torch.Tensor, clip: torch.Tensor, with_raster: bool = True, seen: bool = False,
+                g: float = 0.0) -> torch.Tensor:
         b = self.boxes[clip]                                              # (B, K, 5)
         h = self.bhalf[clip]                                              # (B, K, 3)
         dx = wx[:, None, :] - b[..., 0:1]                                 # (B, K, N)
@@ -199,7 +247,7 @@ class Terrain:
             cy, sy = torch.cos(b[..., 3]), torch.sin(b[..., 3])
             u = cy[..., None] * dx + sy[..., None] * dy
             v = -sy[..., None] * dx + cy[..., None] * dy
-            inside = (u.abs() <= hx) & (v.abs() <= hy) & (b[..., 4:5] > 0)
+            inside = ((u.abs() <= hx + g) & (v.abs() <= hy + g) if g else (u.abs() <= hx) & (v.abs() <= hy)) & (b[..., 4:5] > 0)
             top = torch.where(inside, b[..., 2:3] + hz, torch.zeros_like(u)).amax(1)    # (B, N); floor 0
         else:
             # vertical line (x, y, t): box-frame point a + t d, a = R^T (dx, dy, -cz), d = R^T e_z = row 2 of R; slab test per axis
@@ -210,6 +258,8 @@ class Terrain:
                 ak = R[..., 0, k, None] * dx + R[..., 1, k, None] * dy - R[..., 2, k, None] * b[..., 2:3]
                 dk = R[..., 2, k, None].expand_as(ak)
                 hk = h[..., k:k + 1]
+                if g:                                                     # seen: grow the axis by g times its horizontal share squared
+                    hk = hk + g * (1.0 - R[..., 2, k, None] ** 2).clamp(min=0.0)   # (an upright axis barely grows: no taller top)
                 par = dk.abs() < 1e-6
                 dsafe = torch.where(par, torch.ones_like(dk), dk)
                 t1, t2 = (-hk - ak) / dsafe, (hk - ak) / dsafe
@@ -218,7 +268,12 @@ class Terrain:
                 hi = torch.minimum(hi, torch.where(par, torch.where(inl, BIG, -BIG), torch.maximum(t1, t2)))
             inside = (lo <= hi) & (b[..., 4:5] > 0)
             top = torch.where(inside, hi, torch.zeros_like(hi)).amax(1)
-        if self.raster is not None:
+        if with_raster and self.patch is not None:                       # per-route seen maps: patch inside, global raster outside
+            P = self.patch
+            i = torch.round((wx - P["x0"]) / P["res"]).long()
+            j = torch.round((wy - P["y0"]) / P["res"]).long()
+            return torch.maximum(top, self.cell(i, j, clip, seen))
+        if with_raster and self.raster is not None:
             r = self.raster
             i = torch.round((wx - r["x0"]) / r["res"]).long()
             j = torch.round((wy - r["y0"]) / r["res"]).long()
@@ -273,7 +328,7 @@ class Terrain:
         gx, gy = self.grid[:, 0], self.grid[:, 1]
         wx = p[:, :1] + c[:, None] * gx - s[:, None] * gy                 # (B, 63) world points
         wy = p[:, 1:2] + s[:, None] * gx + c[:, None] * gy
-        return (self.height(wx, wy, clip) - p[:, 2:3]).reshape(*lead, SCAN_DIM)
+        return (self.height(wx, wy, clip, seen=True) - p[:, 2:3]).reshape(*lead, SCAN_DIM)
 
 
 def contact_params():

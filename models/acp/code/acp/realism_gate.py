@@ -8,7 +8,7 @@ restart loop:
 Checks config/sim_realism.yaml (found at $SIM_REALISM_CONFIG or by walking up from this file: the repo root, or the track folder on the
 node): (1) the run's own realism settings (strike perturbation from acp.zones, speed cap from acp.data) equal the config's, (2) the
 solid audit of the exact data cfg: zero height-field-only obstacles in every goal family the run trains on (ACP_GOAL_FAM_W weight
-0 = not trained on). The result, with the config's sha256, is appended to <run>/launch_flags.txt.
+0 = not trained on), (3) seen height = physics height on every route and reference clip (seen_phys). The result, with the config's sha256, is appended to <run>/launch_flags.txt.
 """
 import argparse
 import json
@@ -125,6 +125,85 @@ def solid_objects(data_cfg, rec=None):
     return out
 
 
+def seen_phys(data_cfg, rec=None):
+    """2026-12-01 (user: "make sure such discrepancies don't creep up into training or evals and result in sim to real gap"): the height
+    the policy reads equals what the physics stands on, on every goal route and along every reference clip (tools/audit_seen_phys.py:
+    a point is off when seen is more than 3 cm outside the physical heights within one cell). With cfg "route_seen_maps" the audit reads
+    the per-route patches, as training does. Cached beside the goal tiles (or the cfg) by the sha256 of the cfg, its maps, goal tiles,
+    clip and props files and the audit code. Refused on any route or clip off; ACP_ALLOW_SEEN_MISMATCH=1 overrides (printed, recorded)."""
+    SR = _sr()
+    here = os.path.dirname(os.path.abspath(__file__))
+    sys.path.insert(0, os.path.join(os.path.dirname(here), "tools"))
+    c = json.load(open(data_cfg)); d = c["dir"]
+    J = lambda f: f if os.path.isabs(f) else os.path.join(d, f)
+    g = c.get("goal_tiles")
+    gt = J(g["file"] if isinstance(g, dict) else g) if g else None
+    files = [data_cfg] + [J(c[k]) for k in ("hmap", "hmap_phys") if c.get(k)] + ([gt] if gt else [])
+    for st in c.get("sets", []):
+        files += [J(st[k]) for k in ("pkl", "props", "manifest") if st.get(k)]
+    files += [os.path.join(os.path.dirname(here), "tools", "audit_seen_phys.py"), os.path.join(here, "route_seen.py"), os.path.join(here, "data.py"),
+              os.path.join(os.path.dirname(here), "gear_sonic", "supermimic", "terrain.py")]
+    files = list(dict.fromkeys(files))
+    rs = bool(c.get("route_seen_maps"))
+    key = _sha(files)[:16]
+    fm = os.environ.get("ACP_SEEN_FOOTMAX", "0") == "1"           # seen = max over the map cell (the audit then reads it that way)
+    cache = "%s.seenaudit_rs%d%s_%s.json" % (gt or data_cfg, int(rs), "_fm1" if fm else "", key)
+    if os.path.exists(cache):
+        res = json.load(open(cache))
+    else:
+        import audit_seen_phys as AS
+        res = {}
+        if gt and c.get("hmap") and c.get("hmap_phys"):
+            _, rows = AS.audit_routes(json.load(open(gt)), AS.load(J(c["hmap"])), AS.load(J(c["hmap_phys"])), int(c.get("wall_slots", 0)), rs)
+            res["routes"] = AS.summary(rows, "tile")
+        _, rows = AS.audit_clips(data_cfg, rs)
+        res["clips"] = AS.summary(rows, "clip")
+        res["worst_clips"] = [(r["clip"], r["off"], round(r["worst"], 3)) for r in sorted(rows, key=lambda r: -r["worst"])[:10] if r["off"]]
+        try:
+            json.dump(res, open(cache, "w"))
+        except OSError:
+            pass
+    out = {"routes off": res.get("routes", {}).get("units_off", 0), "clips off": res["clips"]["units_off"], "seen_footmax": int(fm)}
+    bad = []
+    for k in ("routes", "clips"):
+        r = res.get(k)
+        if r and r["units_off"]:
+            bad.append("%s: %d of %d %s have seen height off the physics by > 3 cm (%d of %d points; worst %.2f m at %s; route_seen_maps %s)"
+                       % (data_cfg, r["units_off"], r["units"], k, r["points_off"], r["points"], r["worst_m"], r["worst"], rs))
+    allow = os.environ.get("ACP_ALLOW_SEEN_MISMATCH", "") == "1"
+    if rec:
+        with open(rec, "a") as f:
+            f.write("seen_phys %s %s\n" % (json.dumps(out, sort_keys=True), ("OVERRIDDEN by ACP_ALLOW_SEEN_MISMATCH=1" if allow else "REFUSED") if bad else "ok"))
+    if bad and allow:
+        sys.stderr.write("\033[1;33mACP_ALLOW_SEEN_MISMATCH=1: launching with seen/physics height mismatches:\n  %s\033[0m\n" % "\n  ".join(bad))
+    elif bad:
+        raise SR.RealismError("sim realism refused (seen height != physics; set cfg \"route_seen_maps\": true, or ACP_ALLOW_SEEN_MISMATCH=1 to "
+                              "override):\n  " + "\n  ".join(bad))
+    return out
+
+
+def riser_reach(data_cfg, rec=None):
+    """2026-12-01 (phantom riser boxes, docs/FINDINGS.md "Phantom obstacle at button 3"): no riser box of the goal tiles' storage
+    (tile_walls of the tiles this cfg trains on; props_as_walls clips use the same storage) reaches more than 3 cm past its source
+    cells (config/sim_realism.py riser_reach). Refused otherwise; override only SIM_REALISM_OVERRIDE="riser_reach=off" (recorded)."""
+    SR = _sr()
+    c = json.load(open(data_cfg))
+    g = c.get("goal_tiles")
+    if not g:
+        return {}
+    gt = json.load(open(g["file"] if isinstance(g, dict) else g))
+    used = {(t.get("info") or {}).get("tile_id") for t in gt["tiles"]}
+    rows = ((k, w) for k, W in (gt.get("tile_walls") or {}).items() if k in used for w in W)
+    floor = None
+    if c.get("hmap_phys"):                                         # the physics floor (free space = above it)
+        import numpy as np
+        z = np.load(c["hmap_phys"] if os.path.isabs(c["hmap_phys"]) else os.path.join(c["dir"], c["hmap_phys"]))
+        Gp, x0, y0, res = np.nan_to_num(z["grid"]), float(z["x0"]), float(z["y0"]), float(z["res"])
+        floor = lambda P: Gp[np.clip(np.round((P[:, 0] - x0) / res).astype(int), 0, Gp.shape[0] - 1), np.clip(np.round((P[:, 1] - y0) / res).astype(int), 0, Gp.shape[1] - 1)]
+    r = SR.require_riser_reach(rows, data_cfg, record=rec, floor=floor)
+    return {"risers": r["risers"], "past_3cm": r["past_3cm"]}
+
+
 def families_or_refuse(data_cfg):
     """trained goal families; [] only for a reference-only cfg (no goal tiles). 2026-11-30: "if fams else {}" skipped the audit;
     goal tiles with no trained family is a cfg error, refused"""
@@ -166,7 +245,9 @@ def check(data_cfg, run_dir, quiet=False):
     fams = families_or_refuse(data_cfg)
     # reference-only cfg (no goal tiles): no height-field audit to run; solid_objects below audits its props
     counts = SR.heightfield_gate(data_cfg, fams, record=rec) if fams else {"reference_only": 1}
+    counts = dict(counts, **{"riser_reach: " + k: v for k, v in riser_reach(data_cfg, rec).items()})
     counts = dict(counts, **{"objects: " + k: v for k, v in solid_objects(data_cfg, rec).items()})
+    counts = dict(counts, **{"seen: " + k: v for k, v in seen_phys(data_cfg, rec).items()})
     if rec:
         with open(rec, "a") as f:
             f.write("sim_realism_summary sha256=%s data=%s map_delay=%s solid_audit=%s\n" % (r["sha256"], data_cfg, os.environ.get("ACP_MAP_DELAY", "0"),

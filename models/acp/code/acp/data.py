@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 import math
 import os
+import socket
+import uuid
 
 import joblib
 import numpy as np
@@ -68,6 +70,7 @@ def load_sets(cfg_path: str):
     cfg = json.load(open(cfg_path))
     d = cfg["dir"]
     clips, props, set_of = {}, {}, {}
+    clip_walls = {}                                       # loader name -> (world solids, root xy path): sets with "props_as_walls"
     _pkl, _man = {}, {}                                   # one load per file when several sets share it (include_family)
     for si, s in enumerate(cfg["sets"]):
         pp = os.path.join(d, s["pkl"])
@@ -78,12 +81,13 @@ def load_sets(cfg_path: str):
         # family split (fresh run 2026-11-30, LAUNCH agent): "include_family": [...] keeps only the clips whose family in the
         # manifest.json beside the props file (or "manifest") is listed, so one harvested pickle can be several equal-share sets.
         # Without the key nothing changes. The set name (logs / metrics) becomes "<pkl>@<first family>".
-        fam_of = None
+        fam_of, route_of = None, {}
         if s.get("include_family"):
             mp = s.get("manifest") or os.path.join(os.path.dirname(os.path.join(d, s["props"])), "manifest.json")
             if mp not in _man:
-                _man[mp] = {c_["clip"]: c_.get("family") for c_ in json.load(open(mp))["clips"]}
-            fam_of = _man[mp]
+                _mc = json.load(open(mp))["clips"]
+                _man[mp] = ({c_["clip"]: c_.get("family") for c_ in _mc}, {c_["clip"]: c_.get("route") for c_ in _mc})
+            fam_of, route_of = _man[mp]
         for name, c in data.items():
             if fam_of is not None and fam_of.get(name) not in s["include_family"]:
                 continue
@@ -121,7 +125,15 @@ def load_sets(cfg_path: str):
                     boxes = pr[name]
                     if sh.any():
                         boxes = [dict(b_, center=[b_["center"][0] + sh[0], b_["center"][1] + sh[1], b_["center"][2]]) for b_ in boxes]
-                    props[nm] = boxes
+                    if s.get("props_as_walls"):
+                        # set key "props_as_walls" (2026-12-01, user: "harvested walks use the same storage as the routes"): the clip
+                        # takes its route's storage (manifest "route" = goal tile name, resolved below): the tile's "boxes" as Terrain
+                        # props (at most 27) and its tile_walls in the per-world wall slots (physics only), heights from the scan
+                        # raster + those boxes, exactly as the route. As Terrain props the harvest's boxes made K = 365 (street front)
+                        # and every height lookup tested all 365 boxes per point: 7x slower steps on the 8-GPU node.
+                        clip_walls[nm] = (route_of.get(name), boxes, clips[nm]["root_trans_offset"][:, :2])
+                    else:
+                        props[nm] = boxes
                 set_of[nm] = si
         if dropped:
             print(f"[data] {s['pkl']}: {dropped} of {len(data)} clips left out by the quality filters", flush=True)
@@ -142,7 +154,58 @@ def load_sets(cfg_path: str):
             set_of[nm] = si
         cfg["_goal_tiles"] = gt
         print(f"[data] goal tiles: {len(gt['tiles'])} from {g['file']}", flush=True)
+    if clip_walls:
+        gt_ = cfg.get("_goal_tiles")
+        if not gt_ or not gt_.get("tile_walls"):
+            raise RuntimeError("sets with \"props_as_walls\" need goal tiles with tile_walls (the routes' storage)")
+        tby = {t["name"]: t for t in gt_["tiles"]}
+        tw_ = gt_["tile_walls"]
+        miss = sorted({r for r, _, _ in clip_walls.values() if r not in tby})
+        if miss:
+            raise RuntimeError(f"props_as_walls: {len(miss)} manifest routes not among the goal tiles, e.g. {miss[:3]}")
+        cfg["_clip_route"] = {nm: r for nm, (r, _, _) in clip_walls.items()}     # route_seen_maps: the clip reads its route's patch
+        for nm, (r, _, path) in list(clip_walls.items()):
+            t = tby[r]
+            if t["boxes"]:
+                props[nm] = t["boxes"]
+            else:
+                props.pop(nm, None)
+            clip_walls[nm] = ([dict(center=w[0:3], half=w[3:6], quat=w[6:10], kind="wall") for w in tw_.get((t.get("info") or {}).get("tile_id"), [])], path)
+        print(f"[data] props_as_walls: {len(clip_walls)} clips take their route's storage (wall slots: most "
+              f"{max(len(w) for w, _ in clip_walls.values())}; route boxes: most {max(len(props.get(n, [])) for n in clip_walls)})", flush=True)
+    cfg.setdefault("_clip_route", {})
+    cfg["_clip_walls"] = clip_walls
     return clips, props, set_of, cfg
+
+
+def load_label_cache(cache, dev, num_frames):
+    """The contact-label cache, or None when it is missing, unreadable or for other clip sets (then the caller relabels).
+    2026-12-01 crash fix (docs/FINDINGS.md "s3_ft1 trainer crashes"): after the 05:35 data switch all 8 ranks found no cache, labelled
+    and torch.save'd the same file at once; ranks 1 and 7 opened it half-written (zip central directory missing / legacy-format error)
+    and the trainer died. A stale cache (new goal tiles = new frame count) used to fail an assert and crash-loop the supervisor."""
+    if not os.path.exists(cache):
+        return None
+    try:
+        lab = torch.load(cache, map_location=dev)
+    except Exception as e:                                       # half-written or corrupt: relabel (the writer replaces it atomically)
+        print(f"[data] label cache {cache} unreadable ({type(e).__name__}): relabelling", flush=True)
+        return None
+    if lab["contact"].shape[0] != num_frames:
+        print(f"[data] label cache {cache} is for {lab['contact'].shape[0]} frames, the clip sets have {num_frames}: relabelling", flush=True)
+        return None
+    return lab
+
+
+def save_label_cache(lab, cache):
+    """Atomic write: a private temporary file in the same folder, then os.replace, so a reader sees the old file or the whole new one."""
+    tmp = f"{cache}.tmp.{socket.gethostname()}.{os.getpid()}.{uuid.uuid4().hex[:8]}"
+    try:
+        torch.save(lab, tmp)
+        os.replace(tmp, cache)
+    except OSError as e:                                         # read-only folder etc.: train without the cache
+        print(f"[data] label cache not written ({e})", flush=True)
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 class Dataset:
@@ -189,13 +252,17 @@ class Dataset:
         self.grounded = self._ground([si for si, s in enumerate(cfg["sets"]) if s.get("ground_stance")])
         self.armfix = self._armfix(cfg, os.path.dirname(os.path.abspath(cfg_path)))
         self._goals(cfg)
-        if cache and os.path.exists(cache):
-            lab = torch.load(cache, map_location=dev)
-            assert lab["contact"].shape[0] == m.num_frames, "label cache does not match the clip sets"
-        else:
+        # cfg "route_seen_maps": true (2026-12-01, user: "make sure such discrepancies don't creep up into training or evals"): goal tiles
+        # and props_as_walls clips read a per-route patch = max(physics raster, the route's walls, its boxes) instead of the scan raster,
+        # so the seen height is what the physics stands on (acp/route_seen.py). Without the key nothing changes.
+        if cfg.get("route_seen_maps"):
+            from acp.route_seen import for_dataset
+            self.route_seen = for_dataset(self, cfg, raster_phys if cfg.get("hmap_phys") else None)
+        lab = load_label_cache(cache, dev, m.num_frames) if cache else None
+        if lab is None:
             lab = self._label()
             if cache:
-                torch.save(lab, cache)
+                save_label_cache(lab, cache)
         self.contact, self.occ, self.next = lab["contact"], lab["occ"], lab["next"]   # (F, 9) bool, (F, 9) bool, (F, 9, 3)
 
     # ---------------------------------------------------------------- contact points
@@ -288,6 +355,27 @@ class Dataset:
             rt_ = t["route"]
             is_turn = any(abs(a_[0] - b_[0]) < 1e-3 and abs(a_[1] - b_[1]) < 1e-3 and b_[4] > 0.5 for a_, b_ in zip(rt_[:-1], rt_[1:]))
             pools[f][int(t["level"])] += [c] * (int(os.environ.get("ACP_GOAL_TURN_REPEAT", "1")) if is_turn else 1)
+        cw = cfg.get("_clip_walls") or {}
+        if cw and not self.wall_slots:
+            raise RuntimeError("sets with \"props_as_walls\" need wall slots: cfg \"wall_slots\" > 0, \"hmap_phys\" and goal tiles with tile_walls")
+        for c, n in enumerate(m.names):                               # reference clips with props_as_walls: same slots as the routes
+            if n not in cw:
+                continue
+            boxes, path = cw[n]
+            if not boxes:                                             # a route with no tile walls (e.g. the separate stair tiles)
+                continue
+            W = torch.tensor([list(b_["center"]) + list(b_["half"]) + list(b_.get("quat") or
+                              [math.cos(float(b_.get("yaw", 0.0)) / 2), 0.0, 0.0, math.sin(float(b_.get("yaw", 0.0)) / 2)]) for b_ in boxes],
+                             device=dev, dtype=torch.float32)
+            if len(W) > self.wall_slots:                              # nearest the clip's path first; a dropped solid must be far away
+                P_ = torch.as_tensor(np.asarray(path)[::5], device=dev, dtype=torch.float32)
+                o_, d_ = wall_order(W, P_, return_dist=True)
+                if float(d_[o_[self.wall_slots]]) < KEEP_M:
+                    raise RuntimeError(f"clip {n}: {int((d_ < KEEP_M).sum())} solids within {KEEP_M} m of its path but wall_slots = "
+                                       f"{self.wall_slots}: raise wall_slots in the data cfg")
+                W = W[o_[: self.wall_slots]]
+            W = W.clone(); W[:, 3:6] = W[:, 3:6].clamp(min=0.005)
+            self.goal_walls[c, :len(W)] = W
         P = max(len(p) for fam in pools for p in fam)
         self.goal_pool = torch.zeros(len(pools), LM, P, dtype=torch.long, device=dev)
         self.goal_pool_n = torch.zeros(len(pools), LM, dtype=torch.long, device=dev)

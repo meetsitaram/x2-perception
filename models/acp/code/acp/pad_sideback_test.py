@@ -15,7 +15,7 @@ from acp import pad_routes as PR  # noqa: E402
 
 OK = []
 HERE = os.path.dirname(os.path.abspath(__file__))
-NODE = os.path.normpath(os.path.join(HERE, "../../../../deploy/acp/acp_deploy/node.py"))
+NODE = os.environ.get("ACP_DEPLOY_NODE") or os.path.normpath(os.path.join(HERE, "../../../../deploy/acp/acp_deploy/node.py"))   # node: staged copy (fresh_run.sh prepare)
 W_M2G = 40.0                                    # env.G move2goal weight (per second at full pay)
 
 

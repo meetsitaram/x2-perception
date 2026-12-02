@@ -46,7 +46,14 @@ def main():
     ap.add_argument("--t", default="/mnt/filesystem-g4/tracks/acp")
     ap.add_argument("--ref3", default="fresh", choices=["fresh", "v5u"])
     ap.add_argument("--harvest-share", type=float, default=0.60)
+    ap.add_argument("--finetune", action="store_true", help="MODE=finetune: stage-3 cfgs only (ft_s3_v5u.json, ft_s3_mix.json)")
+    ap.add_argument("--ft-harvest-share", type=float, default=0.5, help="finetune: harvest share of the reference half")
+    ap.add_argument("--set-w-mult", default="pico1128:3,turn_place:3", help="finetune: ACP_SET_W_MULT baked into the v5u weights")
+    ap.add_argument("--v5u", default="", help="stage3v5u cfg (default <t>/data/cfg/stage3v5u_sets.json)")
+    ap.add_argument("--harvest", default="", help="reference_all dir (default <t>/data/harvested-motions/reference_all)")
     a = ap.parse_args()
+    if a.finetune:
+        return finetune(a)
     H = os.path.join(a.t, "data/harvested-motions/reference_all")
     lt = json.load(open(os.path.join(H, "load_test_cfg.json")))
     v5u = json.load(open(os.path.join(a.t, "data/cfg/stage3v5u_sets.json")))
@@ -93,6 +100,66 @@ def main():
                weight_sum=round(sum(s["weight"] for s in sets), 6), ref3=a.ref3, wall_slots_s3=s3.get("wall_slots"))
     json.dump(rep, open(os.path.join(a.out, "fresh_cfgs_report.json"), "w"), indent=1)
     print("families", len(fams), "clips", sum(fams.values()), "sets", len(sets), "weight sum", rep["weight_sum"])
+
+
+def finetune(a):
+    """MODE=finetune (user 2026-12-01: stage-3 fine-tune of the release s3_v2 23,000; "delicate and minute alterations").
+    ft_s3_v5u.json: stage3v5u as is (raster v5u, hmap_phys, wall_slots 373, goal tiles v5u = 19 families equal shares, armfix) with
+    ACP_SET_W_MULT baked into the set weights (the launcher then clears ACP_SET_W_MULT, so both cfgs mean the same thing).
+    ft_s3_mix.json: the same, reference half = v5u's own sets x (1 - h) + harvested-motions/reference_all one set per family x h
+    (harvest sets appended after the v5u sets, so the armfix file still covers the first clips; props_goal_tiles / prop_world_slots
+    from the harvest's load_test_cfg). Built only when the harvest's raster is v5u's; the launcher's realism gate decides which runs."""
+    v5p = a.v5u or os.path.join(a.t, "data/cfg/stage3v5u_sets.json")
+    H = a.harvest or os.path.join(a.t, "data/harvested-motions/reference_all")
+    v5u = json.load(open(v5p))
+    mult = {kv.split(":")[0]: float(kv.split(":")[1]) for kv in a.set_w_mult.split(",") if kv}
+    base = {k: v for k, v in v5u.items() if k not in ("sets", "note")}
+    if base.get("armfix") and not os.path.isabs(base["armfix"]):
+        base["armfix"] = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(v5p)), base["armfix"]))
+    own = copy.deepcopy(v5u["sets"])
+    for s in own:
+        m = 1.0
+        for k, f in mult.items():                          # same rule as acp/data.py (last matching entry wins)
+            if k in s["pkl"]:
+                m = f
+        s["weight"] = float(s["weight"]) * m
+    tot = sum(s["weight"] for s in own)
+    for s in own:
+        s["weight"] = round(s["weight"] / tot, 6)
+    os.makedirs(a.out, exist_ok=True)
+    c1 = dict(base, sets=own, note="finetune stage 3 (fresh_run.sh MODE=finetune): stage3v5u reference sets, ACP_SET_W_MULT %s baked in" % a.set_w_mult)
+    json.dump(c1, open(os.path.join(a.out, "ft_s3_v5u.json"), "w"), indent=1)
+    rep = dict(v5u=v5p, set_w_mult=a.set_w_mult, v5u_sets={s["pkl"]: s["weight"] for s in own}, wall_slots=base.get("wall_slots"), mix=None)
+    why = ""
+    try:
+        lt = json.load(open(os.path.join(H, "load_test_cfg.json")))
+        man = json.load(open(os.path.join(H, "manifest.json")))
+        hset = next(s for s in lt["sets"] if "harvest_release" in s["pkl"])
+        if lt.get("hmap") != base.get("hmap"):
+            why = "harvest raster %s != v5u raster %s (old harvest copy)" % (lt.get("hmap"), base.get("hmap"))
+        elif not lt.get("props_goal_tiles"):
+            why = "harvest load_test_cfg has no props_goal_tiles (old harvest copy)"
+    except (OSError, StopIteration, ValueError) as e:
+        why = "harvest not readable: %s" % e
+    if why:
+        rep["mix_skipped"] = why
+        print("mix cfg NOT built:", why)
+    else:
+        fams = sorted(collections.Counter(c["family"] for c in man["clips"]))
+        h = a.ft_harvest_share
+        sets = [dict(s, weight=round(s["weight"] * (1 - h), 6)) for s in own]
+        for f in fams:
+            # props_as_walls (2026-12-01, user): the harvest's route solids use the routes' storage (per-world wall slots, heights from
+            # the scan raster), not per-clip Terrain props (K 365: 7x slower steps); so no prop_world_slots
+            sets.append(dict(pkl=hset["pkl"], props=hset["props"], manifest=os.path.join(H, "manifest.json"), include_family=[f],
+                             weight=round(h / len(fams), 6), props_as_walls=True))
+        c2 = dict(base, sets=sets, prop_world_slots=False, props_goal_tiles=lt.get("props_goal_tiles"),
+                  note="finetune stage 3 (fresh_run.sh MODE=finetune): stage3v5u reference sets x %.2f + harvest reference_all %d families x %.2f "
+                       "(equal shares), ACP_SET_W_MULT %s baked in" % (1 - h, len(fams), h, a.set_w_mult))
+        json.dump(c2, open(os.path.join(a.out, "ft_s3_mix.json"), "w"), indent=1)
+        rep["mix"] = dict(harvest=H, families=len(fams), harvest_share=h, props=hset["props"], weight_sum=round(sum(s["weight"] for s in sets), 6))
+        print("mix cfg built: v5u sets x %.2f + %d harvest families x %.2f" % (1 - h, len(fams), h))
+    json.dump(rep, open(os.path.join(a.out, "ft_cfgs_report.json"), "w"), indent=1)
 
 
 if __name__ == "__main__":

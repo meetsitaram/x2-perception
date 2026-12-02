@@ -13,7 +13,7 @@ import mujoco_warp as mjw
 import numpy as np
 import torch
 
-sys.path.insert(0, "/mnt/filesystem-g4/tracks/acp/code")
+sys.path.insert(0, os.environ.get("ACP_CODE") or "/mnt/filesystem-g4/tracks/acp/code")   # frozen run code first (2026-12-01: the node's old code/ shadowed it)
 from acp import env as E  # noqa: E402
 from acp.data import BODIES, LINKS, POINT, Dataset  # noqa: E402
 from acp.train import ActorCritic  # noqa: E402

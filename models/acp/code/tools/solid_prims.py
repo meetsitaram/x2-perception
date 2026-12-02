@@ -376,7 +376,11 @@ def refill(h, cut, source=None):
 # The raster's upper cells within ERODE of the edge are lowered to the lower side, so the height field's one-cell ramp lies inside the
 # riser box after the 4 cm max-pool (ramp within ERODE +- 7.1 cm of the edge: ERODE 8 cm, RISER_W 16 cm). The tread surfaces stay
 # raster (planar or smooth: exact in a height field).
-FACE_2CM, TOL, RISER_W, ERODE = 0.03, 0.025, 0.16, 0.08     # TOL: a straight edge's 2 cm cell staircase deviates up to ~2 cm
+FACE_2CM, TOL, RISER_W, ERODE = 0.03, 0.025, 0.16, 0.08
+# TOL: a straight edge's 2 cm cell staircase deviates up to ~2 cm
+# raster_risers (2026-12-01, phantom risers): no box reaches more than REACH past its source edge; a tall box on a sloped edge is split
+# into upright boxes whose tops stay within SEG_RISE of the edge (segments at least SEG_MIN long: wall-slot budget)
+REACH, SEG_RISE, SEG_MIN, TOP_T = 0.03, 0.03, 0.04, 0.30
 
 
 def _dp(P, tol, i0=0):
@@ -446,6 +450,29 @@ def deantialias(h, thr=FACE_2CM):
     return h
 
 
+def riser_past_source(prims, src_log):
+    """how far each logged riser box reaches past its source staircase along the edge (m): list of (prim index, past). The box's
+    8 corners projected on the edge direction against the span of its source points (the measure of the button-3 audit fitsrc.py)."""
+    import itertools
+    out = []
+    for e in src_log:
+        i, S = e[0], e[1]
+        c_, h_, q_ = prims[i]
+        if True:
+            w, x_, y_, z_ = q_
+            R = np.array([[1 - 2 * (y_ * y_ + z_ * z_), 2 * (x_ * y_ - z_ * w), 2 * (x_ * z_ + y_ * w)], [2 * (x_ * y_ + z_ * w), 1 - 2 * (x_ * x_ + z_ * z_), 2 * (y_ * z_ - x_ * w)],
+                          [2 * (x_ * z_ - y_ * w), 2 * (y_ * z_ + x_ * w), 1 - 2 * (x_ * x_ + y_ * y_)]])
+        C = np.array([np.asarray(c_) + R @ (np.array(sg) * np.asarray(h_)) for sg in itertools.product((-1, 1), repeat=3)])
+        S = np.asarray(S); p, q = (np.asarray(e[2]), np.asarray(e[3])) if len(e) > 3 else (S[0], S[-1])   # the fitted edge direction (as fitsrc.py)
+        u = q - p; L = np.linalg.norm(u)
+        if L < 1e-9:
+            continue
+        u = u / L
+        s_src, s_box = (S - p) @ u, (C[:, :2] - p) @ u
+        out.append((i, max(float(s_box.max() - s_src.max()), float(s_src.min() - s_box.min()))))
+    return out
+
+
 def raster_risers(hp, res=0.02, origin=-4.0, face=FACE_2CM, stats=None, covered=None):
     """riser boxes for every step face of hp (2 cm tile raster, cell i centred at origin + res (i + 0.5)) and the lowered raster"""
     nx, ny = hp.shape
@@ -468,6 +495,9 @@ def raster_risers(hp, res=0.02, origin=-4.0, face=FACE_2CM, stats=None, covered=
         P = np.asarray(P)
         return (np.clip(np.floor((P[..., 0] - origin) / res).astype(int), 0, nx - 1), np.clip(np.floor((P[..., 1] - origin) / res).astype(int), 0, ny - 1))
     prims, out = [], hp.copy()
+    src_log = stats.get("_riser_src") if stats is not None else None   # optional: (prim index, source staircase points) per riser box
+    if src_log is None and stats is not None and stats.get("_riser_past_check"):
+        src_log = []                                                  # exact reach check only (counted below)
     X, Y = np.meshgrid(origin + res * (np.arange(nx) + 0.5), origin + res * (np.arange(ny) + 0.5), indexing="ij")
     for ch in _chains(edges):
         C_ = origin + res * np.array(ch, float)
@@ -479,8 +509,8 @@ def raster_risers(hp, res=0.02, origin=-4.0, face=FACE_2CM, stats=None, covered=
             if len(S) >= 3:
                 m0 = S.mean(0); w_, V_ = np.linalg.eigh((S - m0).T @ (S - m0)); dvec = V_[:, 1]
                 p = m0 + dvec * ((p - m0) @ dvec); q = m0 + dvec * ((q - m0) @ dvec)
-            pieces.append((p, q))
-        for p, q in pieces:
+            pieces.append((p, q, S))
+        for p, q, S_src in pieces:
             L = float(np.linalg.norm(q - p))
             if L < 1e-6:
                 continue
@@ -492,13 +522,73 @@ def raster_risers(hp, res=0.02, origin=-4.0, face=FACE_2CM, stats=None, covered=
             if zm - zlo <= face / 2:
                 continue
             ang = math.atan2(zq - zp, L)
-            u3 = np.array([u[0] * math.cos(ang), u[1] * math.cos(ang), math.sin(ang)]); n3 = np.array([n[0], n[1], 0.0])
-            z3 = np.cross(u3, n3)
-            if z3[2] < 0:
-                n3 = -n3; z3 = -z3
-            hz = (zm - zb) / 2
-            c = np.r_[mid + n * RISER_W / 2, zm] - z3 * hz
-            prims.append(box(c, (L / 2 / math.cos(ang) + 0.03, RISER_W / 2, hz), _frame([u3, n3, z3])))   # +3 cm: closes the wedge gaps at bends
+            hz0 = (zm - zb) / 2
+            if 2 * hz0 * abs(math.sin(ang)) <= REACH + 1e-6:
+                # flat or low enough: one box along the piece, tilted to its slope, its end extension shortened by its sweep
+                # 2 hz |sin| so the footprint stays within the source cells + REACH
+                u3 = np.array([u[0] * math.cos(ang), u[1] * math.cos(ang), math.sin(ang)]); n3 = np.array([n[0], n[1], 0.0])
+                z3 = np.cross(u3, n3)
+                if z3[2] < 0:
+                    n3 = -n3; z3 = -z3
+                c = np.r_[mid + n * RISER_W / 2, zm] - z3 * hz0
+                prims.append(box(c, ((L / 2 + REACH - 2 * hz0 * abs(math.sin(ang))) / math.cos(ang), RISER_W / 2, hz0), _frame([u3, n3, z3])))   # +<=3 cm: closes the wedge gaps at bends
+                if src_log is not None:
+                    src_log.append((len(prims) - 1, S_src, p, q))
+            else:
+                # 2026-12-01 (docs/FINDINGS.md "Phantom obstacle at button 3"): a tall box tilted to a sloped edge swept 2 hz |sin| past
+                # its cells (72 deg at a valve lever: 0.24 m onto open ramp; tall stringer / spiral edges <= 30 deg: up to 1.6 m, some
+                # on routes). Now every box stays within the piece + REACH: (a) an upper slab TOP_T thick, tilted to the slope and
+                # shortened by its sweep 2 hz_u |sin|; (b) at both ends upright caps over the shortened span, full height, top at the
+                # highest edge point they cover (split so the top stays within SEG_RISE of the edge); (c) below the slab upright boxes
+                # whose tops stay under the edge (segments of rise <= TOP_T). Short steep edges (no room for the slab): upright
+                # pieces at local heights.
+                n3h = np.array([n[0], n[1], 0.0]); u3h = np.array([u[0], u[1], 0.0]); zz = np.array([0.0, 0.0, 1.0])
+                if np.cross(u3h, n3h)[2] < 0:
+                    n3h = -n3h
+                zat = lambda s_: zp + (zq - zp) * (s_ + L / 2) / L        # edge height at s_ (m from mid, along u), linear
+                nb0 = len(prims)
+
+                def upright(s0, s1, ztop, zbot):                          # one upright box over [s0, s1] (m from mid along u)
+                    hz_ = max((ztop - zbot) / 2, 1e-3)
+                    cm = mid + u * (s0 + s1) / 2
+                    prims.append(box(np.r_[cm + n * RISER_W / 2, ztop - hz_], ((s1 - s0) / 2, RISER_W / 2, hz_), _frame([u3h, n3h, zz])))
+
+                def stack(s0, s1, off, zbot):                             # upright pieces over [s0, s1], tops = highest edge point - off
+                    k = max(1, int(math.ceil(abs(zat(s1) - zat(s0)) / SEG_RISE)))
+                    k = min(k, max(1, int(math.ceil((s1 - s0) / SEG_MIN))))
+                    for a_ in range(k):
+                        t0, t1 = s0 + (s1 - s0) * a_ / k, s0 + (s1 - s0) * (a_ + 1) / k
+                        upright(t0 - (REACH / 2 if a_ else 0.0), t1 + (REACH / 2 if a_ < k - 1 else 0.0), max(zat(t0), zat(t1)) - off, zbot)
+                Tt = min(2 * hz0, TOP_T); hzu = Tt / 2
+                sw = 2 * hzu * abs(math.sin(ang))                          # the slab's sweep along the edge
+                ext = L / 2 + REACH                                         # every box within [-ext, ext]
+                if ext - sw >= L / 4:
+                    a_cos = ext - sw
+                    u3 = np.array([u[0] * math.cos(ang), u[1] * math.cos(ang), math.sin(ang)]); n3 = np.array([n[0], n[1], 0.0])
+                    z3 = np.cross(u3, n3)
+                    if z3[2] < 0:
+                        n3 = -n3; z3 = -z3
+                    c = np.r_[mid + n * RISER_W / 2, zm] - z3 * hzu
+                    prims.append(box(c, (a_cos / math.cos(ang), RISER_W / 2, hzu), _frame([u3, n3, z3])))
+                    g = sw + 0.01
+                    stack(-ext, -ext + g, 0.0, zb)                          # caps, full height
+                    stack(ext - g, ext, 0.0, zb)
+                    if 2 * hz0 > Tt + 1e-6:                                  # below the slab: tops <= edge, >= slab bottom
+                        sl = abs(zq - zp) / L
+                        seg = min(2 * ext, max(SEG_MIN, Tt / max(sl, 1e-6)))
+                        kk = max(1, int(math.ceil(2 * ext / seg)))
+                        for a_ in range(kk):
+                            t0, t1 = -ext + 2 * ext * a_ / kk, -ext + 2 * ext * (a_ + 1) / kk
+                            zt_ = max(zat(t0), zat(t1)) - Tt
+                            if zt_ > zb + 1e-3:
+                                upright(t0, t1, zt_, zb)
+                else:
+                    stack(-ext + REACH / 2, ext - REACH / 2, 0.0, zb)
+                if src_log is not None:
+                    for k_ in range(nb0, len(prims)):
+                        src_log.append((k_, S_src, p, q))
+                if stats is not None:
+                    stats["raster risers split upright (sloped tall edges)"] = stats.get("raster risers split upright (sloped tall edges)", 0) + 1
             # upper cells within ERODE of the piece: the height mirrored across the edge (the lower side)
             s_ = (X - p[0]) * u[0] + (Y - p[1]) * u[1]; t_ = (X - p[0]) * n[0] + (Y - p[1]) * n[1]
             sel = (s_ >= -0.03) & (s_ <= L + 0.03) & (t_ > -0.03) & (t_ <= ERODE)   # upper cells just past the fitted edge too & (hp > zlo + face / 2)
@@ -507,4 +597,9 @@ def raster_risers(hp, res=0.02, origin=-4.0, face=FACE_2CM, stats=None, covered=
                 out[sel] = np.minimum(out[sel], hp[at(Q)])
     if stats is not None:
         stats["raster risers"] = stats.get("raster risers", 0) + len(prims)
+        if src_log is not None and stats.get("_riser_past_check"):   # exact reach of every riser box past its source cells
+            pst = [x for _, x in riser_past_source(prims, src_log)]
+            stats["riser boxes past source > 3 cm"] = stats.get("riser boxes past source > 3 cm", 0) + sum(1 for x in pst if x > REACH + 1e-6)
+            stats["max_riser_past_source_m"] = round(max([stats.get("max_riser_past_source_m", 0.0)] + pst), 4)
+            src_log.clear()
     return prims, out
