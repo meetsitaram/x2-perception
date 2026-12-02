@@ -569,7 +569,7 @@ class Recorder:
         """ACP_POOL_QV2: (n, len(PQ_PARTS)) per-step parts (pool.step_events -> env.pool_p2) added to the episodes being recorded."""
         self.p2 += p * (self.state == 1).float().unsqueeze(-1)
 
-    def pool_step3(self, g, k, gap, clear, step):
+    def pool_step3(self, g, k, gap, clear, step, vmask=None):
         """pqv3: (n, 2) grade event per foot of this control step (zones.pq3_g: 0 none, 1 bad, 2 clean), kind (0 crossing, 1 stair down,
         2 stair up), planned toe gap of the crossing foot's pre-crossing foothold; clear / step (n, 2): clearance and feet distance of the
         graded crossings (metrics). Stored at step index len - 1 as pool_step."""
@@ -579,6 +579,8 @@ class Recorder:
             t = (self.len[i] - 1).clamp(max=self.MAXT - 1)
             self.pxg[i, t] = g[i].to(torch.int8); self.pxk[i, t] = k[i].to(torch.int8); self.pxgap[i, t] = gap[i].clamp(-1.0, 9.0).half()
             m = (g[i] > 0) & (k[i] == 0)
+            if vmask is not None:                                            # smpf r4: clearance / step metrics from goal rows only
+                m = m & vmask[i].unsqueeze(-1)
             if bool(m.any()):
                 self.p3log.values(clear[i][m], step[i][m])
     # <POOL
@@ -650,7 +652,11 @@ class Recorder:
             if getattr(self, "pxg", None) is not None:                       # pqv3: per-foothold outcome weights (acp/pq3.py)
                 ow_, _, out_ = POOL.PQ3.onset_weights(self.c[i, :T].transpose(0, 1), valid, self.pxg[i, :T].transpose(0, 1),
                                                       self.pxgap[i, :T].transpose(0, 1), self.pxk[i, :T].transpose(0, 1), self.every)
-                self.p3log.events(out_, ow_ if POOL.PQ3.FHW else torch.ones_like(ow_), nev_)
+                out_m = out_
+                if out_ is not None and getattr(self, "src_tbl", None) is not None:   # smpf r4: bin / grade metrics from goal walks only
+                    sg_ = self.src_tbl[self.clip[i].clamp(min=0)][out_[1]] == 0
+                    out_m = tuple(x[sg_] for x in out_)
+                self.p3log.events(out_m, ow_ if POOL.PQ3.FHW else torch.ones_like(ow_), nev_)
                 if not POOL.PQ3.FHW:                                         # ACP_PQ3_LOG only: measured, not applied
                     ow_ = None
             lw = label_weights(self.c[i, :T].transpose(0, 1), valid, nev_, self.every, ow=ow_)
@@ -663,6 +669,11 @@ class Recorder:
         if pool_q and getattr(self, "pxg", None) is not None:              # smpf (2026-12-02): occupied planner targets at weight 0
             o_ = occ.transpose(0, 1)[e, k]; w_ = lw.transpose(0, 1)[e, k]
             self.p3log.add("tgt_n", o_.sum()); self.p3log.add("tgt_w0", (o_ & (w_ == 0)).sum())
+            if getattr(self, "src_tbl", None) is not None:                  # smpf r4: per source (goal / harvest / other reference)
+                s_ = self.src_tbl[self.clip[i].clamp(min=0)][e]
+                for j_, nm_ in enumerate(POOL.PQ3.SRC_NAMES):
+                    m_ = o_ & (s_ == j_).unsqueeze(-1)
+                    self.p3log.add("tgt_n_" + nm_, m_.sum()); self.p3log.add("tgt_w0_" + nm_, (m_ & (w_ == 0)).sum())
         # <POOL
         args = (self.hist[i][e, k].float(), self.scan[i][e, k].float(), self.goal[i][e, k], pos.transpose(0, 1)[e, k], occ.transpose(0, 1)[e, k],
                 self.clip[i][e])

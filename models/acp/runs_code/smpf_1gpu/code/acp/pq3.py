@@ -42,6 +42,12 @@ W_GOOD = float(os.environ.get("ACP_PQ3_W_GOOD", "2.0"))
 # "all" (default) = every BAD clause gives W_BAD (pqv3 behaviour; code 3 never occurs). Stairs always W_BAD when bad.
 W0_CLAUSES = os.environ.get("ACP_PQ3_W0_CLAUSES", "all")
 STANCE_W0 = W0_CLAUSES == "stance"
+# smpf r4 (2026-12-02, user yes): reference / harvest walks graded too (env.zones_ref, grades only; acp/env.py POOL block)
+REF_MARKS = os.environ.get("ACP_PQ3_REF_MARKS", "0") == "1"
+# smpf r4 (user: "the previous step landing at that spot needs to be improved as well"): lift-off toe-to-face < BAND_M -> BAD, weight 0
+CLOSE_W0 = os.environ.get("ACP_PQ3_CLOSE_W0", "0") == "1"
+SRC_NAMES = ("goal", "harvest", "ref")                   # source of a recorded walk (Recorder.src_tbl: 0 goal, 1 harvest, 2 other)
+ARCH = [0.0, 0.0]                                       # archive planner samples: occupied targets at weight 0, occupied targets
 BAND_M = float(os.environ.get("ACP_PQ3_BAND_M", "0.05"))
 CLEAR_BAD = float(os.environ.get("ACP_PQ3_CLEAR_BAD", "0.03"))
 # giant step at a crossing landing: feet apart along the walking direction. A clean crossing of a 9 cm beam with the toe 7 cm before the
@@ -59,6 +65,12 @@ BIN_NAMES = ("0_2", "2_4", "4_7", "7_10", "10_15", "15_20", "20p")
 KIND_NAMES = ("cross", "down", "up", "riser")          # riser = a toe crossing of a stair riser (graded by strikes / trips)
 EV_W = 0.25                                     # = pool.EV_W (target near a contact event)
 R_CLEAR = 1.0                                   # ramp factor of swing_clear, set by train.py every iteration (set_it)
+
+
+def close_latch(prev, rs, ct, df_lift):
+    """smpf r4 (ACP_PQ3_CLOSE_W0): per-swing latch, reset at the lift-off (rs): set once the toe crosses a face (ct) in a swing whose
+    lift-off toe-to-face (df_lift, zones.df_lift_a) was under BAND_M. All (n, 2) tensors; returns the new latch."""
+    return (prev & ~rs) | (ct & (df_lift < BAND_M))
 
 
 def set_it(it):
@@ -167,6 +179,12 @@ class Log:
                 r[f"pq3/n_bin_{nm}"] = int(n)
                 r[f"pq3/bad_bin_{nm}"] = round(self.s[f"bin_bad_{nm}"] / n, 4)
                 r[f"pq3/w0_bin_{nm}"] = round(self.s.get(f"bin_w0_{nm}", 0.0) / n, 4)
+        for nm in SRC_NAMES:                                # smpf r4: per source
+            n_ = self.s.get(f"tgt_n_{nm}", 0.0)
+            if n_ > 0:
+                r[f"pq3/tgt_n_{nm}"] = int(n_); r[f"pq3/tgt_w0_share_{nm}"] = round(self.s.get(f"tgt_w0_{nm}", 0.0) / n_, 4)
+        if ARCH[1] > 0:
+            r["pq3/tgt_n_archive"] = int(ARCH[1]); r["pq3/tgt_w0_share_archive"] = round(ARCH[0] / ARCH[1], 4)
         n = self.s.get("tgt_n", 0.0)                       # smpf (2026-12-02): share of occupied planner targets at weight 0
         if n > 0:
             r["pq3/tgt_n"] = int(n); r["pq3/tgt_w0_share"] = round(self.s.get("tgt_w0", 0.0) / n, 4)

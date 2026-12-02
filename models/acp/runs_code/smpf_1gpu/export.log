@@ -36,3 +36,11 @@ planner attn iteration 32500 stage 3
 -> /mnt/filesystem-g4/tracks/acp/eval/pair_smpf_1gpu_032500/planner_attn.onnx
 pair_eval for obs_check_pair FAILED (pair published without it): [data] goal tiles: 5683 from /mnt/filesystem-g4/tracks/acp/data/goals/goal_tiles_v5z.json
 exported /mnt/filesystem-g4/tracks/acp/eval/pair_smpf_1gpu_032500
+2026-12-02T06:27:33Z export 33000
+body: X2_EXCLUDE_PAIRS=hip
+planner attn iteration 33000 stage 3
+/mnt/filesystem-g4/tracks/acp/runs/smpf_1gpu/code/acp/planner.py:895: DeprecationWarning: You are using the legacy TorchScript-based ONNX export. Starting in PyTorch 2.9, the new torch.export-based ONNX exporter has become the default. Learn more about the new export logic: https://docs.pytorch.org/docs/stable/onnx_export.html. For exporting control flow: https://pytorch.org/tutorials/beginner/onnx/export_control_flow_model_to_onnx_tutorial.html
+  torch.onnx.export(Export(net), ex, out, input_names=["proprio_history", "goal_command", "scan_17x11"],
+/mnt/filesystem-g4/tracks/acp/runs/smpf_1gpu/code/acp/planner.py:734: TracerWarning: Converting a tensor to a Python boolean might cause the trace to be incorrect. We can't record the data flow of Python values, so this value will be treated as a constant in the future. This means that the trace might not generalize to other inputs!
+  if scan.shape[0] > DECODE_CHUNK:          # many robots: run in chunks (same result; the attention weights of 36,000
+-> /mnt/filesystem-g4/tracks/acp/eval/pair_smpf_1gpu_033000/planner_attn.onnx

@@ -5,7 +5,7 @@
 # Flags: flags_smpf.env (= finetune_ft1/flags_pqv2.env + pqv3 lines at the end). Run to PQ_END (33,000). Usage: bash run.sh
 set -u
 B=/mnt/filesystem-g4/tracks/acp/runs; T=$B/smpf_1gpu; FT=$B/finetune_ft1; CODE=$T/code
-PY=$HOME/acp_env/bin/python; END=${PQ_END:-36000}; CK=$B/s3_ft1/ckpt_031000.pt
+PY=$HOME/acp_env/bin/python; END=${PQ_END:-40000}; CK=$B/s3_ft1/ckpt_031000.pt
 log() { echo "$(date -u +%FT%TZ) $*" >> $T/progress.log; }
 mkdir -p $T/pool_archive
 [ -f $T/latest.pt ] || { cp $CK $T/latest.pt; cp $B/s3_ft1/approach_state.json $T/ 2>/dev/null; log "copied ckpt_031000 -> latest.pt (+approach_state.json); archive empty"; }

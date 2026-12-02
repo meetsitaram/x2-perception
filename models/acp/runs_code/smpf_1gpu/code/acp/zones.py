@@ -869,13 +869,21 @@ class Zones:
                 pg_ = P[gi, :2, :2]                                         # (fix 2026-12-02: P[gi, [1, 0]] mixed two advanced indices)
                 sep_ = ((pg_ - pg_.flip(1)) * u[:, None, :]).sum(-1).abs()      # feet apart along u at this step
                 giant_ = sep_ > PQ3.GIANT_M
-                g_bad = torch.where(stf_, hs | giant_, bad_ | hs | on_top | giant_)          # stair risers: strikes / trips (up rule)
+                # POOL> smpf r4 (ACP_PQ3_CLOSE_W0): toe-to-face at lift-off < BAND_M -> BAD (weight 0), no contact needed; not on stairs
+                if PQ3.CLOSE_W0:
+                    if getattr(self, "pq3_close", None) is None or self.pq3_close.shape[0] != N:
+                        self.pq3_close = torch.zeros(N, 2, dtype=torch.bool, device=self.dev)
+                    close_ = PQ3.close_latch(self.pq3_close[gi], rs_, ct_, self.df_lift_a[gi]) & ~stf_
+                else:
+                    close_ = torch.zeros_like(ct_)
+                # <POOL
+                g_bad = torch.where(stf_, hs | giant_, bad_ | hs | on_top | giant_ | close_)          # stair risers: strikes / trips (up rule)
                 self.pq3_g[gi] = torch.where(land_g, torch.where(g_bad, 1, 2), 0)
                 if PQ3.STANCE_W0:                                          # smpf r2: weight 0 only for the stance-tied clauses
                     if getattr(self, "pq3_fs", None) is None or self.pq3_fs.shape[0] != N:
                         self.pq3_fs = torch.zeros(N, 2, dtype=torch.bool, device=self.dev)
                     fs_ = (self.pq3_fs[gi] & ~rs_) | (ct_ & fsn_q)            # toe on the face before the lift-off, latched per swing
-                    w0_ = stf_ | fs_ | hs | giant_
+                    w0_ = stf_ | fs_ | hs | giant_ | close_                     # smpf r4: close_ is all False unless ACP_PQ3_CLOSE_W0
                     self.pq3_g[gi] = torch.where(land_g, torch.where(g_bad, torch.where(w0_, 1, 3), 2), 0)
                     self.pq3_fs[gi] = fs_ & ~land_g
                 self.pq3_k[gi] = torch.where(land_g, torch.where(stf_, 3, 0), 0)
@@ -892,6 +900,8 @@ class Zones:
                     lg_f = torch.zeros(N, 2, dtype=torch.bool, device=self.dev).index_copy_(0, gi, land_g)
                     self.pq_dbg.update(pq3_g=self.pq3_g.clone(), pq3_k=self.pq3_k.clone(), pq3_gap=self.pq3_gap.clamp(max=9.0),
                                        pq3_clr=self.pq3_clr.clone(), pq3_sep=sep_f, pq3_land=lg_f)
+                if PQ3.CLOSE_W0:                                           # smpf r4: latch cleared at the landing it graded
+                    self.pq3_close[gi] = close_ & ~land_g
                 xd_ = xd_ & ~land_g
                 self.pq3_bad[gi] = bad_ & ~land_g; self.pq3_hit[gi] = hit_; self.pq3_xd[gi] = xd_
             # <POOL

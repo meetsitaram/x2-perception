@@ -777,6 +777,9 @@ def planner_batch(replay, arch, pidx, gen=None):
     parts = list(replay.take(pr)) + [replay.take_w(pr)]
     if n_a:
         a = arch.sample(n_a, gen)
+        if PQ3.LOG:                                                     # smpf r4: archive targets at weight 0 (metrics only)
+            oa_ = a[4].bool()
+            PQ3.ARCH[0] += float((oa_ & (a[5] == 0)).sum()); PQ3.ARCH[1] += float(oa_.sum())
         parts = [torch.cat((x, y.to(x.dtype)), 0) for x, y in zip(parts, a)]
         perm = torch.randperm(n, device=parts[0].device)
         parts = [x[perm] for x in parts]

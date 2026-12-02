@@ -628,6 +628,10 @@ class AcpEnv:
         self.f[ids], self.ep_step[ids] = frames, 0
         if self.zones is not None:
             self.zones.reset(ids)
+        # POOL>
+        if getattr(self, "zones_ref", None) is not None:             # smpf r4: reference-env grading instance
+            self.zones_ref.reset(ids)
+        # <POOL
         self.tp_ok[ids] = False; self.turn_last_err[ids] = 9.0
         self.gc_s[ids] = 0; self.gc_i[ids] = 0
         if self.arm_terms:
@@ -844,6 +848,43 @@ class AcpEnv:
         return wpt, gxy.norm(dim=-1), gxy
 
     # ------------------------------------------------------------ step
+    # POOL>
+    def _ref_fam_table(self, dev):
+        """smpf r4: per data set -> (goal family index used to grade its walks, source 1 harvest / 2 other reference)."""
+        import os as _os
+        fams = list(self.data.goal_families)
+        blk = fams.index("blocks") if "blocks" in fams else 0
+        stair = next((fams.index(f) for f in ("ext_stairs", "stairs_up", "stairs_down") if f in fams), blk)
+        tbl, src = [], []
+        for nm in self.data.set_names:
+            base, _, f_ = nm.partition("@")
+            b_ = _os.path.basename(base).lower()
+            if "harvest" in b_ and f_ in fams:
+                tbl.append(fams.index(f_)); src.append(1)
+            else:
+                tbl.append(stair if (b_.startswith("gs") or "stair" in b_) else blk); src.append(2)
+        return torch.tensor(tbl, dtype=torch.long, device=dev), torch.tensor(src, dtype=torch.long, device=dev)
+
+    def _ref_marks_step(self, gm, p, R, Rb9, P9, c_meas, Fz, Fxy, dist, gxy, v):
+        """smpf r4 (ACP_PQ3_REF_MARKS): step a second Zones instance on the recorded reference envs (not goal envs) for the step marks only.
+        Its return values, rewards, strike cost, approach terms and metrics are discarded and its perturbation is never applied (apply_pert
+        is called on self.zones only); walking direction = pelvis heading (dist / gxy zero)."""
+        N = p.shape[0]
+        if getattr(self, "zones_ref", None) is None:
+            self.zones_ref = ZONES.Zones(self)
+            self._ref_fam_set, st_ = self._ref_fam_table(p.device)
+            cs_ = self.data.clip_set.to(p.device).clamp(min=0)
+            self.rec.src_tbl = torch.where(self.data.is_goal.to(p.device), torch.zeros_like(cs_), st_[cs_]).long()
+        self.zones_ref.stage = self.zones.stage
+        rm = torch.zeros(N, dtype=torch.bool, device=p.device)
+        rm[: self.rec.n] = True
+        rm &= ~gm
+        self._ref_mask = rm
+        cl = self.motion.clip_id[self.f]
+        fam = torch.where(rm, self._ref_fam_set[self.data.clip_set[cl].clamp(min=0)], self.g_fam)
+        self.zones_ref.step(rm, p, R, Rb9, P9, c_meas > 0.5, self.c_prev, self.air, Fz, Fxy, torch.zeros_like(dist), torch.zeros_like(gxy),
+                            v[:, :2].norm(dim=-1), fam, len(self.data.goal_families), self.ep_step, GOAL_R3, v=v)
+    # <POOL
     def step(self, a):
         N, m, d = self.N, self.motion, self.data
         a = a.clamp(-20.0, 20.0)
@@ -1092,6 +1133,10 @@ class AcpEnv:
             if self.zones is not None:                               # buffer-zone field (terrain truth; nothing here is observed)
                 tg["zone"], zone_fam, zone_hist = self.zones.step(gm, p, R, Rb9, P9, c_meas > 0.5, self.c_prev, self.air, Fz, Fxy, dist, gxy, v[:, :2].norm(dim=-1),
                                                                   self.g_fam, len(self.data.goal_families), self.ep_step, GOAL_R3, v=v)
+                # POOL>
+                if POOL.PQ3.REF_MARKS and POOL.PQ3.EV_ON and self.paper_s3 and self.rec is not None:   # smpf r4: grades of the reference envs
+                    self._ref_marks_step(gm, p, R, Rb9, P9, c_meas, Fz, Fxy, dist, gxy, v)
+                # <POOL
                 G["zone"] = self.zones.W
                 # strike / trip events (user, 2026-11-29: "the strike and trip has to be penalized"; "this term cannot just be in evals -
                 # it has to go into training"): an event term, cost S reward units for a strike of severity 1 (graze half, trip S)
@@ -1165,7 +1210,14 @@ class AcpEnv:
             z3_ = self.zones
             if POOL.PQ3.EV_ON and z3_ is not None and getattr(z3_, "pq3_g", None) is not None and getattr(self.rec, "pxg", None) is not None:
                 n3_ = self.rec.n                                      # pqv3: crossing / stair-landing grades per foot (acp/pq3.py)
-                self.rec.pool_step3(z3_.pq3_g[:n3_], z3_.pq3_k[:n3_], z3_.pq3_gap[:n3_], z3_.pq3_clr[:n3_], z3_.pq3_stp[:n3_])
+                zr_ = getattr(self, "zones_ref", None)
+                if zr_ is not None and getattr(zr_, "pq3_g", None) is not None:   # smpf r4: reference rows from zones_ref (disjoint masks)
+                    rg_ = self._ref_mask[:n3_]; r2_ = rg_.unsqueeze(-1)
+                    self.rec.pool_step3(torch.where(r2_, zr_.pq3_g[:n3_], z3_.pq3_g[:n3_]), torch.where(r2_, zr_.pq3_k[:n3_], z3_.pq3_k[:n3_]),
+                                        torch.where(r2_, zr_.pq3_gap[:n3_], z3_.pq3_gap[:n3_]), torch.where(r2_, zr_.pq3_clr[:n3_], z3_.pq3_clr[:n3_]),
+                                        torch.where(r2_, zr_.pq3_stp[:n3_], z3_.pq3_stp[:n3_]), vmask=~rg_)
+                else:
+                    self.rec.pool_step3(z3_.pq3_g[:n3_], z3_.pq3_k[:n3_], z3_.pq3_gap[:n3_], z3_.pq3_clr[:n3_], z3_.pq3_stp[:n3_])
         # <POOL
         clip = m.clip_id[f]
         timeout = (torch.where(gm, self.ep_step >= self.data.goal_T[clip], f >= m.clip_end[clip]) | bad) & ~term   # per-route time (data.goal_T; 750 by default)
