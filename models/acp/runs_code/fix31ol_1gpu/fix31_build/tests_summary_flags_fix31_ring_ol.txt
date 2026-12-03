@@ -1,0 +1,14 @@
+flags /mnt/filesystem-g4/tracks/acp/runs/fix31_1gpu/flags_fix31_ring_ol.env (6e9e8a1107d0); code patches fix31 + fix31b + fix31r + fix31m + fix31ol; 2026-12-03T02:12:06Z
+ckpt_031000 backup sha256 d43e079a0fca match=yes
+fix31_test rc=0 fix31_test: 0 failed
+stairland_test rc=0 stairland_test: 0 failed
+pq3_test rc=0 pq3_test: 0 failed
+smpf_test rc=0 smpf_test: 0 failed
+pad_routes_test rc=0 25 / 25 passed
+pq3_alt_test rc=0 ALL PASS
+overlift_test rc=0 ALL PASS
+ontop_test rc=0 ALL PASS
+ring_test rc=0 ALL PASS
+hash(live ring flags) patched=0f9d91db4362 pre-patch=0f9d91db4362 identical=yes recorded=0f9d91db4362 match=yes
+hash(all new switches off) =5111b6847261 recorded=5111b6847261 match=yes
+hash(flags_fix31_ring_ol on)=0f9d91db4362 differs_from_ring=NO
