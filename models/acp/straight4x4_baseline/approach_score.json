@@ -1,0 +1,758 @@
+{
+ "/home/stickbot/projects/x2-perception/.claude/worktrees/funny-edison-4f12a2/models/acp/straight4x4_baseline/walk1": [
+  {
+   "beam": 1,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.0,
+     "face_contact_any_phase": 0.30686701266642213,
+     "liftoff_distance": 0.9525100213511734,
+     "clearance": 0.0
+    },
+    "d_lift_cm": 30.7,
+    "clear_cm": -5.1
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.16396446621955646,
+     "face_contact_any_phase": 0.029377372769473067,
+     "liftoff_distance": 0.30733428664653717,
+     "clearance": 0.0
+    },
+    "d_lift_cm": 8.1,
+    "clear_cm": -2.6
+   },
+   "pace_near_obstacle": 0.4862153214536534,
+   "total": -29.73109190548665
+  },
+  {
+   "beam": 2,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.0,
+     "face_contact_any_phase": 0.06571084154755055,
+     "liftoff_distance": 0.05005556579829225,
+     "clearance": 0.0
+    },
+    "d_lift_cm": 44.2,
+    "clear_cm": -6.2
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.0,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 1.0,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 18.3,
+    "clear_cm": 8.1
+   },
+   "pace_near_obstacle": 1.3348799796240525,
+   "total": 1.1828993589812522
+  },
+  {
+   "beam": 3,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.00031726494344182644,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 0.8805083160686671,
+     "clearance": 0.9535990609362188
+    },
+    "d_lift_cm": 13.8,
+    "clear_cm": 4.8
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.5669944089715586,
+     "face_contact_any_phase": 0.14525969721974688,
+     "liftoff_distance": 0.0,
+     "clearance": 0.08427731764644536
+    },
+    "d_lift_cm": 1.6,
+    "clear_cm": 0.4
+   },
+   "pace_near_obstacle": 1.4920940365100237,
+   "total": -31.877858390530438
+  },
+  {
+   "beam": 4,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.250028376987414,
+     "face_contact_any_phase": 0.014923336883760921,
+     "liftoff_distance": 0.0,
+     "clearance": 0.0
+    },
+    "d_lift_cm": 2.0,
+    "clear_cm": -2.2
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.3406395810536655,
+     "face_contact_any_phase": 0.06748360816578682,
+     "liftoff_distance": 0.0,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 0.8,
+    "clear_cm": 10.3
+   },
+   "pace_near_obstacle": 1.5443714888676627,
+   "total": -32.78557280703536
+  },
+  {
+   "beam": 5,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.3059949788010429,
+     "face_contact_any_phase": 0.2158429904407177,
+     "liftoff_distance": 0.0,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 0.0,
+    "clear_cm": 8.9
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.31771035924141433,
+     "face_contact_any_phase": 0.16732294077326137,
+     "liftoff_distance": 0.0,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 2.0,
+    "clear_cm": 6.4
+   },
+   "pace_near_obstacle": 1.3754147353027086,
+   "total": -58.53705155600099
+  },
+  {
+   "beam": 6,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.32399932046095237,
+     "face_contact_any_phase": 0.20604006616827525,
+     "liftoff_distance": 0.0,
+     "clearance": 0.47719267921224856
+    },
+    "d_lift_cm": 0.0,
+    "clear_cm": 2.4
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.32230476778006656,
+     "face_contact_any_phase": 0.07252936068676248,
+     "liftoff_distance": 0.0,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 0.9,
+    "clear_cm": 7.7
+   },
+   "pace_near_obstacle": 1.430675022794152,
+   "total": -51.42777911021782
+  },
+  {
+   "beam": 7,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.29600000000036175,
+     "face_contact_any_phase": 0.23883291746311086,
+     "liftoff_distance": 0.0,
+     "clearance": 0.0
+    },
+    "d_lift_cm": -0.0,
+    "clear_cm": -8.9
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.32594479024110357,
+     "face_contact_any_phase": 0.059881951774101265,
+     "liftoff_distance": 0.0,
+     "clearance": 0.31455369790252846
+    },
+    "d_lift_cm": 0.9,
+    "clear_cm": 1.6
+   },
+   "pace_near_obstacle": 1.5127682938655351,
+   "total": -54.536140161559615
+  },
+  {
+   "beam": 8,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.0,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 0.943970175165873,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 30.8,
+    "clear_cm": 9.7
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.15673469114352556,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 0.26675233854865965,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 7.7,
+    "clear_cm": 6.7
+   },
+   "pace_near_obstacle": 1.4765006155924696,
+   "total": 2.891508056379602
+  },
+  {
+   "beam": 9,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.04071527556097158,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 0.44846228137488,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 9.5,
+    "clear_cm": 5.2
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.4105968384032572,
+     "face_contact_any_phase": 0.05869258437373617,
+     "liftoff_distance": 0.0,
+     "clearance": 0.4106047378848146
+    },
+    "d_lift_cm": 2.0,
+    "clear_cm": 2.1
+   },
+   "pace_near_obstacle": 1.3853530419358746,
+   "total": -20.89605031723182
+  },
+  {
+   "beam": 10,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.3539580306980793,
+     "face_contact_any_phase": 0.19807422637440814,
+     "liftoff_distance": 0.0,
+     "clearance": 0.5894516864033902
+    },
+    "d_lift_cm": 0.0,
+    "clear_cm": 2.9
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.39193366760740983,
+     "face_contact_any_phase": 0.13739200257920164,
+     "liftoff_distance": 0.0,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 0.7,
+    "clear_cm": 9.2
+   },
+   "pace_near_obstacle": 1.1569267768173106,
+   "total": -60.318286277369715
+  }
+ ],
+ "/home/stickbot/projects/x2-perception/.claude/worktrees/funny-edison-4f12a2/models/acp/straight4x4_baseline/walk2": [
+  {
+   "beam": 1,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.0,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 1.0,
+     "clearance": 0.8672749634600868
+    },
+    "d_lift_cm": 27.1,
+    "clear_cm": 4.3
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.9553955901727037,
+     "face_contact_any_phase": 0.317044369280642,
+     "liftoff_distance": 0.0,
+     "clearance": 0.6243782224537888
+    },
+    "d_lift_cm": 0.6,
+    "clear_cm": 3.1
+   },
+   "pace_near_obstacle": 1.0260798309700443,
+   "total": -61.98008392343775
+  },
+  {
+   "beam": 2,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.0,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 0.7748920302486783,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 33.4,
+    "clear_cm": 9.4
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.19671603780869568,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 0.2039167116139744,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 7.0,
+    "clear_cm": 5.7
+   },
+   "pace_near_obstacle": 1.5293008342504903,
+   "total": -0.3119540466571833
+  },
+  {
+   "beam": 3,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.06339418523084987,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 0.3236885730750254,
+     "clearance": 0.6885087440682771
+    },
+    "d_lift_cm": 8.2,
+    "clear_cm": 3.4
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.4650703337922943,
+     "face_contact_any_phase": 0.14691966418051577,
+     "liftoff_distance": 0.0,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 1.4,
+    "clear_cm": 9.6
+   },
+   "pace_near_obstacle": 1.5596200964655595,
+   "total": -32.42184045478258
+  },
+  {
+   "beam": 4,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.32199185163532146,
+     "face_contact_any_phase": 0.2197319189634215,
+     "liftoff_distance": 0.0,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 0.0,
+    "clear_cm": 5.4
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.3330287168820799,
+     "face_contact_any_phase": 0.14237518799014812,
+     "liftoff_distance": 0.0,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 1.9,
+    "clear_cm": 6.7
+   },
+   "pace_near_obstacle": 1.41977065590886,
+   "total": -58.106101082588644
+  },
+  {
+   "beam": 5,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.0,
+     "face_contact_any_phase": 0.061602242841187975,
+     "liftoff_distance": 0.182780468379922,
+     "clearance": 0.0
+    },
+    "d_lift_cm": 42.3,
+    "clear_cm": -5.0
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.0,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 1.0,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 20.2,
+    "clear_cm": 7.8
+   },
+   "pace_near_obstacle": 1.7299717821189406,
+   "total": 1.9457136581360497
+  },
+  {
+   "beam": 6,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.002173735503402373,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 0.8070321967880894,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 13.1,
+    "clear_cm": 5.1
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.5403947150118089,
+     "face_contact_any_phase": 0.1405714138980108,
+     "liftoff_distance": 0.0,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 0.4,
+    "clear_cm": 11.4
+   },
+   "pace_near_obstacle": 1.4870712766046454,
+   "total": -28.88817434157036
+  },
+  {
+   "beam": 7,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.0,
+     "face_contact_any_phase": 0.05345385232452606,
+     "liftoff_distance": 1.0,
+     "clearance": 0.0
+    },
+    "d_lift_cm": 20.9,
+    "clear_cm": -2.5
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.5423936375777556,
+     "face_contact_any_phase": 0.07565740776849196,
+     "liftoff_distance": 0.0,
+     "clearance": 0.0
+    },
+    "d_lift_cm": 0.8,
+    "clear_cm": -0.5
+   },
+   "pace_near_obstacle": 1.4981161150500688,
+   "total": -30.7252270566569
+  },
+  {
+   "beam": 8,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.017217498663909356,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 0.6122407444136684,
+     "clearance": 0.0
+    },
+    "d_lift_cm": 11.1,
+    "clear_cm": -0.7
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.5346174647744587,
+     "face_contact_any_phase": 0.12888548642048833,
+     "liftoff_distance": 0.0,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 0.7,
+    "clear_cm": 12.1
+   },
+   "pace_near_obstacle": 1.7082204517305424,
+   "total": -31.657437181539702
+  },
+  {
+   "beam": 9,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.25997524129752647,
+     "face_contact_any_phase": 0.17913897572426316,
+     "liftoff_distance": 0.0,
+     "clearance": 0.07839539891070002
+    },
+    "d_lift_cm": 0.0,
+    "clear_cm": 0.4
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.33792242754850654,
+     "face_contact_any_phase": 0.15628275323568694,
+     "liftoff_distance": 0.0,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 2.1,
+    "clear_cm": 7.6
+   },
+   "pace_near_obstacle": 1.6908337457003735,
+   "total": -55.358652525580034
+  },
+  {
+   "beam": 10,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.0,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 1.0,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 22.5,
+    "clear_cm": 10.3
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.27968883829416863,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 0.042524306916192224,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 5.4,
+    "clear_cm": 8.7
+   },
+   "pace_near_obstacle": 1.3255560374597268,
+   "total": -3.3767190809059926
+  }
+ ],
+ "/home/stickbot/projects/x2-perception/.claude/worktrees/funny-edison-4f12a2/models/acp/straight4x4_baseline/walk3": [
+  {
+   "beam": 1,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.0,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 1.0,
+     "clearance": 0.7353069587769145
+    },
+    "d_lift_cm": 28.3,
+    "clear_cm": 3.7
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.6865679729139178,
+     "face_contact_any_phase": 0.018893211391701067,
+     "liftoff_distance": 0.0,
+     "clearance": 0.3593973097027417
+    },
+    "d_lift_cm": 0.2,
+    "clear_cm": 1.8
+   },
+   "pace_near_obstacle": 0.8342807872641527,
+   "total": -24.51646566098692
+  },
+  {
+   "beam": 2,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.34594024245627475,
+     "face_contact_any_phase": 0.21183658853013954,
+     "liftoff_distance": 0.0,
+     "clearance": 0.16050285156010452
+    },
+    "d_lift_cm": 0.0,
+    "clear_cm": 0.8
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.41319678551635497,
+     "face_contact_any_phase": 0.19221332938529595,
+     "liftoff_distance": 0.0,
+     "clearance": 0.44743636973420403
+    },
+    "d_lift_cm": 3.2,
+    "clear_cm": 2.2
+   },
+   "pace_near_obstacle": 1.2538489827971946,
+   "total": -68.9963925475626
+  },
+  {
+   "beam": 3,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.3270417626248023,
+     "face_contact_any_phase": 0.2475786372333432,
+     "liftoff_distance": 0.0,
+     "clearance": 0.2930688430011491
+    },
+    "d_lift_cm": 2.2,
+    "clear_cm": 1.5
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.5085030047254359,
+     "face_contact_any_phase": 0.1587947233761679,
+     "liftoff_distance": 0.0,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 0.6,
+    "clear_cm": 7.0
+   },
+   "pace_near_obstacle": 1.4741002531944623,
+   "total": -71.41278806423962
+  },
+  {
+   "beam": 4,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.12463443023023615,
+     "face_contact_any_phase": 0.02783575340664231,
+     "liftoff_distance": 0.11731085597696021,
+     "clearance": 0.0
+    },
+    "d_lift_cm": 6.2,
+    "clear_cm": -2.4
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.5287269538916145,
+     "face_contact_any_phase": 0.09554105190379988,
+     "liftoff_distance": 0.0,
+     "clearance": 0.08528298781143778
+    },
+    "d_lift_cm": -9.1,
+    "clear_cm": 0.4
+   },
+   "pace_near_obstacle": 1.559219247104441,
+   "total": -40.289847904300146
+  },
+  {
+   "beam": 5,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.0,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 0.626129935710028,
+     "clearance": 0.721529906953633
+    },
+    "d_lift_cm": 35.6,
+    "clear_cm": 3.6
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.05163109831102207,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 0.5949102085757367,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 10.9,
+    "clear_cm": 7.3
+   },
+   "pace_near_obstacle": 1.5611963474038044,
+   "total": 6.936336006533079
+  },
+  {
+   "beam": 6,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.021013437473100128,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 0.5762397606512053,
+     "clearance": 0.7762563512192011
+    },
+    "d_lift_cm": 10.8,
+    "clear_cm": 3.9
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.4822507401651682,
+     "face_contact_any_phase": 0.10862115317362547,
+     "liftoff_distance": 0.0,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 1.1,
+    "clear_cm": 6.3
+   },
+   "pace_near_obstacle": 1.5246986344645075,
+   "total": -26.21703266348172
+  },
+  {
+   "beam": 7,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.0,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 0.21008480676548663,
+     "clearance": 0.03894199730953979
+    },
+    "d_lift_cm": 41.8,
+    "clear_cm": 0.2
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.0,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 1.0,
+     "clearance": 0.8204005441913276
+    },
+    "d_lift_cm": 19.7,
+    "clear_cm": 4.1
+   },
+   "pace_near_obstacle": 1.6282854430334948,
+   "total": 7.350908480561161
+  },
+  {
+   "beam": 8,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.0,
+     "face_contact_any_phase": 0.0,
+     "liftoff_distance": 1.0,
+     "clearance": 0.07363630692211631
+    },
+    "d_lift_cm": 15.2,
+    "clear_cm": 0.4
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.602820266528528,
+     "face_contact_any_phase": 0.15952794765950865,
+     "liftoff_distance": 0.0,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 1.2,
+    "clear_cm": 11.8
+   },
+   "pace_near_obstacle": 1.5961898232317682,
+   "total": -34.01146833067953
+  },
+  {
+   "beam": 9,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.3359932339911259,
+     "face_contact_any_phase": 0.19885402969865398,
+     "liftoff_distance": 0.0,
+     "clearance": 0.1483709744330325
+    },
+    "d_lift_cm": 0.0,
+    "clear_cm": 0.7
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.32727981986030175,
+     "face_contact_any_phase": 0.06534001140184738,
+     "liftoff_distance": 0.0,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 1.1,
+    "clear_cm": 7.8
+   },
+   "pace_near_obstacle": 1.3528883337970206,
+   "total": -51.4892363712379
+  },
+  {
+   "beam": 10,
+   "lead": {
+    "raw": {
+     "stance_near_face": 0.33396954987613076,
+     "face_contact_any_phase": 0.2439465016617442,
+     "liftoff_distance": 0.0,
+     "clearance": 0.7687875832138202
+    },
+    "d_lift_cm": 0.0,
+    "clear_cm": 3.8
+   },
+   "trail": {
+    "raw": {
+     "stance_near_face": 0.37163645760437214,
+     "face_contact_any_phase": 0.1908865003287964,
+     "liftoff_distance": 0.0,
+     "clearance": 1.0
+    },
+    "d_lift_cm": 1.2,
+    "clear_cm": 7.9
+   },
+   "pace_near_obstacle": 1.1398529551699443,
+   "total": -66.914246293052
+  }
+ ]
+}

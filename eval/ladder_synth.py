@@ -134,6 +134,23 @@ def corridor(level):
                    [wp(-2.0, 0.0, name="corridor entrance"), wp(0.0, 0.0, name="middle"), wp(2.0, 0.0, name="corridor exit"), wp(3.1, 0.0, hold=1.0, name="past the corridor, stand 1 s")], beams)
 
 
+def lognose(level):
+    """A 4x4 with a nose (user, 2026-11-29: "add a nose to the 4x4 similar to the nosed stairs - that will definitely cause the
+    trips even in sim"): the log_L2 course (8.9 cm beam, met 20 deg off square) with a 2 cm plate flush with its top that
+    overhangs both long sides, so a toe that scuffs the face catches under the lip instead of sliding up it. Overhang by level:
+    1.5 / 2.5 / 4.0 cm. The 4 cm raster (what the height maps scan) does not resolve the lip; the physics does. Not part of the
+    standard ladder (EXTRA_TESTS): a diagnosis course."""
+    nose = {1: 0.015, 2: 0.025, 3: 0.040, 4: 0.030}[level]            # level 4: the nosed stairs' board, 3.5 cm thick, 3 cm nosing
+    g = np.zeros((N, N))
+    name = "lognose_L%d" % level
+    yaw, L, h, w, th = math.radians(110), 2.4, 0.089, 0.089, (0.035 if level == 4 else 0.02)
+    b = _beam(g, -1.2, 0.0, yaw, L, h)
+    lip = dict(center=[-1.2, 0.0, h - th / 2], half=[L / 2, w / 2 + nose, th / 2], quat=[math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)],
+               geom=-1, label="beam", cls="4x4")
+    return _course(name, g, [lip], [-2.3, 0.0, 0.0], [wp(-0.2, 0.0, hold=1.0, name="0.9 m past the nosed log, stand 1 s")], [b])
+
+
+EXTRA_TESTS = {"lognose_L%d" % lv: (lambda lv=lv: lognose(lv)) for lv in (1, 2, 3, 4)}     # not in TESTS: the standard ladder is unchanged
 SKILLS = dict(log=log, wedge=wedge, stairs_up=stairs_up, stairs_down=stairs_down, corridor=corridor)
 TESTS = {"%s_L%d" % (k, lv): (lambda k=k, lv=lv: SKILLS[k](lv)) for k in SKILLS for lv in (1, 2, 3)}
 

@@ -101,7 +101,7 @@ def tread_targets_down(q, runs, lvl, course, kin, pos=None, rot=None, sole=None)
 
 
 SF.tread_targets = tread_targets_down                                   # fit() looks it up in the module at call time
-downs = sorted(sum((glob.glob(os.path.join(SF.SEED, f'stairs_climbing_{k}_*.csv')) for k in ('down_loop', 'down_stop', 'jog_down_loop', 'jog_down_stop')), []))
+downs = sorted(sum((glob.glob(os.path.join(SF.SEED, g)) for g in os.environ['STAIR_DOWN_GLOBS'].split(',')), []))   # the corpus's stair-descent clips
 kin, ik = SF._Kin(), SG.LegIK(); clips, props, report = {}, {}, {}
 LIM = int(os.environ.get('LIMIT', 0))
 hipyaw = None

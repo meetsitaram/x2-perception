@@ -6,7 +6,19 @@ Each sample: the camera frame t and the frames t-4, t-8, t-12 (clean sim depth, 
 then projected with its own camera pose), ACP's proprioception at t; labels: the true fine map at t (2.5 cm) and ACP's two
 scans. Loss: L1 on the fine map, cells on raised / lowered terrain or at a height step (> 2 cm) weighted 1 + --edge-w, plus L1
 on ACP's points read off the map. Validation (by episode) reports the fine map's error, the 4x4 / step cells' height error
-and ACP's points' error. Output: RUN/student.pt (TorchScript, CPU, ACPD_STUDENT_KIND=fine), RUN/best.json, RUN/log.jsonl.
+and ACP's points' error.
+Camera latency and mount error (2026-11-29; the in-loop twins are ACPD_CAM_DELAY_MS and ACPD_CAM_DR of eval/adapters/acp_depth.py):
+  --delay-frames 1,2,3 --delay-p 0.2,0.4,0.4   per sample, every depth frame (the newest and the lagged ones) is taken k stored
+      frames (40 ms each) earlier than the labels, the proprioception and cam_T: 40 / 80 / 120 ms, mean 88 ms. Episodes
+      recorded with ACPD_CAM_DELAY_MS (delay_ms > 0 in the file) already pair old frames with current labels at 20 ms steps
+      and get no further shift. The 5 % late frame is now one more stored frame of delay on that slot (it used to copy the
+      neighbouring slot of the sample, which for a lagged slot was a NEWER frame under the wrong pose).
+  --cam-dr 1,1.5,1   hidden mount error per sample (pos cm, roll / pitch / yaw deg, field of view deg), applied to episodes
+      that were not recorded with ACPD_CAM_DR: the depth stays, the cam_T given to the student is moved the other way (the
+      same thing as moving the rendered camera), and the image is resampled for the field of view (nearest pixel).
+  --cam-window PITCH,ROLL,DP,DR   keep only episodes whose known mount offset (cam in the file) is within +-DP / +-DR deg of
+      PITCH / ROLL (the old sets were recorded with a +-8 / +-4 deg known spread; user 2026-11-29: train narrow).
+Output: RUN/student.pt (TorchScript, CPU, ACPD_STUDENT_KIND=fine), RUN/best.json, RUN/log.jsonl.
 """
 from __future__ import annotations
 
@@ -28,18 +40,56 @@ from fine_student import FineStudent, LAGS, NX, NY  # noqa: E402
 from train import d435  # noqa: E402
 
 
+CFG = dict(delay=((0,), (1.0,)), dr=(0.0, 0.0, 0.0), window=None)      # set in main()
+
+
 def load(files, max_gb):
-    eps, total = [], 0
+    eps, total, skipped = [], 0, 0
     for f in files:
         z = np.load(f)
         if "fine" not in z.files or len(z["depth"]) < 20:
+            continue
+        w = CFG["window"]
+        if w is not None and (abs(float(z["cam"][0]) - w[0]) > w[2] or abs(float(z["cam"][1]) - w[1]) > w[3]):
+            skipped += 1
             continue
         total += z["depth"].nbytes + z["fine"].nbytes
         if total > max_gb * 1e9:
             raise SystemExit("dataset over %.0f GB" % max_gb)
         eps.append(dict(depth=z["depth"], prop=z["prop"].astype(np.float32), cam=z["cam_T"].astype(np.float32),
-                        fine=z["fine"], plan=z["scan_plan"].astype(np.float32), track=z["scan_track"].astype(np.float32)))
+                        fine=z["fine"], plan=z["scan_plan"].astype(np.float32), track=z["scan_track"].astype(np.float32),
+                        delayed="delay_ms" in z.files and float(z["delay_ms"]) > 0,
+                        dr="cam_dr" in z.files and bool(np.any(z["cam_dr"] != 0))))
+    if skipped:
+        print("  %d episodes outside the camera window left out" % skipped, flush=True)
     return eps, total
+
+
+def _rpy(r, p, y):
+    cr, sr, cp, sp, cy, sy = np.cos(r), np.sin(r), np.cos(p), np.sin(p), np.cos(y), np.sin(y)
+    return (np.array([[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]]) @ np.array([[cp, 0, sp], [0, 1, 0], [-sp, 0, cp]])
+            @ np.array([[1, 0, 0], [0, cr, -sr], [0, sr, cr]])).astype(np.float32)
+
+
+def hidden_dr(frames, cam, rng):
+    """frames (L, H, W) uint16, cam (L, 12) true poses -> frames as a camera with another field of view saw them, and the
+    poses the student is told (the nominal mount): R_told = R_true R_dr^T, p_told = p_true - R_true d (d in the camera frame)."""
+    sp, sr, sf = CFG["dr"]
+    d = (rng.uniform(-1, 1, 3) * sp * 0.01).astype(np.float32)
+    Rd = _rpy(*np.radians(rng.uniform(-1, 1, 3) * sr))
+    R = cam[:, :9].reshape(-1, 3, 3)
+    cam = np.concatenate(((R @ Rd.T).reshape(-1, 9), cam[:, 9:] - R @ d), 1)
+    if sf > 0:
+        L, H, W = frames.shape
+        from fine_student import HFOV, VFOV
+        fh, fv = HFOV + rng.uniform(-1, 1) * sf, VFOV + rng.uniform(-1, 1) * sf
+        ku = np.tan(np.radians(fh / 2)) / np.tan(np.radians(HFOV / 2))     # pixel u' of the real camera looks along nominal pixel u
+        kv = np.tan(np.radians(fv / 2)) / np.tan(np.radians(VFOV / 2))
+        u = np.floor((np.arange(W) + 0.5 - W / 2) * ku + W / 2).astype(int)
+        v = np.floor((np.arange(H) + 0.5 - H / 2) * kv + H / 2).astype(int)
+        frames = frames[:, np.clip(v, 0, H - 1)][:, :, np.clip(u, 0, W - 1)]
+        frames = np.where(((v < 0) | (v >= H))[None, :, None] | ((u < 0) | (u >= W))[None, None, :], 0, frames)
+    return frames, cam
 
 
 def batch(eps, bs, rng, noise=True):
@@ -49,9 +99,13 @@ def batch(eps, bs, rng, noise=True):
         e = eps[i]
         t = int(rng.integers(0, len(e["depth"])))
         ts = [max(t - l, 0) for l in lags]
-        frames = e["depth"][ts]
-        D.append(d435(frames, rng) if noise else frames.astype(np.float32) / 1000.0)
-        C.append(e["cam"][ts])
+        k = 0 if e["delayed"] else int(rng.choice(CFG["delay"][0], p=CFG["delay"][1]))
+        late = (rng.random(len(ts)) < 0.05) if noise else np.zeros(len(ts), bool)     # a late frame: one more stored frame old
+        frames, cam = e["depth"][[max(x - k - int(l), 0) for x, l in zip(ts, late)]], e["cam"][ts]
+        if any(CFG["dr"]) and not e["dr"]:
+            frames, cam = hidden_dr(frames, cam, rng)
+        D.append(d435(frames, rng, repeat=False) if noise else frames.astype(np.float32) / 1000.0)
+        C.append(cam)
         p = e["prop"][t]
         P.append(p + rng.normal(size=p.shape).astype(np.float32) * 0.01 if noise else p)
         Y.append(e["fine"][t].astype(np.float32)); YP.append(e["plan"][t]); YT.append(e["track"][t])
@@ -89,7 +143,15 @@ def main():
     ap.add_argument("--edge-w", type=float, default=4.0)
     ap.add_argument("--max-gb", type=float, default=20.0)
     ap.add_argument("--init", default=None)
+    ap.add_argument("--delay-frames", default="0")
+    ap.add_argument("--delay-p", default="1")
+    ap.add_argument("--cam-dr", default="0,0,0")
+    ap.add_argument("--cam-window", default=None)
     a = ap.parse_args()
+    fl = lambda s: tuple(float(v) for v in s.split(","))  # noqa: E731
+    CFG.update(delay=(tuple(int(v) for v in a.delay_frames.split(",")), fl(a.delay_p)), dr=fl(a.cam_dr),
+               window=fl(a.cam_window) if a.cam_window else None)
+    print("delay frames %s p %s | hidden camera error %s | camera window %s" % (CFG["delay"][0], CFG["delay"][1], CFG["dr"], CFG["window"]), flush=True)
     out = pathlib.Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     files = sorted(f for d in a.data for f in glob.glob(os.path.join(d, "*.npz")))
@@ -161,6 +223,12 @@ def main():
             m.load_state_dict(model.state_dict())
             torch.jit.script(m.cpu().eval()).save(str(out / "student.pt"))
             json.dump(dict(best=rec, prop_dim=P, res=[W, H], kind="fine"), open(out / "best.json", "w"), indent=1)
+    # the last epoch too (2026-11-29: fine_y2's "best" was epoch 3 of 300, picked by noise in a 244-episode validation score)
+    torch.save(model.state_dict(), out / "last_state.pt")
+    m = FineStudent(P, H, W)
+    m.load_state_dict(model.state_dict())
+    torch.jit.script(m.cpu().eval()).save(str(out / "student_last.pt"))
+    json.dump(rec, open(out / "last.json", "w"), indent=1)
     print("DONE", json.load(open(out / "best.json"))["best"], flush=True)
 
 

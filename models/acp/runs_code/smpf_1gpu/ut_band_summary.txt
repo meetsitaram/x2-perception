@@ -1,0 +1,5 @@
+pq3_test(band flags) rc=0 pq3_test: 0 failed
+pq3_test(plain) rc=0 pq3_test: 0 failed
+pq3_sim_smoke(band) rc=0 ALL PASS
+realism_gate(band) rc=0 nonzero: 
+DONE

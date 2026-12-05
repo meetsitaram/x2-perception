@@ -1,0 +1,95 @@
+PASS A1 bookkeeping after fill | {'used': 1000, 'size': 1000, 'tile_cnt': [800, 40, 40, 40, 40, 40], 'evicted': 0}
+PASS A2 better episode replaces the tile's worst | {'before': [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 'after': [0.10000000149011612, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]}
+PASS A3 worse episode at a full tile is dropped
+PASS A4 tile under its share evicts the largest tile's worst | {'tile_cnt': [700, 40, 40, 40, 40, 100]}
+PASS A5 slots consistent with episodes
+PASS A6 sampling types -> tiles -> steps | {'type_share': [0.3336, 0.3329, 0.3335], 'tile_share': [0.1111, 0.1113, 0.1112, 0.1664, 0.1665, 0.3335]}
+PASS A7 no free slot sampled
+[data] x2_loco_flat_train_hold.pkl: 208 of 351 clips left out by the quality filters
+[data] x2_loco_blocks_train_hold.pkl: 208 of 351 clips left out by the quality filters
+[data] x2_chains_far_hs.pkl: 55 of 96 clips left out by the quality filters
+[data] tp_stairs_x10_sh2_hs.pkl: 22 of 88 clips left out by the quality filters
+[data] gst_v1_hs.pkl: 27 of 113 clips left out by the quality filters
+[data] tp_t4x4u_y20_hs.pkl: 2 of 56 clips left out by the quality filters
+[data] pico_2026-10-29_2x2_train_hold.pkl: 1 of 10 clips left out by the quality filters
+[data] tp_t4x4u_y20_mir_hs.pkl: 2 of 56 clips left out by the quality filters
+[data] goal tiles: 5683 from /mnt/filesystem-g4/tracks/acp/data/goals/goal_tiles_v5z.json
+[data] props_as_walls: 6820 clips take their route's storage (wall slots: most 526; route boxes: most 26)
+[data] ground_stance: 108 of 667 clips lifted (largest 4.3 cm)
+[data] armfix: /mnt/filesystem-g4/tracks/acp/code/cfg/armfix_stage2h_sets.pt applied (484202 of 3552422 frames changed, largest 0.60 rad)
+[data] route_seen_maps: 5683 route patches, 6820 props_as_walls clips on their route's patch, 192.9 M cells, 735.7 MB (torch.float32), built in 209.2 s
+Warp CUDA error 100: no CUDA-capable device is detected (in function init_cuda_driver, /builds/omniverse/warp/warp/native/cuda_util.cpp:333)
+Warp 1.18.0 initialized:
+   CUDA Toolkit 13.4, CUDA driver not available (NVRTC compilation available)
+   Devices:
+     "cpu"      : "x86_64"
+   Kernel cache:
+     /home/NODE_USER/.cache/warp/1.18.0
+Module reset_data__locals__reset_xfrc_applied_352ea78a 68a72d3 load on device 'cpu' took 1.89 ms  (cached)
+Module reset_data__locals__reset_M_eec0f906 afd8289 load on device 'cpu' took 0.25 ms  (cached)
+Module reset_data__locals__reset_mocap_fc232d6e a69d7ed load on device 'cpu' took 0.24 ms  (cached)
+Module reset_data__locals__reset_contact_d6a2627b 3d1d0c4 load on device 'cpu' took 0.22 ms  (cached)
+Module reset_data__locals__reset_sleep_992f6739 cfe8df0 load on device 'cpu' took 0.20 ms  (cached)
+Module reset_data__locals__reset_nworld_dc537fa5 c7e686e load on device 'cpu' took 0.20 ms  (cached)
+PASS B1 phase 0 on reset (all envs) | {'goal_envs': 32, 'envs': 64}
+PASS B2 goal reset yaw U(+-0.4) | {'max_abs': 0.3975, 'sd': 0.2433, 'expected_sd': 0.2309, 'ref_max': 0.0}
+Module mujoco_warp._src.smooth cbe2c6d load on device 'cpu' took 0.52 ms  (cached)
+Module _subtree_com_acc__locals__kernel_edcab3a5 e88eef3 load on device 'cpu' took 0.27 ms  (cached)
+Module _crb_accumulate__locals__kernel_c473801d 140d406 load on device 'cpu' took 0.30 ms  (cached)
+Module _nxn_broadphase__locals__kernel_50d87b2f 2132771 load on device 'cpu' took 0.33 ms  (cached)
+Module ccd_hfield_kernel_builder__locals__ccd_hfield_kernel_81b96c7c e8fcc92 load on device 'cpu' took 0.42 ms  (cached)
+Module ccd_hfield_kernel_builder__locals__ccd_hfield_kernel_8828d151 69eea9f load on device 'cpu' took 0.39 ms  (cached)
+Module ccd_hfield_kernel_builder__locals__ccd_hfield_kernel_0b0767fb 3836dc6 load on device 'cpu' took 0.44 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_c0182599 2486d8f load on device 'cpu' took 0.40 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_bcdac240 df3e10f load on device 'cpu' took 0.41 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_c1a8314f 651916e load on device 'cpu' took 0.42 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_204d003d 238141f load on device 'cpu' took 0.41 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_a6f32ed6 78061f0 load on device 'cpu' took 0.39 ms  (cached)
+Module _primitive_narrowphase__locals__primitive_narrowphase_6a18e575 484324e load on device 'cpu' took 0.45 ms  (cached)
+Module mujoco_warp._src.constraint 9b8b8b5 load on device 'cpu' took 0.32 ms  (cached)
+Module _friction_dof__locals__kernel_83c940b4 5b2c5fa load on device 'cpu' took 0.30 ms  (cached)
+Module _limit_slide_hinge__locals__kernel_3767ad80 c4160fd load on device 'cpu' took 0.26 ms  (cached)
+Module _efc_contact_init__locals__kernel_94447ec2 0383976 load on device 'cpu' took 0.31 ms  (cached)
+Module _efc_contact_jac_sparse__locals__kernel_63d39725 e70f6f1 load on device 'cpu' took 0.24 ms  (cached)
+Module _efc_contact_update__locals__kernel_efb3ac6e 240d38d load on device 'cpu' took 0.23 ms  (cached)
+Module _transmission__locals__kernel_1bdbf482 7465ff9 load on device 'cpu' took 0.26 ms  (cached)
+Module mujoco_warp._src.sensor 14caac2 load on device 'cpu' took 0.36 ms  (cached)
+Module mujoco_warp._src.forward d8c19b0 load on device 'cpu' took 0.35 ms  (cached)
+Module mujoco_warp._src.passive 65084c0 load on device 'cpu' took 0.32 ms  (cached)
+Module _gravity_force__locals__kernel_0a335ab0 fde7f3c load on device 'cpu' took 0.26 ms  (cached)
+Module _qfrc_passive_kernel__locals__kernel_976399dd 84abb8d load on device 'cpu' took 0.22 ms  (cached)
+Module _cfrc_backward__locals__kernel_2b55454e 36d2cf9 load on device 'cpu' took 0.26 ms  (cached)
+Module _qfrc_actuator__locals__kernel_5704235d 33e2541 load on device 'cpu' took 0.29 ms  (cached)
+Module _qfrc_smooth__locals__kernel_8b823980 59d943b load on device 'cpu' took 0.28 ms  (cached)
+Module mujoco_warp._src.support 23fe9db load on device 'cpu' took 0.28 ms  (cached)
+Module _tile_cholesky_factorize_solve_block__locals__kernel_4e665fd1 5460b1e load on device 'cpu' took 0.23 ms  (cached)
+Module _solve_init_dof__locals__kernel_7cb1664a 4e5183c load on device 'cpu' took 0.22 ms  (cached)
+Module mujoco_warp._src.solver 304c062 load on device 'cpu' took 0.33 ms  (cached)
+Module _solve_init_jaref_kernel__locals__kernel_ad7e9f46 f479a06 load on device 'cpu' took 0.23 ms  (cached)
+Module mul_m_kernel__locals___mul_m_f3de1cc7 eb7d115 load on device 'cpu' took 0.25 ms  (cached)
+Module _update_constraint_efc__locals__kernel_867d7711 a0405e3 load on device 'cpu' took 0.29 ms  (cached)
+Module _update_constraint_init_qfrc_constraint_sparse__locals__kernel_f3e8944e dd94c09 load on device 'cpu' took 0.24 ms  (cached)
+Module _update_gradient_zero_grad_dot__locals__kernel_b20934d7 c9b5417 load on device 'cpu' took 0.25 ms  (cached)
+Module _update_gradient_grad__locals__kernel_b7028268 0ed984e load on device 'cpu' took 0.24 ms  (cached)
+Module _update_gradient_init_h_sparse__locals__kernel_e5b2383e 60b1c5d load on device 'cpu' took 0.25 ms  (cached)
+Module _JTDACJ_sparse__locals__kernel_78c842fc 457e195 load on device 'cpu' took 0.27 ms  (cached)
+Module _update_gradient_cholesky_blocked__locals__kernel_48b3b449 93c79e4 load on device 'cpu' took 0.28 ms  (cached)
+Module _linesearch_jv_fused_kernel__locals__kernel_dfae6f8f 3949b8a load on device 'cpu' took 0.27 ms  (cached)
+Module _linesearch_iterative_kernel__locals__kernel_99a66ca2 e7f4e00 load on device 'cpu' took 0.34 ms  (cached)
+Module _update_constraint_efc__locals__kernel_ed0ab50a caa1de3 load on device 'cpu' took 0.27 ms  (cached)
+Module _update_gradient_zero_grad_dot__locals__kernel_e9f8c963 b37b671 load on device 'cpu' took 0.25 ms  (cached)
+Module _update_gradient_grad__locals__kernel_a0aed6fb 2036000 load on device 'cpu' took 0.24 ms  (cached)
+Module _update_gradient_h_incremental_sparse__locals__kernel_2d9d8eb4 88e0a7e load on device 'cpu' took 0.26 ms  (cached)
+Module _update_gradient_cholesky_blocked_skip_unchanged__locals__kernel_deeb3347 843e44c load on device 'cpu' took 0.30 ms  (cached)
+Module _solve_done__locals__kernel_5c8f0d18 d6f573e load on device 'cpu' took 0.28 ms  (cached)
+Module _cfrc_ext_contact__locals__kernel_acfe6771 b5f0e3c load on device 'cpu' took 0.26 ms  (cached)
+Module mujoco_warp._src.derivative c9f4d12 load on device 'cpu' took 0.37 ms  (cached)
+Module _qderiv_actuator_passive_actuation_sparse__locals__kernel_78ba6323 8ed5edd load on device 'cpu' took 0.25 ms  (cached)
+Module _next_time_builder__locals___next_time_bc454e15 e015120 load on device 'cpu' took 0.24 ms  (cached)
+PASS B0 teleport step without simulator fault on the teleported envs | {'done': [False, False, False, False]}
+PASS B3 success latch 0.5 m horizontal / 0.1 m vertical | {'at_0_10m': True, 'at_0_40m': True, 'at_0_70m': False, 'at_0_10m_but_0_35m_high': False}
+PASS B4 segment cut at the first step within 0.2 m | {'cut': [4, -1, -1, 4], 'len_at_teleport': 4}
+PASS B5 demotion distance only at the right height | {'g_best': [0.1, 0.4, 0.7, 2.89], 'high_env_before': 2.89}
+PASS B7 flush keeps the cut length, quality = work / max(0.5, d0) | {'samples': 2, 'cut': 4, 'work_J': 0.22, 'd0_m': 4.518, 'quality': 0.048}
+PASS B6 stumbling / slippage in [0, 2] (sum over feet) | {'stumbling_mean': 0.0, 'slippage_mean': 0.0}
+ALL PASS

@@ -15,7 +15,8 @@ import numpy as np
 import joblib
 import mujoco
 
-HERE = os.path.dirname(os.path.abspath(__file__)); A = os.environ.get("X2_ASSETS", os.path.expanduser("~/Projects/gwbc-x2/gear_sonic/data/assets/robot_description"))
+HERE = os.path.dirname(os.path.abspath(__file__)); A = os.environ.get("X2_ASSETS") or next(p for p in (os.path.join(HERE, "..", "..", "..", "third_party", "x2_robot_description"),   # config/x2p_paths.py order
+     os.path.expanduser("~/Projects/gwbc-x2/gear_sonic/data/assets/robot_description")) if os.path.exists(os.path.join(p, "mjcf", "x2_ultra.xml")) or "gwbc-x2" in p)
 S = json.load(open(os.path.join(HERE, "waist_mount_summary.json")))
 src = open(os.path.join(HERE, "..", "chest_camera_mount", "build_mount.py")).read()
 ns = {"np": np}; exec(src[src.index("def stand(m, d):"):src.index("def body_points")], ns); stand = ns["stand"]

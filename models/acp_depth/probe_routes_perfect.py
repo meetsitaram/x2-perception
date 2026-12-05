@@ -26,7 +26,7 @@ ENV = dict(EVAL_REGRESSION="0", ACPD_MODE="record", ACPD_RENDER="gpu", MUJOCO_GL
            ACP_GOAL_R="0.2", ACP_LOOKAHEAD="0.3", X2_EXCLUDE_PAIRS="hip",
            ACP_HANDOVER_DIR=str(next((d / "release/ckpt/acp" for d in (REPO, *REPO.parents) if (d / "release/ckpt/acp").exists()),
                                      HOME / "projects/x2-perception/release/ckpt/acp")),
-           PA_ROBOT_DIR=str(HOME / "Projects/gwbc-x2/gear_sonic/data/assets/robot_description"),
+           PA_ROBOT_DIR=os.environ.get("PA_ROBOT_DIR") or (lambda o: str(o) if (o / "mjcf/x2_ultra.xml").exists() else str(pathlib.Path.home() / "Projects/gwbc-x2/gear_sonic/data/assets/robot_description"))(REPO / "third_party/x2_robot_description"),   # config/x2p_paths.py order
            PA_TERRAIN_DIR=str(HOME / "Projects/terrain-park/terrains/extended_v4k"))
 TYPES = ("single_beams", "beam_fields", "blocks", "wedges", "log_corridors", "stairs", "tight_spots", "homes", "street_front")
 TYPES = tuple(os.environ["ACPD_TYPES"].split(",")) if os.environ.get("ACPD_TYPES") else TYPES   # e.g. the extended_v5 additions
@@ -45,15 +45,15 @@ def courses(levels, per_type, rng, extra=None):
 
 
 def work(job):
-    (ttype, tile_id, route), seeds, seed0, out = job
+    (ttype, tile_id, route, *ov), seeds, seed0, out = job      # ov: [{"waypoints": [...]}] a fixed route (eval/tools/station_audit.py)
     resource.setrlimit(resource.RLIMIT_AS, (8 << 30, 8 << 30))
     for k, v in ENV.items():
         os.environ.setdefault(k, v)
     os.environ["ACPD_OUT"] = str(out / "data")
     sys.path.insert(0, str(REPO / "eval"))
     import ladder as L
-    name = "tp_%s_%s_r%d" % (ttype, tile_id, route)
-    L.STEPS[30] = {name: (lambda: L.tile(name, ttype, tile_id, route))}
+    name = "tp_%s_%s_r%d" % (ttype, tile_id, route) + ("_fix" if ov else "")
+    L.STEPS[30] = {name: (lambda: L.tile(name, ttype, tile_id, route, override=ov[0] if ov else None))}
     L.STEP_DIR[30] = "tp"
     t0 = time.time()
     try:
@@ -87,7 +87,8 @@ def main():
     cs = [tuple(c) for c in json.load(open(a.plan))["courses"]] if a.plan else courses(set(range(lo, hi + 1)), a.per_type, rng, extra)
     json.dump(dict(courses=cs, args=vars(a), env=ENV), open(out / "plan.json", "w"), indent=1)
     print("%d courses x %d seeds, %d workers -> %s" % (len(cs), a.seeds, a.workers, out), flush=True)
-    jobs = [(c, a.seeds, 5000 + 10 * i, out) for i, c in enumerate(cs)]
+    s0s = json.load(open(a.plan)).get("seed0s") if a.plan else None      # a sub-plan keeps each course's seed of the full plan
+    jobs = [(c, a.seeds, (s0s[i] if s0s else 5000 + 10 * i), out) for i, c in enumerate(cs)]
     with Pool(a.workers, maxtasksperchild=2) as pool:   # 2: workers are replaced often (their memory grows with every course)
         for n, (name, status, dt) in enumerate(pool.imap_unordered(work, jobs), 1):
             print("[%d/%d] %-40s %s (%.0f s)" % (n, len(jobs), name, status, dt), flush=True)

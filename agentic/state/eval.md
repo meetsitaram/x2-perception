@@ -807,6 +807,8 @@ All: the 2 November pair (acp3_v2 ckpt 1000 + planner_v2_hist1), plant vendor_20
   * 1012: trunk on the wall near (2.56, 1.20), heading to button 1 (re-run differs from the 50-trial outcome; single seeds re-roll).
   Sustained floor jams were found in 7 of 18 kept trajectories of this run (see the contact check): these falls stay provisional.
 
+- 2026-12-03 (user request, C 33,000 failed walks): docs/findings/C_FAILURES_33000.md. 30 failures / 300 routes: turn-in-place stations 11 (8 zero-rotation stalls, 3 straddle falls), forward trips 8, tall nosed tops 4 (deep crouch, knee on top tread), homes end-stand falls 2, strict went-round 2, end not held 2, real_stairs L9_v4 r2 spawn fall 1 (suspect route). Renders eval/out/c_failures_33000/ (nosed_L9_v1_r2, pile_L1_v2_r13: chase + low mp4 + fail png; tools/ sim.sh re-sim with recorder, render.sh CPU llvmpipe under xvfb-run). Went wrong: stop.adapter_cmd is taken after the fall, first read as 'turning' for the nosed tops; corrected from traj cmd + render. Open: real_stairs L9_v4 r2 spawn check.
+
 ### HOW TO RESUME (17:35 UTC; for a new eval-monitor session)
 All job scripts are in the scratchpad C:\Users\PC\AppData\Local\Temp\claude\74893d75b5436cbb\cf3ca1e7-ff31-44d4-97d3-238f0a3bcf48\scratchpad\ (logs beside them).
 Running now: solref50.sh (TEST terrain solref 0.005, 50 trials each: ACP 7000, ACP 5750, then ACP 7000 flat x4; Hiking 4125, then SSR 2250;
@@ -1252,3 +1254,480 @@ HOW TO RESUME (2026-11-15, batch 2)
 - Output: ~/acp_s3_v6/renders/stones_L0_031000/ (table.txt, failures.json, first_off_stone.json, targets_at.txt, clips/*.mp4 + *_sheet.jpg).
 HOW TO RESUME: nothing is running. Scripts are in that folder: run_walks.sh / walk_stones.py (walks), analyse.py, firstgap.py, targets_at.py,
 gapvis.py, render_stones.py + R.sh + queue_renders.sh (renders).
+
+## 2026-11-30 late: release baseline under current physics (eval/out/baseline_release_20261130/, EVAL.md entry same date)
+Apparatus /50: perfect 42, fine_y3_last clean 42, robot-like 46 (all falls mostly 4x4s; clean 0). Deploy sim: beams mostly BAD (8/10 per walk), angled 9-10 BAD, stairs 14/20 BAD, blocks 11/12 BAD.
+Went wrong: deploy-sim set queued ~15 min behind someone's orphan deploy sim (pair_024500 + student, started 16:02); it cleared by itself.
+Open: deploy-sim "final pelvis z ~0.08" at walk ends not checked (fall vs frame) - check with sim_record before quoting falls.
+HOW TO RESUME: unit eval-baseline-desk (systemd --user) finishes the 3 flat walks + next1_summary (marker deploy_sim.DONE); nothing else running.
+
+## 2026-12-01: button-3 failure renders, s3_ft1 26500 perfect maps (scratchpad b3 of the coordinator session; not committed)
+Re-simulated 2001/2007/2010/2028/2034 with watch2.sh settings + a passive recorder of ACP's given maps (run_rec.py, adapter acprec:ACPRec
+= ACPHandover + recording, no rng): all 5 match results.json exactly (reason, time, final xy, side hits).
+Finding: board solid_39 (2 cm thick, top 0.37 m, diagonal (5.92,2.18)-(6.11,2.04)) sits 0.2 m east of button 3; the 10 cm planner
+grid shows it in ~70 % of frames with a cell near it, the tracker scan in 25-50 %; right-foot targets land within 10 cm of it in
+~1/3 of frames; right knee hits its west end (5.92, 2.17, z 0.30) in all three; trunk/arms against the button wall at y 2.44.
+HOW TO RESUME: done. Videos + stills + tools (run_rec.py, rend.py, ana*.py, re-sim runs) in eval/out/ft1_026500_button3_renders/.
+
+### 2026-12-01: official apparatus CAD vs our eval apparatus (desktop, CPU, nothing built, no course changed)
+- Official repo (latest 58993d3, 2026-11-18): testbed CAD `CAD-Files/LocoManipulationTestbed.dae` is byte-identical (blob 4f7aa99) to
+  the 5312b6d copy the user imported on 2026-10-28 into `~/Projects/loco-manip-apparatus/build/nist/` (parts.json, scene_x2_nist_norobot.mjb).
+  New since then: rules PDF (mobility buttons -> floor target regions), Robothon/RSVC task-board STLs (other track). No stations table for this testbed.
+- Our eval apparatus (`eval/data/apparatus/ours/`) is the user's own spec-built design (`loco-manip-apparatus/cad/params.py`), not the official CAD.
+  Same frame after a 180 deg turn (x_ours = 12.192 - x_nist, y_ours = 5.43 - y_nist, z_ours = z_nist - 0.14).
+- Walking-relevant differences: 4x4s (V at 47 deg, no gap, 10.2 cm on a 2.6 cm floor layer vs ours ~82 deg, 0.37 m gap, 8.9 cm); ramp cell
+  layout (crest 18.7 vs 16.1 cm); button board position; valve post (1.57 m, ours only) by button 3; small wall 0.61 vs 0.91 m long;
+  stairs 5 x 20.3 cm, 0.77 m wide vs 6 x 18.6 cm, 1.06 m wide; landing 1.02 vs 1.12 m; flat-ground target regions (rules picture).
+- Figure: docs/findings/apparatus_official_vs_ours_20261201.png. Scripts: scratchpad work/scripts/ (nist_raster.py, aligned.py, tallmask.py, clear.py, figure.py).
+- Proposal "ours_v2" from the official CAD given to the coordinator; waiting for the user's decision. Not built.
+2026-12-01 later: solid_39 traced. solid_prims.raster_risers fitted it to 8 step-face corners of the lower valve board (cleat / centre
+valve, x 6.13-6.19, y 1.97-2.05) with end heights 0.04 and 0.34 m over 10 cm -> tilt 72 deg, so its height axis lies nearly flat and
+sweeps 0.24 m WNW onto the open ramp (source CAD: nothing at x 5.92-6.06). 47 of 287 riser boxes on our apparatus reach > 5 cm past
+their source cells (30 > 10 cm): eval/out/ft1_026500_button3_renders/corner/risers_past_source.txt. Pictures in that folder.
+
+### 2026-12-01 route rules v2 (coordinator task; route_v2 on old 'ours' built, NOT scored - user moved eval to ours_v2)
+Generic, opt-in parts done: eval/route_v2.py (tall_mask/clearance, vary [APP_VARY=1], PadDriver [APP_PAD=1, APP_PAD_EVERY=5],
+place_station / turn_plan / turn_waypoints / station_waypoints with back-up), harness.py (_route_trial, pad Command, turn waypoints not
+stations, result flags), adapters/base.py (Command.pad, Command.face), adapters/acp.py (pad walk/turn/back goals, back-up goal),
+apparatus.py (APP_ROUTE), check_routes.py (--vary N). Tests: eval/test_route_v2.py, 7 of 7 PASS. Smoke: eval/out/route_v2/smoke (release
+pair, 1 trial fixed, 1 varied+pad: no crash, turns verified CW/CCW as planned). Docs: docs/EVAL.md "Route rules v2".
+What went wrong: optimiser initially rejected every candidate (constraints evaluated on the whole route incl. unchanged seed legs; ramp
+slope counted as an obstacle face; MIN_SEP pruning) - fixed by scoping checks to touched legs, face test per neighbouring cell, prefilter.
+One varied draw failed check_routes (leg 0.248 m) - fixed by a leg-clearance redraw rule (50/50 PASS after).
+HOW TO RESUME: nothing running. To apply to ours_v2: write its route with station_waypoints()/place_station(), add a "vary" block,
+run check_routes (+ --vary 50), then score with APP_ROUTE / APP_VARY=1 / APP_PAD=1 as needed.
+
+### 2026-12-01: ours_v2 built and being scored (user approved the official apparatus)
+- Built: eval/data/apparatus/ours_v2/ (README there), builders eval/build_ours_v2.py + eval/tools/build_route_ours_v2.py; edits:
+  eval/apparatus.py (optional `solids` key; APP_ROUTE also for ours_v2), eval/check_routes.py (ours_v2 name, --vary takes the course).
+- Gates: solid 0 uncovered, riser_reach 0/101, seen 0/809 (after filling the door-wall rail recesses). fitsrc-style: 52 risers > 3 cm
+  (max 5.3 cm, none > 10 cm). Render (by eye, official textured scene vs eval physics model): eval/out/ours_v2_build/render/pair_*.png.
+- What went wrong and fixed: 4x4/miter and bulb-stand pieces over-fitted as single boxes (6 cm) -> recursive split fit;
+  trimesh slicing needs shapely (absent) -> own convex clipping; seen gate failed at the door wall (top rail vs middle rail) -> recess
+  fill box; official .mjb does not load in MuJoCo 3.17 -> render from the scene XML; hmap Course('nist') needed the missing ours scene for
+  the robot -> loaded the .mjb directly (it wrote ~/Projects/loco-manip-apparatus/build/hmap/nist_20mm.npz, a git-ignored cache).
+- Running: eval/out/ours_v2_build/score_all.sh (12 processes, detached; DONE per run, ALL_DONE at the end), release + ft1_026750 x
+  plain/strike x fixed/vary/pad, 50 seeds each. Table: python3 eval/out/ours_v2_build/summarize.py eval/out/ours_v2_scores
+HOW TO RESUME: if eval/out/ours_v2_scores/ALL_DONE exists, run the summarizer and report; else wait (each run ~50-70 min under load).
+- 2026-12-01 DONE: ours_v2 scores in eval/out/ours_v2_scores/table.md. Headline (to C2) fixed route: release 45/50, ft1_026750 46/50;
+  + official stairs: 42/50, 45/50. 106 failed trials over 12 runs: 54 at the B2 region (37 during its in-place turn on the ramp slope),
+  21 on the stairs. Open: B2 stop sits on a 15 deg ramp cell (region centre approximate) - ask whether to move the stop.
+HOW TO RESUME: nothing running for ours_v2; next = renders of best/median/failed trials (eval/render.py) once the coordinator asks.
+- 2026-12-01 B2 renders done: eval/out/ft1_026750_b2_renders/ (tools/out/*.mp4, frames/*_sheet.jpg, tools/ana.txt). Seeds 2001 (turn fall)
+  and 2014 (fall during the arrival hold) of ft1_026750 plain fixed, re-simulated identically (75.7 s / 43.3 s). Both: stop on 15 deg ramp
+  cells, fall ends with a foot on the ramp-cell edge at x ~4.88. Stopped here; the user decides about moving B2.
+
+## 2026-12-01 desktop walk renders, s3_ft1 28500 (user's visual-review request)
+- Done: eval/out/ft1_028500_walk_renders/out/ (12 mp4, chase 1x and low 2 o'clock 0.5x, plus a <clip>_sheet.jpg per clip). Pair copied to ~/acp_robot_candidates/ft1_028500.
+- Re-simulated with watch3.sh settings (CPU, recorder adapter, eval code unchanged): tools/sim.sh, sim2.sh; analysis tools/ana.py -> tools/ana_all.log; renders tools/render.sh (rend2.py: follow cameras through RENDER_FIXED, occluders faded, robot red on a jolt).
+- All 6 walks succeeded (apparatus ours_v2 seed 2000; routes single_beams_L4_v1 r11, beam_fields_L5_v2 r0, real_stairs_L5_v1 r8 (down), nosed_stairs_L6_v1 r0 (up)). 5 of the 6 apparatus seeds simulated succeeded; 2001 fell after the 4x4s.
+- Gotcha: nosed_stairs_L5_v2 r3 never leaves the floor (pelvis z flat); swapped for L6_v1 r0. Nosed stairs need course.scan_height (board tops) for tread checks; app.height is 3.2 cm low there.
+
+### 2026-12-02: render defect (stairs bodies / 4x4s missing) - done
+Render-only defect in models/acp/render_walk_default_look.py (hides in-raster export boxes; tile courses have no phys_flat plates). Physics and training both have the solids (docs/FINDINGS.md 2026-12-02). Fixed helper + probes in eval/out/render_fix_20261202/ (rclean.py, rerender_fix.sh). New clips: eval/out/smpf_035500_routes/clean_renders_fixed/, eval/out/smpf_035000_routes/fall_renders_fixed/.
+HOW TO RESUME: nothing running for this item. Open: ACP owner to add the phys_flat guard to render_walk_default_look.py; re-render older tile-course clean renders with eval/out/render_fix_20261202/rclean.py.
+
+### 2026-12-02 strict per-step clean check (eval/strict_clean.py)
+- What went wrong: harness "clean" passed a foot on a 4x4 top (single_beams L6 v2 r4, 35,500) and half-off nosed-stair treads (nosed_stairs L6 v1 r0). Evidence and numbers: docs/FINDINGS.md 2026-12-02 entry. Fixed by the post-processor; harness numbers unchanged.
+- Numbers (156 4x4+stair routes per ckpt): strictly clean 15 / 14 / 12 (34,500 / 35,000 / 35,500) vs harness-clean 21 / 26 / 22; no strictly clean route with a 4x4 crossing; no strictly clean stair climb (only level landings).
+- Tables: eval/out/strict_clean_20261202/ (routes_sorted, crossings_sorted, stair_landings_sorted, top_bottom.md). Renders: verify/ (5 checks) and renders/ (best-ranked crossing pair, not clean; best stair climb segment).
+- Own mistakes caught on the way: first touchdown rule took single 50 Hz load spikes as landings (fixed: >= 3 frames); 9 %-support edge landing missed (fixed: footprint overlap rule); terrain-park "stairs" blocks flagged as on_top (fixed: blocks are stair geometry in stair families).
+- Watcher: watch_smpf.sh appends strict counts (unit eval-smpf-watch restarted 2026-12-02 when idle; backup watch_smpf.sh.bak_20261202).
+HOW TO RESUME: nothing running for this item. Re-run: `source eval/out/ours_v2_build/env.sh; PA_TERRAIN_DIR=$HOME/Projects/terrain-park/terrains/extended_v5 MUJOCO_GL=disable $PY eval/strict_clean.py eval/out/smpf_<it>_routes --workers 8 --table-out <dir>`; renders with the scratchpad helper rstill.py built on eval/out/render_fix_20261202/rclean.py.
+
+### 2026-12-02: padded-ring demo (user: "render a walk with base model and side rings enabled ... bumps causing stumbles")
+ft1 31,000 (~/acp_robot_candidates/ft1_031000), perfect maps, strike off, 1 seed per route, normal ring vs padded ring (R 2.0 cm on the
+outline, centre z -0.043), monkeypatched in eval/out/ring_demo_20261202/ringpatch.py (shared code untouched). Runs: ring_run.py
+(logs every ring contact per physics step); analysis + clips + reels: ring_render.py; hits.json. Renders CPU-only (Mesa llvmpipe via
+xvfb-run, MUJOCO_GL=glfw; the GPU EGL path was refused). Results: L6_v2_r4 both succeed (padded 1 face hit, 0 stumbles; normal 0);
+L8_v2_r2 both succeed (padded 10 hits, 3 face, 4 stumbles; normal 3 hits, 2 face, 1 stumble); nosed_stairs L6_v1_r0 padded succeeds
+(5 face hits, 0 stumbles), normal FAILS (left the course at 6.2 s after a right foot riser hit, 860 N). Reels: reel_*_padded_vs_normal.mp4.
+Nothing running.
+
+### 2026-12-02 ~17:30 PST: overlift mark in eval/strict_clean.py (user's new "giant" definition)
+Overlift = swing clearance > 0.10 m (definition in the script's docstring; old giant renamed long_step; strictly_clean_v2 uses overlift). Results ft1 31,000 / fix31 31,500 / 32,000: overlift 138/1158, 223/1175, 363/1249 graded swings; not clustered on big beams (about 50 % in every section bin at 32,000); stairs: up only. Renders: 3 overlift + 2 clean crossings checked by eye (eval/out/overlift_20261202/renders/montage_mid.jpg). ckpt_of() now reads <run>_<it>_routes (it was -1 for ft1/fix31). Watcher eval-fix31-watch restarted (no eval running) with the new strictsum line (overlift and v2 strict).
+What went wrong: (1) the first version measured the clearance against each box's own top, which is wrong for stacked or tilted 4x4s; it now measures to the solid surface under each sole point. (2) A one-route test run overwrote ft1_031000_routes/strict_summary.json; the full rerun restored it. (3) osmesa is not installed, so the 5 short legs renders used EGL on the idle local GPU.
+HOW TO RESUME: nothing running for this item. Rerun: bash eval/out/overlift_20261202/run.sh (all three runs, about 2 min); renders: eval/out/overlift_20261202/render.sh (scratchpad rleg.py, built on rclean.py).
+
+## 2026-12-03 03:40 UTC: ab_fixedlevel - fixed-level training-sim A/B eval on the desktop 5090 (user: "you can run the evals on local 5090")
+Why: training window success sits at ~0.62 while the curriculum raises levels (5.3 -> 7.5 in fix31), so windows cannot compare checkpoints.
+Method = eval31 (frozen ckpt in acp.train, ACP_FREEZE, eval31 flags_base.env, pert off, true foot ring 1.5 cm, no pad) with:
+code = node B's gait2_1gpu/code (superset of fix31ol code, switches off) patched by eval/out/ab_fixedlevel/make_code.py into
+$HOME/acp_local_fs/code_abfix (fixed levels ACP_EVAL_LEVELS=3,6,9 round-robin per family, curriculum off; per-episode log; per-env
+overlift; ACP_EVAL_DET=1 mean actions, because A (std ceiling 1.6x) and B (1.0x arms / 1.2x legs) would get different sampling noise);
+route-adaptive sampling off, overlift metric only (W 0), gait/arm diagnostics on (no training: frozen). 6000 envs, 200 iterations,
+seed 0; per cell (7 families x L3/L6/L9, ~143 goal envs) the first 3 episodes of every goal env (~429 per cell, same for every ckpt).
+Deviation from eval31 stated: mean actions (base31000_sampled is the one sampled run, to link to eval31's 0.533).
+HOW TO RESUME (ab_fixedlevel):
+- Unit `ab-fixedlevel` (systemd --user, ~/.config/systemd/user/ab-fixedlevel.service, MemoryMax 24G, CPUQuota 600 %, Nice 10) runs
+  eval/out/ab_fixedlevel/watch.sh: baseline 31,000 (det, then sampled), then every ckpt_*.pt multiple of 500 > 31,000 of
+  A = fix31ol_1gpu and B = gait2_1gpu (node acp's /mnt/filesystem-g4/tracks/acp/runs, scp via node acp), oldest first, one GPU job,
+  waits while any other compute process is on the 5090.
+- Results: eval/out/ab_fixedlevel/table.txt (one line per ckpt), per-cell detail $HOME/acp_local_fs/ab_fixedlevel/<tag>/cells.txt +
+  summary.json; status.json, watch.log, DONE_<tag> / FAILED_<tag>. Re-run one: delete its DONE_/FAILED_ marker, restart the unit.
+- If B's run folder is renamed: edit RUNS in watch.sh (or Environment=RUNS=... in the unit) and restart.
+- Never stop the other desktop units (eval-fix31ol-watch, eval-gait2-watch, acp-links, acp-tb*, acpd-waist-routes, history probes).
+- 2026-12-03 03:56 UTC: base31000 (mean actions) done in 17.9 min (peak RAM 6.8 GB): success 0.566 [0.556,0.576] n 8856, L3/L6/L9
+  0.620/0.577/0.504, fall 0.358, stall 0.076, in-place 0.067, overlift 4.6 % (training sim, true sole; NOT comparable to the route eval's 12 %).
+  base31000_sampled (eval31 method link) running next.
+- WHAT WENT WRONG / OPEN: "flat stride" from gait.py diagnostics = 2.24 m per touchdown (sum of strides / level touchdowns), which is
+  not physical. Suspect: stride_step's lift-off point stays stale across env resets or flicker, so a few huge strides dominate the sum.
+  Treat the flat-stride column as invalid until checked; cadence (2.83 touchdowns/s on level walking) and arm dev (0.084 rad) look sane.
+  If the stale-lift-off bug is real it also affects B's training stride reward (capped by smoothstep, so pays full instead of 0).
+  Next: log a per-touchdown stride histogram in the eval copy (make_code.py) and check acp/gait.py stride_step reset handling.
+
+## 2026-12-03 07:00 UTC: overnight capacity plan for A / B / C (user: keep three runs scored overnight on the desktop)
+Measured (logs, unit MemoryPeak; desktop 91 GB RAM, 73 GB free, 32 cores, 5090):
+- Route eval (161 routes, CPU): A 10 workers 2.0 min, B 6 workers 3.0 min (~6 s per route), + strict_clean + flat_gait ~1 min. Unit peaks
+  A 20.9 GB, B 12.5 GB (~2 GB per worker). C adds 144 extra-family routes (~3 min).
+- Fixed-level (5090): 957-992 s (~16.5 min) per ckpt, peak RAM 6.8 GB, ~23 GB VRAM, CPU quota 6 cores.
+- Cadence: ckpt every 250 its ~37 min, so every 500th ~74 min per run (A/B); pairs land ~10 min after the ckpt. C (12,000 envs) slower.
+- Per 74 min: GPU 3 x 16.5 = 50 min (67 %); CPU routes serialized ~20 min (27 %); concurrent RAM peak <= ~28 GB. Fits.
+  C second fixed-level pass on its 13 other families NOT added: +17 min = 90 % GPU, no margin, and it needs a 20-family eval code build.
+What went wrong / fixed: (1) A and B watchers were transient units with Restart=no (a crash or reboot would stop scoring silently) ->
+persistent units, Restart=always. (2) ab-fixedlevel had Restart=no -> Restart=always. (3) C's prepared watcher scored the 305-route
+plan, so its 161 would not be the same runs as A/B -> C now runs the 161 plan exactly as B plus a separate 144-route extra plan.
+(4) Three CPU watchers at once could stack 22 workers / ~45 GB -> one CPU route eval at a time (flock).
+Policy (eval/out/watch_common.sh, ab_fixedlevel/watch.sh): every multiple of 500 above 31,000; if more than one is pending for a run,
+the newest first and only the older multiples of 1,000 (others to skipped.txt / SKIPPED_<tag>); one GPU job; one CPU route eval at a time.
+Power: idle suspend on AC is 'suspend' after timeout 0 = never; sleep targets not masked (manual suspend or power key would still sleep);
+no unattended auto-reboot; Linger=yes (user units survive logout). Nothing changed.
+Expected landing: A/B route rows ~15-25 min after the ckpt file; fixed-level rows ~20 min (first of a pair) to ~55 min (third job).
+
+### HOW TO RESUME (desktop overnight evals, 2026-12-03 07:00 UTC)
+Units (systemd --user, files in ~/.config/systemd/user/, all Restart=always RestartSec=120, enabled):
+- eval-fix31ol-watch: A fix31ol_1gpu, eval/out/fix31ol_watch/watch_fix31ol.sh, routes 10 workers, strict 6, MemoryMax 32G. Table table.txt.
+- eval-gait2-watch: B gait2_1gpu, eval/out/gait2_watch/watch_gait2.sh, routes 6, strict 4, MemoryMax 24G. Table table.txt.
+- eval-gaitall-watch: C gaitall_1gpu, eval/out/gaitall_watch/watch_gaitall.sh, routes 6 (161 plan, then 144 extra plan
+  eval/out/gaitall_watch/routes_plan_20261203_gaitall_extra.json), strict 4, MemoryMax 24G. Tables table.txt (161, same columns as A/B)
+  and table_extra.txt; per-type eval/out/gaitall_<it>_extra_routes.table.md. Prepared original kept as watch_gaitall.sh.prepared_bak.
+- ab-fixedlevel: 5090, eval/out/ab_fixedlevel/watch.sh, RUNS A, B, C (same 7 families, L3/L6/L9, seed 0, 6000 envs), MemoryMax 24G,
+  CPUQuota 600 %. One-shot ab-fixedlevel-restart-once restarts it onto the new watch.sh when status.json says idle (after B 32000).
+  CHECK: the first C row (C_gaitall_1gpu_31500): if FAILED_C_* appears, C's ckpt does not load in code_abfix (see its train.out).
+- Scored sets: <watch dir>/scored.txt, skipped.txt, policy.log (lock and backlog lines); old last_scored still written.
+  Backups: watch_fix31ol.sh.bak_20261203, watch_gait2.sh.bak_20261203, ab_fixedlevel/watch.sh.bak_20261203.
+- Re-score one route ckpt: remove its line from scored.txt and its eval/out/<run>_<it>_routes.DONE, restart the unit.
+- Never stop acp-links, acp-tb*, acpd-waist-routes (idle at 07:00), history probes. Do not touch nodes acp, acp2, acp3.
+
+## 2026-12-03 C 33,000 4x4 crossing renders (user request)
+eval/out/c_crossings_render/: 4 crossings re-run on CPU (capture.sh: acp_depth record mode = true maps, same course/seed/env as
+gaitall_033000_routes; strict_clean re-graded, the rendered swings match the route eval exactly), render_cross.py (chase + fixed 2 o'clock
+close-up at half speed, ACP overlay, depth inset, peak PNG). Normals: single_beams L7_v2 r4 s5150 right 9.0 cm; beam_fields L6_v0 r5
+s5240 right 9.1 cm. Overlifts: single_beams L7_v2 r5 s6160 right 20.2 cm (step up 11 cm); single_beams L7_v2 r4 s5150 left 21.0 cm
+(step down 21.5 cm, preceded by an on_top/edge swing + side hit at 6.09 s). Gap: no strictly clean 4x4 crossing in 4-8 cm or 25-35 cm at 33,000
+(clean crossings: 12 of 58 graded; every >= 24 cm beam-family swing carries on_top/edge marks).
+
+- 2026-12-03 12:45 UTC: ACP_HOLD_LATCH verified (docs/findings/C_TURNS_STANDING_33000.md "Fix verification"): C 33,000 300 routes 271 -> 271 (homes L6_v2 r1 now passes, beam_pile L9_v2 r9 now falls after leaving the end disc); every ACP score from now uses the latch (default 1).
+
+- 2026-12-03 12:55 UTC: eval overlift v2 from 2026-12-03 (eval/strict_clean.py: crossing clearance above max(obstacle top, lift-off,
+  landing); v1 kept as *_v1 columns). Tests eval/test_overlift_v2.py 4/4 pass. All scored ft1/fix31/A/B/C checkpoints recomputed from
+  saved trajectories: eval/out/overlift_v2_recompute.txt (rerun: eval/out/overlift_v2_recompute.sh, takes ~3 min, uses the CPU lock).
+  Crossings share v1 -> v2: baseline 0.220 -> 0.152, A 34,000 0.392 -> 0.310, B 34,000 0.302 -> 0.243, C 33,500 0.324 -> 0.245.
+  Watchers pick up v2 automatically for new checkpoints (same file).
+
+- 2026-12-03 05:10 UTC: C 33,000 turn-stall renders (MuJoCo replays of the c_turns_33000 re-simulations, old adapter, waist depth inset) in `eval/out/c_stalls_render/` (beam_pile L2_v0 r10, real_stairs L5_v8 r8, wedge_field L0_v2 r12; chase + low mp4, *_stall.png; tools/render.sh). `eval/overlays.py` inset label now reads RENDER_DEPTH_LABEL (default unchanged). Wedge surfaces show z-fighting stripes (cosmetic).
+
+- 2026-12-03 05:12 (desktop): stair-tread turn render for the user, C 33,000 nosed_stairs_L0_v0 r7 seed 5790 station 2 (tread 0.30 m, risers 0.119 m both sides): eval/out/c_stair_turn_render/ (stair_turn_side.mp4, stair_turn_low.mp4, stair_turn_midturn_t4.54.png; tools/ has the tread and foot measurements). Turn stopped 18 deg short of 60 (pass band 20). The exact turn (L1_v2_r5 st 2, 2 deg left) puts one foot on the next tread up, so it was not used.
+
+### 2026-12-03 C 33,000 stall route probe (done, nothing running)
+- 8 stall routes x 8 station variants re-simulated on desktop CPU (eval/out/c_stall_probe/). Verdict: no route bug; policy stops 20-44 deg short of any target heading; station offset 0.15 m or walking turn breaks the stall in 4-6 / 8. Detail: docs/findings/C_STALL_ROUTE_PROBE.md. Went wrong: my first geometry pass read the grid transposed; fixed before the walking-turn runs. Next: re-run the 8 base routes at the first C checkpoint trained with the heading-gated station rule.
+
+## 2026-12-03 ~16:45 UTC: hill slip (user crash on tp:slopes:8 rolling_hills, pad sim, C 32,500 + c_a waist)
+- Trail 20261203_083448: stuck 16 s on a 28-31 deg face at cmd vx 0.50 (net forward 0.2 m), stepping in place with 2.5-3.7 cm
+  stance slides (right foot more), then 6-7 cm right-foot slides and a downhill fall at +118 s. Render eval/out/hill_slip/20261203_083448.mp4.
+- Running: unit hill-slip (eval/out/hill_slip/run_all.sh), 5 conditions x 20 trials on slopes_L8_v2 routes r1/r5 (the 24-37 deg ridge),
+  waits for eval/out/cpu_eval.lock (held by student_C watcher at 16:39). Analysis: analyse.py runs/ ; then docs/findings/HILL_SLIP_20261203.md.
+HOW TO RESUME (hill slip): DONE 17:10 UTC, all 5 conditions 20/20 on the r1/r5 ridge; finding docs/findings/HILL_SLIP_20261203.md. Open: pad-driven test on the sustained 28-31 deg face (not started).
+
+### 2026-12-04 00:45-01:05 UTC: C_app 35,500 success-path renders (user request 2026-12-03)
+- Out: `eval/out/renders_C_app_035500/` (git-ignored): `C_app_035500_fixed_seed2005_1.5x.mp4` (59.7 s), `C_app_035500_vary_seed2006_1.5x.mp4` (76.9 s),
+  one `_sheet.png` each. Whole run at 1.5x, chase view, ACP overlay from the given maps (passive recorder `eval/out/c_failures_33000/tools/run_rec.py`),
+  waist depth inset (`ACPD_CAM_MOUNT=waist`, pitch -2, roll 0), dressed apparatus. Job: `tools/job.sh` (systemd --user unit, MemoryMax 24G, STATUS file);
+  timestamps from `tools/segs.py`.
+- Replays on the desktop reproduce the acp2 lines exactly (time, steps, contacts): fixed 2005 89.6 s / 1174 steps; vary 2006 115.4 s / 2142; spare vary 2037 98.6 s / 2225.
+- What went wrong / found: (1) ours_v2 has NO stairs down: the route ends on the landing after the stairs up, so the renders cannot show a descent.
+  (2) first render's caption was cut at the frame edge (seed, speed and camera not readable); re-rendered with a shorter caption.
+  (3) vary 2006 spends 27-53 s (sim) at one station on the hills (waypoint 13, x 5.7 y 1.9) turning back and forth (-111, -135, +171, -172 deg) before leaving.
+  (4) the acp2 scoring of C_app 35,500 was still running when the seeds were picked (44 / 42 trials done of 50).
+- HOW TO RESUME (this item): nothing running after `STATUS` says DONE; to render another seed edit the seeds in `tools/job.sh` and start it with systemd-run.
+
+### 2026-12-04 01:05-01:45 UTC: render review of C_app 35,500 (user: turns, wedges, right arm) - diagnosis only
+- Finding doc: `docs/findings/RENDER_REVIEW_C_APP_20261203.md`; data, plots, tools in `eval/out/render_review_C_app/` (git-ignored).
+- Turns: learned, 1.1-1.4 rad/s mean at C_app vs 0.40-0.42 at 31,000 (same route / seeds / adapter), onset C_tg 34,500. Eval defect found:
+  a station WITH a heading loses it when the robot leaves the 0.20 m disc (command jumps ~160 deg; waypoint 13). Not fixed yet.
+- Wedges: real. Eval physics of ours_v2 has riser slabs above the ramp faces (10.5 % of sloped cells > 2 cm); training tiles
+  ext_app_nist / ext_app_ours have the slabs in the MAP (7.5 % of sloped cells > 3 cm, max 12.3 cm), physics clean. Not fixed yet.
+- Right arm: real (shoulder pitch range R 2.3-4.4x L on flat at C_app), cause not found; eval arm command and rewards symmetric.
+- Went wrong: the 2026-12-01 ours_v2 gates (riser_reach, seen map, solid audit) did not test vertical fidelity on slopes, so the
+  slabs passed; my first training-tile check compared map with physics only and read "0 cells" as clean until the design was laid over it.
+- HOW TO RESUME (this item): nothing running (units render-review-replay, render-review-replay2 finished; STATUS / STATUS2 say DONE).
+  Open, owner eval monitor: fix riser tops on slopes in eval/solid_course.py, rebuild caches and the two app tiles, add the slope gate,
+  re-score C_app 35,500 / 36,000; extend ACP_HOLD_LATCH to stations with a heading (before / after on 50 trials). Needs the coordinator's go.
+
+### 2026-12-04 01:10-02:05 UTC: course ours_v3 (ramp slabs fixed), slope gate, hold latch v2 (user 2026-12-03 "Fix them")
+- Course: `eval/solid_course.py` solidify(slope_tops=) + `_slope_tops`, `slope_report`, `slope_gate`; `eval/apparatus.py` names `ours_v3`
+  (= ours_v2 data) and `ours_s` (= ours data) set `app.slope_tops`; cache `<solid cache>/slope_tops/`. Default path identical to the committed
+  builder (same grid, same boxes). Gate in `eval/audit_courses.py`, `eval/test_solid_gate.py` (14 tests pass with the system python3; the
+  eval venv has no pytest), `harness.solid_gate` (`COURSE_SLOPE_GATE` strict / warn (default) / off). Numbers: docs/EVAL.md "2026-12-04 Course version".
+  ours_v2 1,120 of 12,164 sloped cells over 2 cm (9.21 %) -> ours_v3 20 (0.16 %); review's ramp-zone measure 1,417 -> 130 of 13,537.
+- Latch v2 (`ACP_HOLD_LATCH=2`): built, measured, NOT adopted; default stays 1. C_app 35,500 vary x 50 on ours_v2: 45 -> 30 successes,
+  hold flips 209 -> 122; stalls / falls at waypoint 13 (B1) when asked to walk back up the ramp with the heading held.
+- Re-score (ours_v3, latch v1, 50 seeds, full route): C_tg 34,500 42 / 42 / 39; C_app 35,500 44 / 41 / 41; C_app 36,000 46 / 42 / 38
+  (fixed / vary / pad). Out: `eval/out/apparatus_v3/` (table.txt, stats.txt, tools/score.sh, score_l1.sh, stats.py); course plots and
+  frame: `eval/out/course_v3/` (wedge_before_after.png, ramps_before_after_cam0.png, tools/).
+- Went wrong: (1) latch v2 as specified costs 15 of 50 successes; the single seed checked first (2006: 115.4 -> 102.5 s) looked better.
+  (2) The default was 2 in the working tree from 01:10 to 01:47 UTC; no watcher summary was written in that window (checked).
+  (3) My first slope fix lowered pieces by their median excess and dug 8-10 cm holes where a piece straddled two surfaces (caught by the
+  gate's "below" count; now the least excess, 3 cm pieces). (4) A measurement with the repo's solid_prims gave 665 cells, not the review's
+  1,417: the scored courses use the frozen copy (`eval/out/ours_v2_build/env.sh`); all numbers above are with the frozen copy.
+  (5) `ours` / `ours_s` fail the gate for another reason: 502 sloped cells in 2-cell strips along six ramp side edges are up to 13 cm
+  BELOW the raster in both builds (a straight edge whose height is not linear gets one low riser from solid_prims). Not fixed.
+  (6) The harness gate warns instead of refusing by default, because six desktop watchers score ours / ours_v2 from this tree.
+- HOW TO RESUME (this item): nothing running (units eval-course-v3-score, eval-course-v3-score-l1 finished; ALL_DONE, ALL_DONE_L1).
+  Open, owner eval monitor: repoint the desktop watchers and the acp2 kit (copy eval/solid_course.py, apparatus.py, harness.py,
+  audit_courses.py, check_routes.py, adapters/acp.py, adapters/acp_depth.py; use `--apparatus ours_v3`) on the coordinator's go, then
+  set COURSE_SLOPE_GATE default to strict; fix the low side strips of `ours`; rebuild park_all_v2 from ours_v3 (needs make_scene to take
+  the name); trial renders on ours_v3; a latch that does not ask for backward walking on a ramp (needs the user's yes: station rule).
+  Tile build: `solid_course.solidify(..., slope_tops=True)` or `app.slope_tops = True` before `SC.ensure(app)` (or `Apparatus("ours_v3")`).
+
+### 2026-12-04 02:00-02:30 UTC: switch of the apparatus scoring to ours_v3 + latch v1 (coordinator's go; user 2026-12-03 "Fix them")
+- Standard now: course `ours_v3`, hold latch v1 (`ACP_HOLD_LATCH` default 1), `COURSE_SLOPE_GATE` default **strict** (eval/harness.py; 7 gate tests pass).
+- acp2 kit `/mnt/filesystem-g4/tracks/acp/evalkit_C`: 11 eval files copied into `repo/` (old ones in `repo_pre_v3_backup/`), desktop ours_v3 solid
+  cache copied to `repo/eval/out/ours_v2_build/solid_cache/slope_tops/`, scorers score_Capp.sh / score_Ctg.sh / score_Mgait.sh edited
+  (`--apparatus ours_v3`, latch 1, gate strict, out `eval/apparatus_v3/`; old scripts `*.ours_v2.bak`; switch script `switch_v3.sh`). tmux appCapp (6),
+  appCtg (6), appMgait (9) restarted 02:05 node clock; they re-score C_app 35,500 / 36,000 and C_tg 34,500 / 35,000 on ours_v3 (12 runs started),
+  M_gait from its first pair (none exported yet). `eval/apparatus_C/` (old course) untouched.
+- Identity check: C_app 36,000 fixed, seeds 2000 and 2001 on acp2 = desktop `eval/out/apparatus_v3/v3l1_Capp_036000_fixed`, 40 of 40 result fields
+  identical for both trials (83.5 s / 1059 steps; 80.3 s / 1041 steps). Run kept in `eval/apparatus_v3/_identity` (2 trials; may show as a row in the table).
+- Desktop: eval-capp-watch and eval-mgait-watch do no 50-seed apparatus runs (routes only; helper app() now names ours_v3). M_gait turn / arm replays
+  and turn_arm.py moved to ours_v3, latch 1, gate strict. Both restarted 02:03 UTC while idle, active.
+- Stopped (nothing pending: every 500th pair on the node is in scored.txt), and disabled where a unit file exists: eval-fix31ol-watch, eval-gait2-watch,
+  eval-gaitall-watch, eval-gaitalltg-watch, eval-camp-watch. eval-camp2-watch did not exist.
+- Went wrong / found: (1) the brief assumed the desktop watchers score the apparatus; they have not since 2026-12-02 (only acp2 does), so the only
+  desktop apparatus use was M_gait's turn / arm replay. (2) score_Mgait.sh had been started by another agent on the OLD course writing to the shared
+  apparatus_C table; no M_gait pair existed yet, so nothing was scored on the old course. (3) docs/EVAL.md said new scores are "ours_v3 / latch v2";
+  corrected to latch v1. (4) M_gait's turn / arm column (ours_v3) is not comparable with the render review's C_app numbers (ours_v2).
+- HOW TO RESUME: tables: acp2 `/mnt/filesystem-g4/tracks/acp/eval/apparatus_v3/table.txt` (header names course + latch; rows C_app_*, gaitall_tg_*,
+  M_gait_<it>_<fixed|vary|pad>); desktop `eval/out/M_gait_watch/table.txt` (routes, strict, flat gait, turn / arm). Next check: first M_gait pair
+  (31,500) on the node; compare acp2 C_app 36,000 x 3 with desktop v3l1 rows (expected 46 / 47 / 42 headline) as the 50-seed identity check.
+  Open: low side strips of `ours`; park_all_v2 from ours_v3; trial renders on ours_v3; station rule for a latch that avoids backward ramp walking.
+
+## Beam-bump study 2026-12-04 (04:40-05:05 UTC, desktop, diagnosis only)
+Verdict (a): deploy sim with the 2026-12-03 bundle bumps every 4x4 (30 of 30 fast, 43 of 43 at robot pace) with no added lag.
+Doc `docs/findings/BEAM_BUMP_SIM_VS_REAL_20261204.md`; data, runner and scripts `eval/out/beam_bump_20261204/` (run_one.sh, wave.sh,
+analyse.py, summarise.py). Went wrong: first runner used a relative path under systemd (unit failed), a free-standing start
+collapsed with the relay (gantry start needed), strict_clean failed on the hist 21,000 / 23,000 trajectories (not debugged).
+bridge_run.py gained default-off SIM_ACT_LAG_MS / SIM_LATE_STEP_P and three recorder arrays (uncommitted). Nothing left running.
+
+## 2026-12-04 Stride on the robot and ramp standing start (diagnosis only, fresh agent)
+- Done: `docs/findings/STRIDE_ROBOT_AND_RAMP_20261204.md` (+ `STRIDE_ROBOT_20261204.png`, `RAMP_START_20261204.png`), two FINDINGS entries of 2026-12-04.
+- Q1: robot steps median 0.130 m at 2.6 /s (1,041 steps; 59 % under 0.15 m, 10 % of 0.25 m or more); same pair on open flat floor in the gamepad-stack sim 0.39 m at 0.87 m/s; the planner's step follows the body state, not the map (C 0.19 slow / 0.44 fast; 31,000 0.26 / 0.36).
+- Q2: standing start on 6 deg in sim: C 32,500 walks off 6 of 6 (2 m in 6.2-7.0 s), 23,000-31,000 5.7-6.0 s; B 33,500 creeps (1 of 3 not in 15 s). Zero-goal stand on a ramp drifts downhill in all 16 checkpoints from the restarts (0.10-2.0 m in 6 s), 0.03 m or less at 23,000-31,000.
+- What went wrong: analysis before DONE once; five parallel drives cut recordings and slipped the clock (re-run at three); flat perfect-map drives dropped out of WALK twice. Nothing was changed in training, deploy or robot.
+- HOW TO RESUME (this item): nothing running (user units rampwave*, q1der* finished; no ramp_ containers). To add a pair to the ramp test: one line `TAG_ramp6_truth <pair dir> ramp6 truth` in a wave file, `bash eval/out/ramp_start_20261204/wave.sh <file>` under systemd-run with MemoryMax, at most three drives at a time (set -P 3), then `analyse_ramp.py runs/<tag>` only after the DONE marker, `table.py > table.md`. Derived robot arrays for Q1 are in the session scratchpad and are rebuilt by `eval/out/robot_20261203/scripts/load.py`, `der.py`, `bouts.py` (system conda python: pandas + mujoco). Open: T_lim / anchor-only pairs through the ramp test; ramp with a lip and a start after a backward drift; route eval on an open floor.
+
+## Slope-stand lean study (2026-12-04, diagnosis only; fresh agent)
+- Done: docs/findings/SLOPE_STAND_LEAN_20261204.md (+ SLOPE_STAND_LEAN_SIM_6DEG / _12DEG / _ROBOT _20261204.png). Scripts and per-drive
+  JSON in eval/out/slope_lean_20261204/ (lean.py, table.py -> table.txt, fig.py, robot.py). Re-read the 54 existing drives of
+  eval/out/ramp_start_20261204/runs; no new sims, nothing running, robot not contacted.
+- Result: pelvis stays gravity-vertical on slopes; CoM 6 / 8 cm behind sole centre on 6 / 12 deg (3 cm flat), 5-7 cm from the heel;
+  waist pitch kp 40 kd 5 scale 0.485, 3-8 N m of 24, never saturated in the stand; C 32,500 torso tilted back (-2.6 deg sim, -3.2 robot).
+- Went wrong: 3 of 57 drives had no stand window (ft31000_flat_truth, Tlim ramp12 s10b / s10c) and were dropped; no CoP recorded.
+- Open (owner ACP track): pad-route stops on ext_slopes (share), ACP_SW_P0 sign, tp_ramp clips in the restart cfg, an intervention test.
+- HOW TO RESUME: nothing to resume; rerun `python3 lean.py TAG...` then `table.py`, `fig.py` in eval/out/slope_lean_20261204/.
+
+### 2026-12-04 stairs lean study (diagnosis only, done)
+- Result: `docs/findings/SLOPE_STAND_LEAN_20261204.md`, section "Stairs" (table, ST1-ST4). Scripts and data: `eval/out/stairs_lean_20261204/`
+  (`stairs_lean.py`, `refs.json`, `pol_*.json`, fresh T_anchor 31,500 run of 30 stair routes, 28 scored).
+- Went wrong: first reference pass guessed the quaternion order per clip and misread clips walking at yaw 0 (fitted sets); fixed to
+  xyzw for all sets and re-run before any number was reported. s3_ft1's data cfg is a dangling link in the desktop backup: comparison open.
+- Nothing left running from this study. Resume: nothing to do unless an intervention test is ordered.
+
+## 2026-12-04 ramp audit of the main run's sloped families (read-only, CPU, desktop)
+- M_main_1gpu (acp2) loads scan 93633c2b / phys c9ac1378 (= fixed app build) and goal_tiles_v5zb_app_rs 98fed146 (= eval/out/ramp_stand/build). Families live: ext_wedges, ext_wedge_field, ext_slopes 2, ext_app_ours 8, ext_app_nist 8, ext_rs_slopes/ext_rs_wedges 2 (rs = routes on the same tiles).
+- Issue: ext_app_nist physics is the OLD ours_v2 solid build (no slope_tops): 85 of 2,386 sloped cells (3.6 %) > 2 cm above design, 23 > 3 cm, max 8.75 cm, all riser lips at x 4.15-6.03 course frame; 94 route waypoints within 15 cm. Map = physics (0 over 2 cm), so the planner sees the lips. Eval course is ours_v3 (gate 0.07 %). ext_app_ours: 1 cell (3.7 cm).
+- Regular: >15 cm cells are solid boxes on slopes (map = physics, not in the source height layer) and 1-cell map margins of tall objects; ext_wedges 6 cells map-only 0.59-0.62 m slab beside braced posts (wedges_L5_v0, L8_v1) = phantom obstacle in map; wedge_field 4 seam holes (physics 0, design 0.15-0.17).
+- Scripts/results: scratchpad ramp/audit.py, res.json, big.json (session scratch, not durable).
+- 2026-12-04 rebuild (user approved) BLOCKED before building: slope-tops builds exceed the run's wall_slots 768 (tiles today: app_ours 765, app_nist 722).
+  Box counts (walls + solids, before last-resort cells) vs eval 2 cm gate, by riser piece size: ours_v3 3 cm 2,752 (0.07 %), 6 cm 1,300 (0.14 %),
+  10 cm 971 (0.29 %, max 3.1 cm), 16 cm 813 (3.0 %); ours_s 3,264 / 1,468 / 1,007 / 870. A one-tilted-box-per-riser variant failed (the source over
+  most risers is not one plane: fit spread > 10 cm). Nothing built, nothing moved, nothing staged. Needs a wall_slots decision (ACP / coordinator).
+  ours / ours_s keep 527 cells physics BELOW the source on the 5-40 deg band (not riser lips; not fixed by slope_tops; open). Scripts: scratchpad ramp/piece.py, tilt_proto.py.
+- 2026-12-04 option C (coordinator: keep box count): `eval/tools/build_app_tiles.py --option-c SRC_BUILD OUT` (risers >= 12 cm long on
+  upper sides > 5 deg: reach 6 cm (bumped 8/10/12/16 cm where a face would be uncovered), top lowered by least excess, raster restored
+  behind). Old builds moved to eval/out/app_tiles/before_slope_tops_20261204 and eval/out/ramp_stand/before_slope_tops_20261204.
+  Pipeline eval/out/ramp_stand/pipeline_optc.sh -> OPTC_DONE. Boxes app_ours 765 -> 768, app_nist 722 -> 723. Sloped cells (8-25 deg, 4 cm)
+  phys-design > 2 cm: nist 85 (3.56 %, max 8.7 cm) -> 24 (1.01 %, max 2.7 cm, 0 > 3 cm); ours 1 -> 0. map-phys > 3 cm 0. Audit 0/0/0/0,
+  rs MuJoCo ray check 1,118/1,118. Routes of the app tiles identical; rs routes rebuilt 970 -> 984.
+  Staged on acp2 (new names only): data/goals/goal_tiles_v5zb_app_rs_v2.json 5774f0e2 (+ stamp 3cd10379, report), data/clips/
+  hmap_ext_v5zb_app_v2_40mm.npz 4d37c601, hmap_ext_v5zb_app_v2_phys_40mm.npz d984ed9c, data/cfg/ft_s3_df_v5zb_app_rs_v2.json e60d1336.
+  Realism gate: dev/ramp_stand_v2_gate (CPU nice 19), STATUS there. M_main untouched.
+- v2 gate: first try EXIT 127 (run.sh uses $HOME/acp_env; on acp2 the env is under the node's /var/tmp home: started with HOME set to it),
+  then EXIT 3: new rs route ext_rs_slopes_L8_v3_r362 (regular slope tile) had a height-field-only obstacle within 0.6 m (audit_app_tiles
+  checks the apparatus families only; build_ramp_stand does not solid-audit regular rs routes - open, owner eval monitor). Route removed,
+  re-stamped; goal now d2bda47e, stamp ba265cd2. Realism gate EXIT 0 (dev/ramp_stand_v2_gate). Staged, M_main untouched; switch = coordinator.
+### HOW TO RESUME (ramp audit / option C, 2026-12-04): nothing running. v2 files staged on the shared FS (see lines above). Open: add a
+  all-family solid audit to build_ramp_stand; the 'ours' 527 cells physics below design (5-40 deg band) untraced; ext_wedges map-only blocks.
+
+### 2026-12-04 22:41 UTC: M_main 35,500 whole-walk renders (user ~2:45 pm PT)
+Unit render-mmain35500-walks (eval/out/renders_M_main_035500_walks/tools/job.sh, STATUS there). Routes from the 35,500 route eval:
+slopes_L8_v2 r8 (seed 5770, steepest L8, 27 wp), nosed_stairs_L7_v2 r0 (5720, up 0.88 m and back down), beam_pile_L6_v2 r6 (5410, 22 wp);
+apparatus route_full_render.json ours_v3 seeds 2000-2003, first success rendered. HOW TO RESUME: if STATUS lacks DONE, rerun job.sh (sims are cheap).
+DONE 22:46 UTC. All 4 re-sims succeeded (slopes clean pen 0; nosed pen 0.91; beam_pile pen 12.19 not clean; apparatus 2000-2003 all 42/42, pen 19-42). Sheets checked: robot visible, overlay+inset present; feet sit ~45-50 % above bottom edge (recipe ELEV -48/DIST 3.6, not 25-30 %); apparatus inset falls back to plain range colouring (0.5-3 m) in a frame at ~23 s.
+
+## 2026-12-04 ~16:30 PT hill-gap investigation (read-only; eval/out/hill_gap_20261204/)
+- Gamepad map park_all slopes lane (y=48) = extended_v5 `slopes` tiles L4+L8 x 5 kinds, raycast vs source RMS 0-2 cm; training
+  ext_slopes = all 50 slopes tiles (811 routes, cut to <=5 m), weight 2/60 = 3.3 % of goal envs. Not a different terrain.
+- Pad falls on the lane: 1 of 2 sessions (12-03 08:30 PT, tilt at x 60.45 entering L8 rolling_hills, cross slope 29 deg at the
+  tile-edge taper). 11-28 session crossed L4 lane + L8 driveway (149 s) without a tilt.
+- Picture hill_gap.png (2x2: heights same scale, eval render vs map textures drawn from scene files; offscreen EGL fails here).
+
+## 2026-12-04 ~15:10-15:30 PT hill walks in the deploy sim (eval/out/hill_walks_20261204/, STATUS there)
+- Stack: bridge_run + acp_depth_pub --truth-scans + acp_deploy.node --truth-scans (M_main_036000 pair, true maps; student_C_c_a onnx loaded only because the node requires it) with the user's node args; park_all; own container per walk WITHOUT host network (user's x2hiking untouched). route_pad.py got --waypoints/--turn-expo/--vx/--ground. Renders: kinematic replay of SIM_RECORD in the scene's own textures (tools/render_walk.py), 960 px crf 30, 4x3 sheets, all checked.
+- E (inside L8 rolling_hills + mound, off tile edges): 16/17, two humps + mound (0.65 m, 19 deg) clean, max tilt 8 deg; last wp was inside a solid bush (my route error). B cross_slope bank 11/11 (top 0.78 m). C driveway banks 13/13, south 28 deg bank took 29 s (struggle), 3 s stop on 12 deg held (<0.2 m). D L4 lane 42/42 in 102 s. A L8 lane stuck 30 s at x 60.4 (rolling_hills join, 28-33 deg; artifact per user).
+- Finding: turn in place (stick turn, no forward) did not turn the robot in 30 s on 7 deg slope (first_try/E_turn_in_place_stuck); walking-while-turning works. Finding: first B try stopped 1.2 m before the 0.9 m drop at the cross_slope tile edge (first_try/).
+### HOW TO RESUME (hill walks): nothing running. Rerun one walk: tools/walk.sh <name>; tools/render.sh <name> (WALK_BEARING=3.2 = forward stick while turning).
+
+### 2026-12-04 ~15:35-16:10 PT: failure review of M_main 36,000 (23 failed routes), eval/out/fail_review_36000/
+- Jobs: tools/run_queue.sh (unit fail-review-36000, 4 parallel, 8 GB cgroup each; re-sim + render per route via tools/fr.sh),
+  tools/redo4.sh, tools/nosed_now.sh, tools/restale.sh (after the queue: re-renders every route whose render_start is older than
+  eval/dress.py). Markers: tools/QUEUE_STATUS, REDO_STATUS, NOSED_NOW_STATUS, RESTALE_STATUS; per route <route>/STATUS.
+- What went wrong: (1) xargs -I stripped the quotes, so the first 4 jobs got a cut reason (caption "route eval: fall:", outcome
+  check "DIFFERS" falsely; the re-sims match time and waypoints) - fixed in fr.sh, re-rendered by redo4.sh. (2) Coordinator's
+  dress.py texture change landed mid-run; the first textured render z-fought: the tile's "ground" export box kept the blue checker
+  over the concrete floor. Fixed in eval/dress.py tile() (ground box uses the sim ground material). All renders before the fix are redone.
+  (3) The trial video ends at the failure (the harness stops the trial), so there is no "3 s after".
+- Finding: nosed_stairs_L3_v0_r6 "stalled" is an eval artefact: the spawn sole-drop puts a foot on a step, h0 = 0.98 m instead of
+  0.65, so every ground-level waypoint fails Z_TOL (dz -0.32 > 0.30); the robot stood on wp3 from 22.5 s and still stalled.
+- geo checks: <route>/geo.txt (tools/geo.py: waypoints vs solids, ground profile of the failing leg, robot path, spawn h0).
+- 16:25 PT: nosed-stairs group DONE (10/10 re-sims reproduce the eval; renders textured, all 10 sheets looked at): 3 ROUTE-UNFAIR
+  (L2_v2_r4, L3_v1_r9: turn-in-place station on a stair tread; L3_v0_r6: spawn on the flight corner -> h0 0.98 m -> no ground
+  waypoint can count), 7 MODEL (6 = steps/slides off the side of a 0.8-1.2 m flight on the first steps, mostly open_side
+  variants; L1_v2_r5 = descends while still turning back from a landing station). Table: eval/out/fail_review_36000/index.md.
+HOW TO RESUME (fail review): remaining 13 routes run unattended (run_queue.sh, then restale.sh re-renders anything whose
+  render_start is older than eval/dress.py). When tools/RESTALE_STATUS says DONE: check each <route>/outcome.txt (REPRODUCED),
+  look at each _sheet.png (textured ground, no blue checker), read <route>/geo.txt, add a row to index.md, report.
+- 16:55 PT: fail review DONE, all 23 (index.md complete): ROUTE-UNFAIR 7, MODEL 15, UNCLEAR 1. Extra render fix: eval/dress.py
+  skips the "stair_zone" marker box (it drew a solid block hiding the robot on real_stairs). Open render defect: grass flecks on
+  wedge tops (grass height field and wedge boxes coincide). Not committed.
+- 17:55 PT: nose check + L1 feet check + lateral stats DONE: eval/out/fail_review_36000/nose_check/summary.txt, first_riser_profile.png.
+  Verdict MODEL for all (map and solids match training; toe-collider fix TEST X2_TOE_SPHERE_FIX=1 in eval/x2.py, default off, rescued 0/7).
+  Open (eval defects, not causes): x2.py resizes the raised toe sphere (+3 cm over the visual toe); the eval has no foot-shell box for foot-foot.
+
+## 2026-12-04 ~6:40-9:00 pm PT: station audit + fix (user: "check them and fix the routes.. so we know it is not a training unable to master this route problem")
+Tool eval/tools/station_audit.py (train | eval, --fix, --tread). Slope = steepest 0.10 m-baseline gradient over a 0.30 m-diameter disc of
+the PHYSICS surface (training: 4 cm phys raster + the route tile's solids; eval: ladder course grid 2 cm); step edges (jump > 40 deg within
+2.5 cm, dilated 4.5 cm) are not slope, counted as 'edge'. Band = slopes tiles' edge blend (make_slopes.py: |local| > 3.0 m, last 1.0 m).
+Unfair = band, or > 20 deg (no step edge in disc, or plane fit > 15 too; apparatus copies exempt), or (coordinator add) on a stair tread
+(--tread: step edge within 0.25 m and ground 5-30 cm higher AND lower within 0.5 m). Fix: nearest spot along the route <= 12 deg, out of
+band, no edge, no bump > 5 cm within 0.30 m, eval wall clearance >= 0.30 (or the old value), no new check_routes problem; within 1.0 m
+(treads 2.0 m); else dropped. Training: the last waypoint is always a station (env.py station | last), so an unfair end is cut back to the
+nearest fair spot (any distance) or kept if none.
+- Outputs eval/out/station_audit_20261204/: train_counts.json, train_stations.json, eval_counts_*.json, eval_stations_*.json, train.log,
+  goal_tiles_v5zb_app_rs_v3.json (tread rule on), notread/goal_tiles_v5zb_app_rs_v3_notread.json (alternative), stage_v3/ (goal + stamp
+  + v3 cfg), routes_plan_20261202_4x4_stairs_stationfix.json, routes_plan_20261203_gaitall_extra_stationfix.json (4th course element =
+  fixed waypoint list; ladder.tile(override=), probe_routes_perfect.py passes it and names the course *_fix; plan "seed0s" keeps seeds).
+- Training (9,902 stations): unfair 893 = tread 456 + band 362 + steep; moved 692 (92 ends cut back > 1 m), dropped 85, end kept unfair 116
+  (no fair spot on the whole route; mostly ext_slopes 43, ext_rs_slopes 43, ext_real_stairs 25). 420+ routes changed. Apparatus copies
+  unchanged. Solid audit stamp of v3: 0/0/0/0 (goal sha 3689faa6).
+- Eval: 161 plan 19 unfair (all treads: nosed 12, real 6, stairs 1), 15 routes changed; 144 plan 18 unfair (slopes: 17 band, 3 > 20 deg),
+  16 routes changed. Re-score 36,000 same seed: old 7 failures -> 2 (nosed L3_v0_r7, L4_v2_r6 still fail at wp 1-3: model), 1 new
+  failure (nosed L7_v0_r7_fix fall). 5 seeds each (rescore5_036000.log): nosed L1_v2_r5 2->5/5, L2_v2_r4 1->5/5, L3_v1_r9 3->4/5,
+  real L5_v8_r8 0->5/5, slopes L8_v2_r15 0->5/5 (route artefacts); L3_v0_r7 1->2/5, L4_v2_r6 0->0/5, L7_v0_r7 1->0/5 (model; fails
+  before the stations). real_stairs_L6_v6_r8 is refused by sim realism in both (4 height-field steps outside solids: open, pre-existing).
+- Eval-rule artefacts over both plans (tools/rule_artefacts.py, rule_artefacts.txt): beam crossing < 8 cm from an end 5; start disc
+  overlapping a 5+ cm step 16; start lane wall < 0.20 m 2.
+- Realism gate of v3 on the DESKTOP: mirror $HOME/acp_gate_mirror (run code dev/app_tiles_gate/code, clips, armfix, flags with paths
+  rewritten; gear_sonic shim in pyshim/; EXT5 sources = local terrain-park; ACP_APP_AUDIT_DIR = mirror goals). Tries 1-4 failed on desktop
+  setup only (module path, sources, stamp dir); try 5 running (dev/station_v3_gate, DONE marker).
+- NOT staged yet: coordinator wants captured stairs + near-rail legs in the same v3 (see below).
+- Captured-stairs walks (user ~8:30 pm PT), eval/out/renders_M_main_036000_captured_stairs/ (tools/job.sh, capreg.py = route 0 out and back
+  with a 180 deg turn in place + 1 s stand on the top platform; rerender_top.sh = chase elev -72: at -48 the camera went under the upper
+  flight on the descent and hid the robot, old renders in _old_cam48/). M_main 36,000 perfect maps: garage_stairs_real_size_wall seed 7100
+  and home_stairs_real_size_wall seed 7200 both SUCCESS (garage 20/20 wp, penalty 5.41; home 16/16, penalty 1.97; neither clean). Sheets checked: robot visible
+  in every frame, textures concrete + ochre / oak + white + black bars.
+### HOW TO RESUME (station fix + v3, 2026-12-04 ~9:15 pm PT)
+- Desktop realism gate of the station-fix v3: EXIT 0 (try 5, $HOME/acp_gate_mirror/dev/station_v3_gate/gate.log), 2026-12-04 ~9:20 pm PT.
+  Earlier EXIT 3 were desktop-setup causes only.
+- Not staged: v3 must also carry (coordinator, user 8-9 pm PT): (a) captured garage/home stairs REAL-SIZE tiles imported from
+  extended_v5_train (importer ROWS lack them; use runs/M_main_1gpu/code), family weight 2, turns only on landings/platform; (b) near-rail /
+  near-wall off-centre legs ONLY on those new tiles, both sides, 0.25 m body + ~0.34 m hand half-width; (c) nosed_stairs TRAINING variants
+  in extended_v5_train with rails ~40 % / walls ~40 % / open ~20 % per kind and level (+ eval copies of the 7 failed nosed routes, rescore
+  36,000). Then re-run station_audit --tread on the new goal file, stamp, gate, stage with hashes. Each is its own phase: start fresh agents.
+
+## 2026-12-05 v3 stairs build (captured stairs, nosed supports, item 6 check), eval/out/v3_stairs_20261205/
+- Build: tools/build_v3_stairs.py (pre goal build/goal_tiles_v5zb_app_rs_v3s_pre.json, rasters build/hmap_ext_v5zb_app_v3{,_phys}_40mm.npz,
+  report build/build_report_v3s.json), tools/stage2.sh (station audit --tread -> build/final/, stamp, cfg, object audit), tools/objaudit_cache.py
+  (gate cache; the run's audit cannot read garage / home ids), tools/stage3_gate.sh (desktop gate, mirror data_v3s/, dev/v3stairs_gate/),
+  tools/stage_fs.sh (shared FS, new names only, STAGED_SHA256.txt). Nosed variant: terrain_train/ (copied to terrain-park extended_v5_train,
+  new untracked files), eval copies terrain_eval/nosed_stairs_sup.*.
+- Item 6 (wedge / 4x4 routes): tools/build_wb.py -> build/goal_tiles_v5zb_app_rs_v3s_pre2.json (+1,124 routes), NOT in the staged v3:
+  36,000 fails them 0-8 % (newroutes_table.txt, newbeams_table.txt, newroutes_more_036000/).
+- Rescore nosed supports: logs/rescore_036000.log (orig 10/35, rail 30/35, wall 34/35). Renders: renders/*/_sheet.png (both successes, checked).
+- Eval code changed (not committed): eval/ladder.py (override spawn + beams follow the override), eval/dress.py (_tile_of lookup),
+  eval/tools/station_audit.py (tread rule covers ext_captured_stairs, nosed_stairs_sup).
+### HOW TO RESUME (v3 stairs, 2026-12-05 ~01:30 UTC)
+- DONE 01:57 UTC: gate EXIT 0; staged on acp2 (STAGED_SHA256.txt; goal 1f3c100a, cfg 48432871). Nothing running.
+- Switch = coordinator: cfg data/cfg/ft_s3_df_v5zb_app_rs_v3.json,
+  add ext_captured_stairs:<w> to ACP_GOAL_FAM_W (unlisted = weight 1).
+- Open: importer / audit_objects / ladder cylinder axis convention; audit_objects tile ids without "_L"; 2 home near-side eval copies
+  refused by the eval seen-map gate (scan vs physics at a post).
+
+## 2026-12-05 ~02:20-03:30 UTC: v3b (exact cylinders), restart package, wedge flicker (coordinator brief, user ~12:15 am PT)
+- Cylinder fix (FINDINGS 2026-12-05 "Cylinder axis bug"): repo code (not committed) models/acp/code/tools/import_extended_v5.py
+  (stamp_tile_solid: disc_boxes about R[:,0], radius half[1], half length half[0]), models/acp/code/tools/audit_objects.py (sample points
+  along x), eval/ladder.py (shape "cylinder" on fixed cylinders; in-raster cylinders along x), eval/x2.py (fixed cylinders = MuJoCo
+  cylinders). The run's code copy (runs/M_main_1gpu/code) is untouched and needs no change: training reads tile_walls boxes only.
+- v3b build: eval/out/v3b_cyl_20261205/ (tools/build_v3_stairs.py = v3 build + stamp_at_cyl / cyl_top; tools/build.sh, stage2b.sh,
+  objaudit_captured.py / objaudit_cache.py on the fixed audit, stage_fs_v3b.sh, restart_v3.sh template, chain.sh). Gate mirror
+  $HOME/acp_gate_mirror/data_v3b, dev/v3b_gate. vs v3: only tile_walls of the 4 captured tiles and 2,158 scan cells differ; phys raster
+  identical (cfg v3b keeps hmap_ext_v5zb_app_v3_phys_40mm.npz).
+- Restart package: acp2 dev/m_main_1gpu/restart_v3.sh (VER=v3b default, VER=v3 possible; END 39000; DRY=1). Checks: GPU process table
+  (compute AND graphics: the student's EGL collectors are type G, invisible to --query-compute-apps), no acp.train, STUDENT_DONE, staged
+  hashes, latest.pt it == 37000 (latest.pt and ckpt_037000.pt differ in bytes, same content), venv /var/tmp/acp2home (login home has none).
+  Writes cfg copy, labels_<cfg>.pt, flags_M_main_v3.env (+ ACP_GOAL_FAM_W ... ,ext_captured_stairs:2), train_args_v3.txt, run_v3.sh
+  (gate on the run's cfg copy, then acp.train), tmux M_main_train4. New family on resume: train.py carries levels by family name, new
+  family starts at level 0 (not exercised on this checkpoint).
+- Wedge flicker (FINDINGS "Render flicker on wedge tiles"): eval/dress.py flips inward-wound meshes. Re-rendered wedge_field_L7_v0_r14.
+- Gate trouble on the way (fixed): the object-audit cache needs ACP_APP_AUDIT_DIR (else 296 apparatus tiles "dropped"), and the stamp's
+  goal_file must carry the v3b name (the gate finds the goal by it). stage2b.sh now guards both. Desktop gate EXIT 0 03:51 UTC.
+- Staged on acp2 (new names; v3 kept): goal v3b 939b47f9, stamp 41d74094, objaudit cache f50e1892 (same bytes as v3's), scan v3b
+  0b649727, phys = v3 91e3721b, cfg v3b 1a661fe8, dev/m_main_1gpu/restart_v3.sh 4de6565f. Full: eval/out/v3b_cyl_20261205/STAGED_SHA256.txt.
+- restart DRY=1 (dry_run.txt, 03:52 UTC): all hash / cfg / iteration (37,000) checks pass; refused only by the GPU python process
+  (student collectors) and STUDENT_DONE missing; flags diff = 1 line ACP_GOAL_FAM_W ...,ext_rs_wedges:2,ext_captured_stairs:2; train args
+  diff = --data cfg/ft_s3_df_v5zb_app_rs_v3b.json, --iters 39000.
+### HOW TO RESUME (v3b + restart, 2026-12-05 03:55 UTC)
+- Nothing of mine running. Restart = coordinator, after STUDENT_DONE: `bash /mnt/filesystem-g4/tracks/acp/dev/m_main_1gpu/restart_v3.sh`
+  (DRY=1 first; VER=v3 for the square-bar build). It launches tmux M_main_train4 (gate on the run's cfg copy, then train to 39,000).
+- After the first v3b checkpoints: score captured-stairs routes and the apparatus as usual; eval now has real cylinders (eval/x2.py).
+- Not committed: repo code changes listed above, eval/dress.py winding fix, FINDINGS entries.
+
+## 2026-12-05 ~05:30-06:30 UTC: why the waist students fail on the apparatus but not on routes (user ~9:25 pm PT)
+- Renders (checked): eval/out/student_app_gap_20261205/{C_d_fixed_2000_stairs, C_d_pad_2042_rampstart_turn, c_a36_fixed_2006_rampstart_turn,
+  teacher_fixed_2006_rampstart_turn}.mp4 + _sheet.png (tools/rend3.sh). The teacher re-run on fixed 2006 succeeds, 32/32 in 71.3 s. Its overlay is a full
+  grid around and behind the robot; the students' overlay after the station turns is patchy (gaps, grey memory cells beside and behind).
+- Ablation already on disk, C_d fixed n=50: student planner + true tracker 44; true planner + student tracker 40; student on both 41; teacher 48.
+  The tracker scan (9x7, x -0.2..0.6 m, mostly under the feet, inside the camera's blind zone) costs more than the planner map.
+- Data gap: the student's collection ACPD_TYPES (kit_C/flags_C.env, watch_rounds) has no apparatus training tiles (ext_app_nist / ext_app_ours). The teacher
+  trains on them.
+- Running (detached nohup): tools/analyse.py writes failures.csv (per student-only failure: section, heading, wall distance, time since the last
+  in-place turn, error of the student map against the truth by region behind / under / ahead / unseen, and at the planned footholds) + baseline.json.
+  It also checks the offline truth (app.scan_height after seen_gate) against the teacher's recorded maps. Then tools/fig.py makes the 3-example
+  picture.
+### HOW TO RESUME (student apparatus gap)
+- Read eval/out/student_app_gap_20261205/failures.csv vs baseline.json; quantify (a) side / back after a turn, (b) ramp slope, (c) other; per tread on
+  the stairs; c_a36 vs C_d/C_e. Then fig.py OUT.png "run|seed|s0|0.5|video|window_start|title" x3 (window starts in windows.txt).
+- 06:40 UTC: analyse.py finished. 45 student-only failure rows in failures.csv, 411 baseline frames in baseline.json. Caveat: the offline truth check
+  against the teacher's recorded maps gives a max abs diff of 0.14 m over 36 frames. The difference is probably ACP's floor clamp or the stamp-time
+  root, and must be explained before the errors per region are used.
+
+### 2026-12-05 ~06:40 UTC: M_main_1gpu v3b restart died at load -> v3c (HOW TO RESUME)
+- What went wrong: restart_v3 (v3b) passed the node realism gate, then acp.train exited 1 at 06:17:45 UTC: acp/data.py:320 _goals
+  `self.goal_wp[c, :len(r)] = r` on an empty route. Evidence: 12 of 7,513 tiles in goal_tiles_v5zb_app_rs_v3b.json have route [] (all
+  ext_slopes, all the LAST piece of a split route; already empty in the pre-audit goal, so the build, not the station audit). The desktop
+  gate (other code copy) did not catch it. Reproduced locally with the run's code (logs/loadtest_v3b.log).
+- Fix: eval/out/v3c_20261205/: tools/build_v3c.py (7,513 -> 7,501, earlier pieces kept), tools/loadtest.py (run code load_sets +
+  Dataset._goals: v3c OK, 7,501 goal clips, min 1 waypoint, no NaN), tools/stage2c.sh (stamp, cfg, objaudit, desktop gate; systemd unit
+  v3c_stage2c, status tools/STAGE2C_STATUS, marker STAGE2C.DONE/FAILED), tools/stage_fs_v3c.sh (stage; FS restart_v3.sh kept as .v3b),
+  tools/restart_v3.sh (v3c case, default VER=v3c, keeps run files as *.v3b_attempt).
+- Next: STAGE2C.DONE -> stage_fs_v3c.sh -> on acp2 DRY=1 VER=v3c bash dev/m_main_1gpu/restart_v3.sh -> real -> watch train.out for it 37010.

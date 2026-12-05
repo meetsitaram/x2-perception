@@ -1,0 +1,8 @@
+acp2 smoke 2026-12-03T03:05:46Z; NVIDIA RTX PRO 6000 Blackwell Server Edition, 580.196.07
+CPU flags-off hash on acp2 = 0f9d91db4362 (node acp 0f9d91db4362) match=yes
+GPU smoke train exit 0
+fps acp2 (it 31010-31050): 10065 34123 33784 33657 33151 
+fps node acp fix31_1gpu (same its): 38165 34870 34043 34581 34151 
+first log line acp2: it 31010 fps 10065 rew 0.2602 e_pos 0.489 e_joint 0.142 contact_match 0.919 term 0.809 finish 0.085 csi 0.002 kl 0.0224 lr 1.0e-04 std 0.223
+first log line acp : it 31010 fps 38165 rew 0.2604 e_pos 0.489 e_joint 0.142 contact_match 0.920 term 0.811 finish 0.085 csi 0.002 kl 0.0228 lr 1.0e-04 std 0.223
+DONE 2026-12-03T03:24:43Z

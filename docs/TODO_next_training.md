@@ -69,3 +69,6 @@ SONIC X2 = `gwbc-x2/gear_sonic/config/exp/manager/universal_token/all_modes/soni
 
 Take from SONIC: pushes including angular kicks, the wider mass (torso / wrists up to x2.5 = carried loads), friction to 1.6,
 gyro / gravity noise, the armature-rule gains. Keep from ACP: the command delay (SONIC has none), armature randomisation.
+
+## Added 2026-11-29: perception delay (none in any track today)
+Real X2: the maps reach the policy ~90-120 ms after the world (docs/FINDINGS.md 2026-11-29). Training: ACP's planner and tracker maps are always current; the depth student has no frame delay; SSR and Hiking not checked beyond "none found". Humanoid Parkour Learning randomises depth latency 60-120 ms and proprioception latency 5-45 ms. To add: map delay 60-120 ms in ACP (switch built 2026-11-29, off until the user decides), frame delay in the student (in progress), proprioception delay 5-45 ms (not started).

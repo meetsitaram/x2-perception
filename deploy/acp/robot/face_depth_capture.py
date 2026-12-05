@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""PC2: the depth camera image (/x2_acp/depth, 32FC1 metres) and, while the deploy node runs, the student's raw fine map (--fine,
-from acp_deploy.node --fine-shm) as a colour mp4 for the robot's face screen.
+"""PC2: the depth camera image (/x2_acp/depth, 32FC1 metres), coloured by height above the floor, as a colour mp4 for the robot's
+face screen. Only the camera view is shown: the student's height map was removed from the screen (user, 2026-11-29).
 
 The face UI on PC3 only plays video files (PlayVideo, looped), as gear-sonic/interact/face_camera_feed.sh uses for the head
 camera: so the feed is short clips, a slideshow with a few seconds of delay. Colours as our renders: red near, blue far
@@ -27,13 +27,6 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
 
 NEAR, FAR = 0.3, 3.5
-RES, X0, NX, NY = 0.025, -0.40, 52, 44                  # the student's fine map (models/acp_depth/fine_student.py)
-# The map as the student outputs it: its own value per cell (height minus the root height), on a continuous colour scale with a
-# fixed range, no floor picked and no bands (user, 2026-11-19: banded colours were my interpretation, not what the student sees).
-H_LO, H_HI = -0.90, -0.30                               # m below the root: the floor sits near -0.7 standing
-
-
-
 STYLE = os.environ.get("X2P_FACE_STYLE", "height")     # height: height above the floor, Turbo (user, 2026-11-27); distance: the old colours
 HF, VF = 87.0, 58.0
 
@@ -97,28 +90,6 @@ class Grab(Node):
         self.frames.append(np.frombuffer(m.data, np.float32).reshape(m.height, m.width).copy())
 
 
-def read_fine(path, max_age=1.0):
-    """The deploy node's newest fine map (52 x 44, height minus root height), or None if absent or older than max_age s."""
-    try:
-        if time.time() - os.path.getmtime(path) > max_age:
-            return None
-        return np.load(path)
-    except Exception:                                    # noqa: BLE001 -- mid-replace or not written yet: depth only
-        return None
-
-
-def fine_img(f, h):
-    """Fine map -> BGR (turbo, H_LO..H_HI m relative to the root), forward up, left at left, with a colour bar; h pixels high."""
-    u = np.clip((f - H_LO) / (H_HI - H_LO), 0, 1)
-    img = cv2.applyColorMap((u * 255).astype(np.uint8), cv2.COLORMAP_TURBO)[::-1, ::-1]   # front at top, left at left
-    k = h // NX
-    img = cv2.resize(img, (NY * k, NX * k), interpolation=cv2.INTER_NEAREST)
-    r = (NX - 1 - int(round(-X0 / RES))) * k + k // 2   # the robot (pelvis) at x = 0
-    cv2.drawMarker(img, (img.shape[1] // 2, r), (255, 255, 255), cv2.MARKER_TRIANGLE_UP, 3 * k, 2)
-    bar = cv2.applyColorMap(np.linspace(255, 0, img.shape[0]).astype(np.uint8)[:, None].repeat(14, 1), cv2.COLORMAP_TURBO)
-    return np.concatenate((img, np.zeros((img.shape[0], 4, 3), np.uint8), bar), 1)
-
-
 def _bar(img, x, y0, y1, colours, top, bottom, unit):
     """A vertical colour bar (colours: BGR rows, top first) with its end labels and unit."""
     img[y0:y1, x:x + 18] = cv2.resize(colours[:, None], (18, y1 - y0), interpolation=cv2.INTER_LINEAR)
@@ -127,24 +98,9 @@ def _bar(img, x, y0, y1, colours, top, bottom, unit):
     cv2.putText(img, unit, (x - 30, y0 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1)
 
 
-def compose(z, fine, W, H, show="depth"):
-    """One full-screen panel: the depth camera image (distance from the camera) or the student's raw fine map (height relative to the
-    root), each with its own colour bar. The two use different quantities and scales; colours are for the screen only."""
+def compose(z, W, H):
+    """The full-screen panel: the depth camera image with its colour bar. Colours are for the screen only."""
     img = np.zeros((H, W, 3), np.uint8)
-    if show == "fine" and fine is not None:              # the whole screen (cells stretched: wider than deep), forward up
-        u = np.clip((fine - H_LO) / (H_HI - H_LO), 0, 1)
-        m = cv2.applyColorMap((u * 255).astype(np.uint8), cv2.COLORMAP_TURBO)[::-1, ::-1]
-        img = cv2.resize(m, (W - 70, H), interpolation=cv2.INTER_NEAREST)
-        r = int((NX - 1 - round(-X0 / RES) + 0.5) * H / NX)
-        cv2.drawMarker(img, ((W - 70) // 2, r), (255, 255, 255), cv2.MARKER_TRIANGLE_UP, 30, 3)
-        img = np.concatenate((img, np.zeros((H, 70, 3), np.uint8)), 1)
-        ramp = cv2.applyColorMap(np.linspace(255, 0, 256).astype(np.uint8)[:, None], cv2.COLORMAP_TURBO)[:, 0]
-        _bar(img, W - 62, 30, H - 10, ramp, "", "", "")
-        for t, y in (("%+.1f" % H_HI, 26), ("%+.1f" % H_LO, H - 14)):
-            cv2.putText(img, t, (W - 60, y + (0 if y < H / 2 else 0)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
-        cv2.putText(img, "student height map", (12, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 4)
-        cv2.putText(img, "student height map", (12, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
-        return img
     dw, dh = W - 120, (W - 120) * 9 // 16
     img[50:50 + dh, :dw] = cv2.resize(colour(z), (dw, dh), interpolation=cv2.INTER_NEAREST)
     cv2.putText(img, ("height above floor" if STYLE == "height" else "depth camera"), (12, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
@@ -157,9 +113,9 @@ def compose(z, fine, W, H, show="depth"):
     return img
 
 
-def write_still(path, z, W, H, frames, fine=None, show="depth"):
+def write_still(path, z, W, H, frames):
     wr = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), 10, (W, H))
-    img = compose(z, fine, W, H, show)
+    img = compose(z, W, H)
     for _ in range(frames):
         wr.write(img)
     wr.release()
@@ -190,8 +146,7 @@ def loop(a):
         del g.frames[:-1]
         slot = 1 - slot
         local = os.path.join(a.out, "x2p_depth_%d.mp4" % slot)
-        show = "fine" if a.toggle_s > 0 and int(time.monotonic() / a.toggle_s) % 2 else "depth"
-        write_still(local, z, W, H, max(1, int(a.hold * 10)), read_fine(a.fine) if a.fine else None, show)
+        write_still(local, z, W, H, max(1, int(a.hold * 10)))
         r = subprocess.run(["sshpass", "-p", pc3_password(), "scp", "-o", "StrictHostKeyChecking=no", "-q", local,
                             "run@%s:%s/" % (a.pc3, dest)], capture_output=True)
         if r.returncode:
@@ -222,11 +177,6 @@ def main():
     ap.add_argument("--loop", action="store_true",
                     help="stay running: keep the newest frame and push it to the face screen as fast as copy + play allow "
                          "(no per-update process start or ROS discovery: the screen lags about the copy + play time)")
-    ap.add_argument("--fine", default="/dev/shm/x2p_fine.npy",
-                    help="the deploy node's fine map (acp_deploy.node --fine-shm): shown beside the depth while fresh; '' = off")
-    ap.add_argument("--toggle-s", type=float, default=10.0,
-                    help="alternate the screen between the depth and the student map every this many seconds (the map only "
-                         "while the deploy node writes it); 0 = depth only")
     ap.add_argument("--pc3", default=None, help="PC3's address (default: X2_PC3_HOST, else ~/.x2_pc3_host on PC2)")
     a = ap.parse_args()
     if a.pc3 is None:

@@ -32,7 +32,7 @@ import overlays as OV  # noqa: E402
 import render as RD  # noqa: E402
 from render_vis import cam_R  # noqa: E402
 
-ROBOT = pathlib.Path(os.environ.get("PA_ROBOT_DIR", pathlib.Path.home() / "Projects/gwbc-x2/gear_sonic/data/assets/robot_description")) / "mjcf" / "x2_ultra.xml"
+ROBOT = pathlib.Path(os.environ.get("PA_ROBOT_DIR") or (lambda o: str(o) if (o / "mjcf/x2_ultra.xml").exists() else str(pathlib.Path.home() / "Projects/gwbc-x2/gear_sonic/data/assets/robot_description"))(HERE.parents[1] / "third_party/x2_robot_description")) / "mjcf" / "x2_ultra.xml"   # config/x2p_paths.py order
 NQ = 7 + 31
 SOLE = 0.073                                       # ankle_roll_link origin above the sole's lowest point (eval/x2.py SOLE_Z)
 TITLE = {"4x4s": "stepping over 4x4s", "4x4_field": "a field of 4x4s", "blocks": "concrete blocks", "ramps": "up and down ramps",

@@ -41,7 +41,7 @@ TILE = 8.0
 # over their height-field ridges (no collision, outside the depth camera's groups 1/4/5).
 SURFACE = [("hik_slope", "grass"), ("hik_stairs", "concrete"), ("hik_platform", "concrete"), ("hik_gap", "concrete"),
            ("hik_boxes", "concrete"), ("hik_small_boxes", "concrete"), ("hik_rough", "dirt"), ("ext_log", "grass"),
-           ("ext_wedges", "grass"), ("ext_stairs", "concrete"), ("ext_log_corridor", "grass"), ("apparatus", "concrete"),
+           ("ext_wedges", "grass"), ("ext_stairs", "concrete"), ("ext_log_corridor", "grass"), ("apparatus:ours_v2", "plywood"), ("apparatus", "concrete"),
            ("tp:single_beams", "grass"), ("tp:beam_fields", "grass"), ("tp:blocks", "concrete"), ("tp:wedges", "grass"),
            ("tp:tight_spots", "concrete"), ("tp:log_corridors", "grass"), ("tp:homes", "floor"), ("tp:street_front", "asphalt"),
            ("tp:stairs", "concrete"), ("tp:wedge_field", "grass"), ("tp:beam_pile", "grass"), ("tp:loose_debris", "dirt"),
@@ -63,6 +63,12 @@ BEAMS = []                                        # 4x4 centre lines (world xy) 
 CHUNK = 100                                       # height-field piece, cells (2 m at 2 cm)
 PARK_LEVEL = int(os.environ.get("PARK_LEVEL", "4"))
 TP_TYPES = ("single_beams", "beam_fields", "blocks", "wedges", "tight_spots", "log_corridors", "homes", "street_front", "stairs")
+# park_all's apparatus (user, 2026-12-03: "the spiky artifacts from height maps at station 3 are not fixed"): the eval's apparatus
+# ours_v2 (eval/build_ours_v2.py, eval/data/apparatus/ours_v2): its raster holds only walkable surfaces, and its walls, posts,
+# 4x4s, treads and landing are the CAD's own boxes. The old "apparatus:eval" raster (PA_APPARATUS_DIR) kept post / bracket /
+# panel tops under 0.5 m, which eval/solid_course.py turned into grey concrete columns (2-16 cm wide, up to 0.43 m) 0.6-0.9 m
+# from the stations. PARK_ALL_APP=apparatus:eval restores the old one (scene park_all_v1 always has it).
+PARK_ALL_APP = os.environ.get("PARK_ALL_APP", "apparatus:ours_v2")
 PARKS = {
     # the terrain park (default): terrain-park's extended map (extended_v4k, what the policies trained on), all nine types along
     # x in three lanes by level, plus a lane of Hiking's paper types and our apparatus
@@ -76,7 +82,7 @@ PARKS = {
     "park_all": [(0.0, ["tp:%s:2%s" % (t, ":straight" if t == "stairs" else "") for t in TP_TYPES]),
                  (TILE, ["tp:%s:5%s" % (t, ":L" if t == "stairs" else "") for t in TP_TYPES]),
                  (2 * TILE, ["tp:%s:8%s" % (t, ":U" if t == "stairs" else "") for t in TP_TYPES]),
-                 (-TILE, ["hik_slope_up_L2", "hik_stairs_up_L2", "hik_platform_up_L2", "hik_gap_L2", "hik_boxes_L2", "hik_rough_L2", "hik_stairs_down_L2", "apparatus:eval"]),
+                 (-TILE, ["hik_slope_up_L2", "hik_stairs_up_L2", "hik_platform_up_L2", "hik_gap_L2", "hik_boxes_L2", "hik_rough_L2", "hik_stairs_down_L2", PARK_ALL_APP]),
                  (3 * TILE, ["tp:stepping_stones:%d:%s" % (PARK_LEVEL, k) for k in ("pillar_grid", "scattered", "planks", "footprints", "winding_climb")]
                             + ["tp:nosed_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("over_and_down", "up_to_deck", "open_side")] + ["tp:wedge_field:%d" % PARK_LEVEL, "tp:beam_pile:%d" % PARK_LEVEL]),
                  (4 * TILE, ["tp:real_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("stairwell", "grand_flare", "curved_base", "rough_concrete", "bleachers", "trail_timber", "roof_seams", "code_good", "steep_bad", "open_riser_deck")]),
@@ -110,6 +116,10 @@ PARKS = {
                     (TILE, ["hik_boxes_L2", "hik_small_boxes_L2", "hik_rough_L2", "hik_stairs_down_L2"]),
                     (-TILE, ["ext_log_single", "ext_wedges", "ext_stairs_up", "apparatus:eval"])],
 }
+# every park's apparatus is PARK_ALL_APP (default ours_v2); park_all_v1 keeps the old one, park_all_v2 always has ours_v2
+PARKS = {k: [(y, [(PARK_ALL_APP if n == "apparatus:eval" else n) for n in t]) for y, t in v] for k, v in PARKS.items()}
+PARKS["park_all_v2"] = [(y, [("apparatus:ours_v2" if n == PARK_ALL_APP else n) for n in t]) for y, t in PARKS["park_all"]]
+PARKS["park_all_v1"] = [(y, [("apparatus:eval" if n == PARK_ALL_APP else n) for n in t]) for y, t in PARKS["park_all"]]
 APPARATUS_OPEN = {"start_gate": math.pi / 2, "side_gate": math.pi / 2, "door_leaf": math.pi / 2}   # hinge -> drawn angle
 APPARATUS = []                                    # world shifts of pasted apparatus tiles
 # One apparatus model per scene, never both stacked (user, 2026-11-17: "It's ok to have either map, just don't have both
@@ -161,6 +171,132 @@ class TPTile:
             H = float(pick["realised"]["drop_m"]); j = np.abs(self.y0 + self.res * np.arange(self.grid.shape[1])) <= 0.8
             i = (self.x0 + self.res * np.arange(self.grid.shape[0])) < -2.4
             self.grid[np.ix_(i, j)] = H; self.grid[:8, :] = H
+        self.ttype = ttype
+        self._solidify_all(Z, pick["index"])
+
+
+    def _solidify_all(self, Z, i):
+        """Every object of the tile solid with its full rotation (user, 2026-11-30: "I don't want to see that issue again anywhere";
+        "include every detail we have in the terrain maps and tiles including walls, side rails, shrubs on the hills, everything"):
+        every box but the ground and the eval's stair_zone markers (walls, rails, posts, fences, benches, chairs, tables, door leaves
+        and headers, brace stands, cars, slabs, lawns, treads, stones, 4x4s) and every mesh (wedges, ring sectors, rocks, plants,
+        tyres, cylinders, paving slabs; tools/solid_prims.mesh_boxes, gravel-sized ones as their oriented box) becomes collision
+        boxes (cylinders: solid_prims.disc_boxes; bushes: their ellipsoid), the raster under them cut and refilled, and every step
+        the raster still has (raster-only treads, curbs) gets riser boxes (eval/solid_course.solidify, the training's rule). The
+        meshes stay as drawings over their boxes. Every object is registered in OBJECTS: the scene must carry a colliding geom of it
+        with its source rotation (config/sim_realism.check_mjcf_scene refuses any drop)."""
+        import solid_course as SC
+        uid = "t%d" % len(TILE_SRC)
+        TILE_SRC.append(self.name)
+        st, prims, loose = {}, [], []
+        labels = Z["labels"]
+        for k in range(Z["box_start"][i], Z["box_start"][i + 1]):
+            lab = str(labels[Z["box_label"][k]])
+            if lab in ("ground", "stair_zone"):
+                continue
+            key = "%s:b%d" % (uid, k)
+            OBJECTS[key] = dict(family=self.ttype, label=lab, tile=self.name, geoms={})
+            c, hh, q = Z["box_center"][k].astype(float), Z["box_half"][k].astype(float), [float(v) for v in Z["box_quat"][k]]
+            base = dict(mat=label_material(lab), label=lab, src=key)
+            if "box_mass" in Z.files and float(Z["box_mass"][k]) > 0 and os.environ.get("PARK_LOOSE", "0") == "1":
+                loose.append(dict(base, center=c.tolist(), half=hh.tolist(), quat=q, mass=float(Z["box_mass"][k]),
+                                  friction=float(Z["box_friction"][k]), shape=int(Z["box_shape"][k])))
+                continue
+            if "box_shape" in Z.files and int(Z["box_shape"][k]) == 1:      # cylinder: radius hh[0], half length hh[2] along local z
+                prims += [dict(base, center=list(c_), half=list(h_), quat=list(q_)) for c_, h_, q_ in
+                          SC.SP.disc_boxes(c, SC.quat_R(q)[:, 2], float(hh[0]), float(hh[2]), 4 if hh[0] < 0.1 else 8)]
+            else:
+                prims.append(dict(base, center=c.tolist(), half=hh.tolist(), quat=q))
+        for mm_, m in zip(self.meshes, range(Z["mesh_start"][i], Z["mesh_start"][i + 1])):
+            key = "%s:m%d" % (uid, m)
+            OBJECTS[key] = dict(family=self.ttype, label=mm_["label"], tile=self.name, geoms={})
+            v = mm_["verts"]
+            mb = SC.mesh_prims(v, mm_["label"], st, in_raster=False, ground=-1e9) or [SC.SP._obb(v)]
+            prims += [dict(center=list(c_), half=list(h_), quat=list(q_), mat=mm_["mat"], label=mm_["label"], src=key) for c_, h_, q_ in mb]
+            mm_["collide"] = False                                          # drawn; its boxes collide
+            if mm_["label"].startswith(("wedge", "ring_sector", "paving_slab", "slab")):
+                mm_["draw"] = False                                         # its boxes are its exact shape: drawn by them (no z-fighting)
+        g, new = SC.solidify(self.grid, self.x0, self.y0, self.res, boxes=loose, prims=prims, stats=st)
+        self.grid = g
+        surf = next((m for k_, m in SURFACE if ("tp:" + self.ttype).startswith(k_)), "concrete")
+        self.boxes, self.vis = list(loose), []
+        for b in new:
+            if b.get("label") in BEAM_LABELS:
+                self.vis.append(dict(b, noflat=True))                       # solidify_beams: beam_solid_* (strike perturbation)
+            else:
+                self.boxes.append(dict(b, mat=b.get("mat") or (surf if surf not in ("grass", "floor", "asphalt", "paving", "dirt") else "concrete")))
+        self.solid_info = dict(objects=sum(1 for k_ in OBJECTS if k_.startswith(uid + ":")), boxes=len(self.boxes), beams=len(self.vis),
+                               risers=sum(1 for b in new if b.get("label") == "riser"), cell_boxes=st.get("cell boxes", 0))
+        print("  solid %s: %s" % (self.name, self.solid_info), flush=True)
+
+    def _solidify(self):
+        """Every obstacle a solid primitive (user, 2026-11-29: "Stairs, wedges and the other non-solid families are still ridges --
+        fix them"). Every box but the ground and the eval's stair_zone markers collides (4x4s stay in self.vis: solidify_beams makes
+        them the beam_solid_* boxes the strike perturbation finds) and every nearly convex mesh collides (volume / hull >= 0.85;
+        MuJoCo collides a mesh as its hull, which would fill a notch: a notched mesh is drawn only and keeps its raster). Under each
+        colliding primitive (footprint + half a cell) the raster comes down to the primitive's bottom, never lower: a beam on the floor
+        leaves floor, a tread board on a stair body leaves the body, and raster that no primitive covers (some real_stairs bodies,
+        roof_seams, patio_wide) stays as it is (checked tile by tile against the raster scene, 2026-11-29)."""
+        from scipy.spatial import ConvexHull
+        g = self.grid.copy()
+        nx, ny = g.shape
+        res, x0, y0 = self.res, self.x0, self.y0
+
+        def lower(P, zbot, ztop):           # P: (n, 2) xy points of the primitive; cells near their hull and not above its top -> <= zbot
+            try:
+                H = P[ConvexHull(P).vertices]
+            except Exception:
+                return
+            lo, hi = H.min(0) - 2 * res, H.max(0) + 2 * res
+            i0, i1 = max(int(np.floor((lo[0] - x0) / res)), 0), min(int(np.ceil((hi[0] - x0) / res)) + 1, nx)
+            j0, j1 = max(int(np.floor((lo[1] - y0) / res)), 0), min(int(np.ceil((hi[1] - y0) / res)) + 1, ny)
+            if i0 >= i1 or j0 >= j1:
+                return
+            X_, Y_ = np.meshgrid(x0 + res * np.arange(i0, i1), y0 + res * np.arange(j0, j1), indexing="ij")
+            ok = np.ones(X_.shape, bool)
+            for k in range(len(H)):         # ConvexHull vertices are counter-clockwise
+                a_, b_ = H[k], H[(k + 1) % len(H)]
+                e = b_ - a_
+                ok &= (e[0] * (Y_ - a_[1]) - e[1] * (X_ - a_[0])) >= -0.51 * res * np.hypot(*e)   # cells a stamp would cover; a full cell cut 2 cm trenches into raster bodies beside walls
+            sub = g[i0:i1, j0:j1]
+            ok &= sub <= ztop + 0.01        # raster standing above the primitive (a raster-only object on a lawn slab) is not its own
+            sub[ok] = np.minimum(sub[ok], zbot)
+
+        n_box = n_mesh = 0
+        boxes, vis = [], []
+        for b in self.boxes + self.vis:
+            if b["label"] in ("ground", "stair_zone"):
+                continue
+            (vis if b["label"] in BEAM_LABELS else boxes).append(b)
+            w, qx, qy, qz = b["quat"]
+            R = np.array([[1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - w * qz), 2 * (qx * qz + w * qy)],
+                          [2 * (qx * qy + w * qz), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - w * qx)],
+                          [2 * (qx * qz - w * qy), 2 * (qy * qz + w * qx), 1 - 2 * (qx * qx + qy * qy)]])
+            C = np.array(b["center"]) + (np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]) * np.array(b["half"])) @ R.T
+            lower(C[:, :2], float(C[:, 2].min()), float(C[:, 2].max()))
+            n_box += 1
+        for mm in self.meshes:
+            V, F = mm["verts"], mm["faces"]
+            vol = abs(np.einsum("ij,ij->i", V[F[:, 0]], np.cross(V[F[:, 1]], V[F[:, 2]])).sum()) / 6.0
+            try:
+                hull = ConvexHull(V).volume
+            except Exception:
+                hull = 0.0
+            mm["collide"] = (vol / hull if hull > 1e-12 else 1.0) >= 0.85
+            if mm["collide"]:
+                lower(V[:, :2], float(V[:, 2].min()), float(V[:, 2].max()))
+                n_mesh += 1
+        self.grid = g
+        self.boxes, self.vis = boxes, vis
+        self.solid_info = dict(boxes=len(boxes), beams=len(vis), meshes=n_mesh, notched_meshes_on_raster=len(self.meshes) - n_mesh,
+                               raster_cells_lowered=int((g < self._g0 - 0.005).sum()) if hasattr(self, "_g0") else None)
+        print("  solid %s: %s" % (self.name, self.solid_info), flush=True)
+
+
+SOLID_ALL = os.environ.get("SIM_SOLID_ALL", "1") == "1"   # kept for the old _solidify (not used since 2026-11-30: always solid)
+OBJECTS = {}                                      # source object -> {family, label, tile, geoms: {geom name: world quat}} (objects.json)
+TILE_SRC = []
+RASTER_TYPES = ("slopes", "stepping_stones")       # their ground is the shape (slopes) / the pit and deck are set up below
 
 
 def label_material(lab):
@@ -176,12 +312,55 @@ def label_material(lab):
 
 
 def course(name):
+    """a course with every obstacle solid (TPTile: _solidify_all; the eval's courses: eval/solid_course.py, as the eval runs them)"""
+    if name.startswith("tp:"):
+        parts = name.split(":")
+        return TPTile(parts[1], int(parts[2]), parts[3] if len(parts) > 3 else None)
+    return solid_eval_course(_course(name))
+
+
+def solid_eval_course(crs):
+    """an eval course (apparatus, Hiking / SSR / ext types, ladder) as the eval simulates it: physics raster with only smooth ground,
+    its solids (eval/solid_course.ensure) as collision boxes (4x4s as beam_solid_*: drawn wood, found by the strike perturbation)"""
+    import copy
+    import solid_course as SC
+    SC.ensure(crs)
+    out = copy.copy(crs)
+    out.grid = np.asarray(crs.phys_grid, float)
+    cad = APPARATUS_MODEL == "cad" and str(getattr(crs, "name", "")).startswith(("ours", "apparatus"))
+    out.boxes = [b for b in crs.boxes]
+    out.vis = list(getattr(crs, "vis", []) or [])
+    for b in crs.solid_boxes:
+        if b.get("label") == "beam":
+            out.vis.append(dict(b, label="beam", mat="wood", noflat=True))
+        else:
+            # ours_v2: its deck-level solids (treads, landing, 4x4s, low station parts, raster risers) are the plywood deck's
+            out.boxes.append(dict(b, mat="hidden" if cad else "plywood" if getattr(crs, "name", "") == "ours_v2"
+                                  else label_material(b.get("label", "")) if b.get("label") not in ("riser", "cell", "solid") else "concrete"))
+    r = dict(getattr(crs, "route", None) or {})
+    r["beam_lines"] = []                                   # now boxes: solidify_beams must not draw / flatten them again
+    out.route = r
+    return out
+
+
+def _course(name):
     if name.startswith("tp:"):
         parts = name.split(":")
         return TPTile(parts[1], int(parts[2]), parts[3] if len(parts) > 3 else None)
     if name.startswith("apparatus:"):
         from apparatus import Apparatus
-        return Apparatus(name.split(":", 1)[1])
+        nm = name.split(":", 1)[1]
+        if nm == "ours_v2":                 # the eval's official-CAD apparatus: from eval/data/apparatus (APP_V2_DIR overrides)
+            keep = os.environ.get("PA_APPARATUS_DIR")
+            os.environ["PA_APPARATUS_DIR"] = os.environ.get("APP_V2_DIR", str(HERE.parents[2] / "eval" / "data" / "apparatus"))
+            try:
+                return Apparatus(nm)
+            finally:
+                if keep is None:
+                    os.environ.pop("PA_APPARATUS_DIR")
+                else:
+                    os.environ["PA_APPARATUS_DIR"] = keep
+        return Apparatus(nm)
     import train_terrains as T
     if name.startswith("hik_"):
         t, k = name[4:].rsplit("_L", 1)
@@ -215,17 +394,66 @@ def paste(canvas, c0, res, crs, x_edge, y_mid, boxes):
     return dx, dy, dz
 
 
+STAIRS2 = ((1.5, 0.10, 0.30), (7.5, 0.15, 0.28))   # stairs2 flights: (first riser x, riser height, tread depth)
+
+
 def terrain(scene):
     """-> (grid [ix, iy] or None, x0, y0, res, boxes, info)"""
     res = 0.02
     if scene == "flat":
         return None, 0.0, 0.0, res, [], {}
+    if scene == "test_raster_step":  # the gate's unit test (test_scene_gate.py): a 15 cm step only in the height field -> refused
+        grid = np.zeros((int(4.0 / res) + 1, int(4.0 / res) + 1)); grid[100:, :] = 0.15
+        return grid, -1.0, -2.0, res, [], {}
+    if scene == "beams10":          # flat floor + 10 square-on solid 4x4s at x = 1.0 + 1.5 k (user, 2026-11-30: swing review drive)
+        # 8 m long 4x4s on a 10 m wide floor (2026-11-30: s3_v6z4 drifted ~1.5 m sideways over the course and walked past the 2.4 m
+        # beams' ends; the scripted pad holds the heading, not the lateral position)
+        grid = np.zeros((int(22.0 / res) + 1, int(10.0 / res) + 1))
+        for k in range(10):
+            VIS.append(dict(center=[1.0 + 1.5 * k, 0.0, 0.0445], half=[0.0445, 4.0, 0.0445], quat=[1, 0, 0, 0], mat="wood", label="beam"))
+        return grid, -1.0, -5.0, res, [], {}
+    if scene == "blocks12":         # short 4x4 blocks (2026-11-30 late, user: "some really short 1 to 2 feet"; the real small block is
+        # 1 ft): 12 solid 8.9 cm blocks at x = 1.0 + 1.5 k, length across the walk 1 ft / 2 ft alternating, yaw 0 / 20 / 45 deg in pairs
+        # (each length x yaw twice). Scored by models/acp/next1/blocks_metrics.py (same layout there).
+        grid = np.zeros((int(22.0 / res) + 1, int(10.0 / res) + 1))
+        for k in range(12):
+            L, yaw = (0.305, 0.61)[k % 2], math.radians((0.0, 20.0, 45.0)[(k // 2) % 3])
+            VIS.append(dict(center=[1.0 + 1.5 * k, 0.0, 0.0445], half=[0.0445, L / 2, 0.0445], quat=[math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)],
+                            mat="wood", label="beam"))
+        return grid, -1.0, -5.0, res, [], {}
+    if scene == "stairs2":          # two straight solid staircases (2026-11-30, stairs course for the ACP node exports): flight A
+        # 5 risers x 10 cm, treads 30 cm; flight B 5 risers x 15 cm, treads 28 cm; each up to a 1.2 m landing and down the same way;
+        # 6 m wide (lateral drift); one solid box per step level (wall_* geoms). Geometry also in models/acp/stairs/stairs_metrics.py
+        grid = np.zeros((int(22.0 / res) + 1, int(10.0 / res) + 1))
+        boxes = []
+        for xa, h, T in STAIRS2:
+            for k in range(1, 6):
+                x_lo, x_hi = xa + (k - 1) * T, xa + 4 * T + 1.2 + (5 - k + 1) * T
+                boxes.append(dict(center=[(x_lo + x_hi) / 2, 0.0, k * h / 2], half=[(x_hi - x_lo) / 2, 3.0, k * h / 2], quat=[1, 0, 0, 0],
+                                  mat="cedar"))
+        return grid, -1.0, -5.0, res, boxes, dict(stairs=STAIRS2)
+    if scene.startswith("beams10_up"):   # the 10 solid 4x4s on an uphill ramp (user, 2026-11-30: "put the same blocks on a slightly up
+        # hill ramp which causes the robot to slow down its walk"); 'beams10_up:DEG' (default 6 deg), flat for the first 0.5 m, the
+        # 4x4s lie on the ramp (tilted with it), their raster is not flattened (it is the ramp)
+        deg = float(scene.split(":")[1]) if ":" in scene else 6.0
+        sl, xs = math.tan(math.radians(deg)), 0.5
+        nx, ny = int(22.0 / res) + 1, int(10.0 / res) + 1
+        xg = -1.0 + res * np.arange(nx)
+        grid = np.repeat((sl * np.clip(xg - xs, 0, None))[:, None], ny, 1)
+        q = [math.cos(-math.radians(deg) / 2), 0.0, math.sin(-math.radians(deg) / 2), 0.0]     # pitched with the ramp
+        for k in range(10):
+            bx = 1.0 + 1.5 * k
+            VIS.append(dict(center=[bx, 0.0, sl * (bx - xs) + 0.0445 / math.cos(math.radians(deg))], half=[0.0445, 4.0, 0.0445], quat=q,
+                            mat="wood", label="beam", noflat=True))
+        return grid, -1.0, -5.0, res, [], dict(slope=sl, slope_x0=xs)
     if scene.startswith("beam"):    # flat floor + one 4x4 (8.9 cm) across the path, 'beam' at x 0.8 m, 'beam:X' at x X m
         bx = float(scene.split(":")[1]) if ":" in scene else 0.8
         grid = np.zeros((int(4.0 / res) + 1, int(4.0 / res) + 1))
         return grid, -1.0, -2.0, res, [dict(center=[bx, 0.0, 0.0445], half=[0.0445, 0.6, 0.0445], quat=[1, 0, 0, 0], mat="cedar")], {}
     if scene not in PARKS:
         crs = course(scene)
+        VIS.extend(getattr(crs, "vis", []) or [])
+        MESHES.extend(getattr(crs, "meshes", []) or [])
         return (np.asarray(crs.grid, float), crs.x0, crs.y0, crs.res, list(getattr(crs, "boxes", []) or []),
                 dict(course=scene, spawn=getattr(crs, "spawn", None)))
     PARK = PARKS[scene]
@@ -248,7 +476,13 @@ def terrain(scene):
                 j0, j1 = int(round((y - TILE / 2 - y_lo) / res)), int(round((y + TILE / 2 - y_lo) / res))
                 placed[-1]["cells"] = [i0, i1, j0, j1]
             print("  %-22s lane y %+3.0f  x %4.0f..%4.0f  shift %s" % (n, y, xe, xe + TILE, np.round(sh, 2).tolist()), flush=True)
-    return canvas, x_lo, y_lo, res, boxes, dict(tiles=placed)
+    # the steps the tiles make against each other (a stepping-stone pit's rim, lane edges): solid too (eval/solid_course.seal_seams)
+    import solid_course as SC
+    st = {}
+    seam = SC.seal_seams(canvas, x_lo, y_lo, res, boxes + [v for v in VIS if v.get("label") in BEAM_LABELS], stats=st)
+    boxes += [dict(b, mat="concrete") for b in seam]
+    print("  seams between tiles: %s" % st, flush=True)
+    return canvas, x_lo, y_lo, res, boxes, dict(tiles=placed, seam_boxes=len(seam))
 
 
 def in_apparatus(info, x, y):
@@ -347,6 +581,8 @@ def add_surfaces(spec, out):
     for i, kind in enumerate(("grass", "concrete", "dirt", "wood", "plaster", "asphalt", "floor", "brick", "stone", "plant")):
         make_texture(kind, tex / (kind + ".png"), seed=i)
     src = pathlib.Path(os.environ.get("PA_APPARATUS_DIR", "")) / "cad" / "fusion" / "textures"
+    if not (src / "plywood.png").exists() and os.environ.get("PA_TERRAIN_V4K"):   # the CAD export has none: terrain-park's own
+        src = pathlib.Path(os.environ["PA_TERRAIN_V4K"]).parents[1] / "apparatus" / "ours" / "cad" / "fusion" / "textures"
     spec.add_material(name="hidden", rgba=[0, 0, 0, 0])      # collision walls the apparatus CAD model draws
     for name, rgba in dict(paving=[0.70, 0.68, 0.64, 1], car=[0.62, 0.08, 0.08, 1], rubber=[0.08, 0.08, 0.08, 1],
                            metal=[0.55, 0.57, 0.60, 1]).items():
@@ -441,7 +677,71 @@ def write_hfield_bin(path, grid01):
         data.tofile(f)
 
 
+SOLID_BEAMS = os.environ.get("SIM_SOLID_BEAMS", "1") == "1"
+BEAM_LABELS = ("beam", "beam_support")
+
+
+def solidify_beams(grid, x0, y0, res):
+    """4x4s as solid boxes (user, 2026-11-29: "we dont want any sim artifacts like these"; the eval measured that a toe slides up a
+    height-field ridge where it stubs a solid beam). The beams' raster cells (footprint + one cell) go down to the floor around them
+    (10th percentile of a ring 2-6 cells out) and each beam becomes a collision box the depth camera sees. Returns the boxes;
+    the 4x4 boxes of the pasted extended-map tiles leave VIS (they are drawn by their solid box)."""
+    out, keep = [], []
+    nx, ny = grid.shape
+    I, J = np.meshgrid(np.arange(nx), np.arange(ny), indexing="ij")
+    X_, Y_ = x0 + I * res, y0 + J * res
+    items = []
+    for v in VIS:
+        if v.get("label") in BEAM_LABELS and v.get("noflat"):     # on a ramp / already cut (solid tiles): keep the raster under it
+            out.append(dict(center=list(v["center"]), half=list(v["half"]), quat=list(v["quat"]), mat=v.get("mat") or "wood", src=v.get("src")))
+        elif v.get("label") in BEAM_LABELS:
+            items.append((np.array(v["center"], float), np.array(v["half"], float), list(v["quat"]), v.get("mat") or "wood"))
+        else:
+            keep.append(v)
+    for bm in BEAMS:                       # the pasted ladder courses' 4x4s (centre lines only): height from the raster
+        a_, b_ = np.array(bm["a"], float), np.array(bm["b"], float)
+        c_, L = (a_ + b_) / 2, float(np.linalg.norm(b_ - a_))
+        ang = math.atan2(b_[1] - a_[1], b_[0] - a_[0])
+        i, j = int(round((c_[0] - x0) / res)), int(round((c_[1] - y0) / res))
+        top = float(grid[max(i - 3, 0):i + 4, max(j - 3, 0):j + 4].max())
+        items.append((np.array([c_[0], c_[1], top - 0.0445]), np.array([L / 2, 0.0445, 0.0445]), [math.cos(ang / 2), 0, 0, math.sin(ang / 2)], "wood"))
+    VIS[:] = keep
+    masks = []
+    for c, h, q, mat in items:             # footprints first (a beam on a beam: the ring of one must not see the other's raster)
+        ang = 2 * math.atan2(q[3], q[0])
+        ca, sa = math.cos(ang), math.sin(ang)
+        u, w = (X_ - c[0]) * ca + (Y_ - c[1]) * sa, -(X_ - c[0]) * sa + (Y_ - c[1]) * ca
+        hx, hy = abs(h[0] * ca) + abs(h[1] * sa), abs(h[0] * sa) + abs(h[1] * ca)
+        lim = (abs(u) <= h[0] + res * 1.01) & (abs(w) <= h[1] + res * 1.01) if max(hx, hy) > 0 else None
+        ring = (abs(u) <= h[0] + 6 * res) & (abs(w) <= h[1] + 6 * res) & ~((abs(u) <= h[0] + 2 * res) & (abs(w) <= h[1] + 2 * res))
+        masks.append((lim, ring))
+    allfoot = np.zeros_like(grid, bool)
+    for lim, _ in masks:
+        allfoot |= lim
+    for (c, h, q, mat), (lim, ring) in zip(items, masks):
+        r = ring & ~allfoot
+        if r.any():
+            grid[lim] = np.minimum(grid[lim], float(np.percentile(grid[r], 10)))
+        out.append(dict(center=c.tolist(), half=h.tolist(), quat=q, mat=mat))
+    BEAMS[:] = []
+    return out
+
+
+def _reg(b, geom, quat):
+    """a colliding geom of a source object (objects.json; the scene audit checks every object has one, with its source rotation)"""
+    if b.get("src") in OBJECTS:
+        q = None if quat is None else [float(v) for v in quat]
+        if q is not None:
+            n = math.sqrt(sum(v * v for v in q)); q = [v / n for v in q]
+        OBJECTS[b["src"]]["geoms"][geom] = q
+
+
 def build(scene, out: pathlib.Path):
+    global APPARATUS_MODEL
+    if scene in PARKS and any(n == "apparatus:ours_v2" for _, t in PARKS[scene] for n in t) and APPARATUS_MODEL == "cad":
+        # the CAD export (models/acp_depth/runs/park_app) is the old apparatus, not ours_v2: one apparatus model per scene
+        print("  apparatus ours_v2: APPARATUS_MODEL cad -> eval (its CAD boxes are physics and drawing)")
+        APPARATUS_MODEL = "eval"
     out.mkdir(parents=True, exist_ok=True)
     rd = X.robot_dir()
     spec = mujoco.MjSpec.from_file(str(rd / "mjcf" / "x2_ultra.xml"))
@@ -455,6 +755,8 @@ def build(scene, out: pathlib.Path):
             g.size = [X.SOLE_R, 0, 0]
     planes = [g for g in spec.geoms if g.type == mujoco.mjtGeom.mjGEOM_PLANE]
     grid, x0, y0, res, boxes, info = terrain(scene)
+    solid = solidify_beams(grid, x0, y0, res) if grid is not None and SOLID_BEAMS else []
+    info["solid_beams"] = len(solid)
     for g in planes:
         g.group = X.GROUP_TERRAIN   # the depth caster sees geom groups 1 (robot), 4 (terrain), 5 (walls)
     if grid is None:
@@ -471,11 +773,29 @@ def build(scene, out: pathlib.Path):
         nx, ny = grid.shape
         k = 0
         pieces = []
+        faint_made = []
         for i0 in range(0, nx - 1, CHUNK):
             for j0 in range(0, ny - 1, CHUNK):
                 fa = fine_at(info, x0 + (i0 + CHUNK / 2) * res, y0 + (j0 + CHUNK / 2) * res)
                 n_ = CHUNK if fa is None else (CHUNK // 4 if "driveway" in fa[0]["course"] else CHUNK // 2)
                 pieces += [(i, j, n_, fa) for i in range(i0, min(i0 + CHUNK, nx - 1), n_) for j in range(j0, min(j0 + CHUNK, ny - 1), n_)]
+        # last resort, exactly as the scene audit reads the scene (config/sim_realism.check_mjcf_scene: per height-field piece, against
+        # the colliding boxes): a step still outside every solid gets a box over its upper cell
+        import solid_course as SC
+        coll = [b for b in boxes if not b.get("mass") and not (APPARATUS_MODEL == "cad" and APPARATUS and "mat" not in b
+                                                                and in_apparatus(info, *b["center"][:2]))] + list(solid)
+        allb, extra = SC.box_list(coll), []
+        for i0, j0, n_, fa in (pieces if ("tiles" in info or "course" in info) else []):   # terrain built from courses / tiles only
+            sub = grid[i0:i0 + n_ + 1, j0:j0 + n_ + 1]
+            fx, fy = SC.uncovered_faces(sub, x0 + i0 * res, y0 + j0 * res, res, allb)
+            for i, j in {(i + int(sub[i + 1, j] > sub[i, j]), j) for i, j in zip(*np.nonzero(fx))} | \
+                        {(i, j + int(sub[i, j + 1] > sub[i, j])) for i, j in zip(*np.nonzero(fy))}:
+                zt = float(sub[i, j]); zb = float(min(sub[max(i - 1, 0):i + 2, max(j - 1, 0):j + 2].min(), zt - 0.04)) - 0.05
+                b = dict(center=[x0 + (i0 + i) * res, y0 + (j0 + j) * res, (zt + zb) / 2], half=[0.75 * res, 0.75 * res, (zt - zb) / 2],
+                         quat=[1.0, 0.0, 0.0, 0.0], label="cell", mat="concrete")
+                extra.append(b); allb += SC.box_list([b])
+        boxes += extra
+        info["last_resort_cell_boxes"] = len(extra)
         for i0, j0, n_, fa in pieces:
                 sub = grid[i0:i0 + n_ + 1, j0:j0 + n_ + 1]
                 lo, hi = float(sub.min()), float(sub.max())
@@ -485,10 +805,19 @@ def build(scene, out: pathlib.Path):
                 cx_, cy_ = x0 + (i0 + (sx - 1) / 2) * res, y0 + (j0 + (sy - 1) / 2) * res
                 if fa is None:
                     mat = surface_at(info, scene, cx_, cy_)
+                    if mat == "plywood" and float((sub > 0.07).mean()) < 0.5:
+                        mat = "concrete"        # ours_v2's tile: plywood on the deck pieces only, the floor around stays concrete
                 elif "driveway" in fa[0]["course"]:
                     mat = fa[1][1] if abs(cy_ - fa[0]["lane_y"]) < 1.5 and float(sub.max()) > 0.01 else fa[1][0]
                 else:
                     mat = fa[1][1] if float((sub > 0.03).mean()) > 0.34 else fa[1][0]
+                if APPARATUS_MODEL == "cad" and APPARATUS and hi - lo > 0.02 and in_apparatus(info, cx_, cy_):
+                    # under the CAD apparatus the raster stays as physics but is drawn almost clear: its 4x4s, ramps and brace
+                    # feet are one-cell slopes that stuck out as grey triangles beside the CAD parts (user, 2026-11-28: "why
+                    # are they still those triangles??"). Not alpha 0: ray casts (the depth camera) skip fully clear geoms.
+                    if not faint_made:
+                        spec.add_material(name="raster_under_cad", rgba=[1, 1, 1, 0.02]); faint_made.append(1)
+                    mat = "raster_under_cad"
                 spec.add_hfield(name="terrain_%03d" % k, file=str(out / ("terrain_%03d.bin" % k)),
                                 size=[(sx - 1) * res / 2, (sy - 1) * res / 2, top, 0.05 + lo - zmin])
                 t = spec.worldbody.add_geom(name="terrain_%03d" % k, type=mujoco.mjtGeom.mjGEOM_HFIELD,
@@ -507,11 +836,17 @@ def build(scene, out: pathlib.Path):
                 else:
                     w = lb.add_geom(name="wall_%d" % i, type=mujoco.mjtGeom.mjGEOM_BOX, size=list(b["half"]), material=b.get("mat") or "cedar")
                 w.mass = b["mass"]; w.friction = [b["friction"], 0.005, 0.0001]; w.group = X.GROUP_WALL
+                _reg(b, "wall_%d" % i, None)                                # a free body: its pose moves, no rotation check
                 continue
-            if b.get("label") == "bush":    # a bush: a leafy ellipsoid the size of its box (the camera sees it, the robot bumps it) and
-                w = spec.worldbody.add_geom(name="wall_%d" % i, type=mujoco.mjtGeom.mjGEOM_ELLIPSOID, size=list(b["half"]),   # lumps for looks
-                                            pos=list(b["center"]), quat=list(b["quat"]), material="plant")
+            if b.get("label") == "bush":    # a bush: solid as its box (the training's shape; 2026-11-30: an ellipsoid left the raster
+                # steps at the box's corners outside every solid), drawn as a leafy ellipsoid the size of its box with lumps
+                w = spec.worldbody.add_geom(name="wall_%d" % i, type=mujoco.mjtGeom.mjGEOM_BOX, size=list(b["half"]),
+                                            pos=list(b["center"]), quat=list(b["quat"]), material="hidden")
                 w.group = X.GROUP_WALL
+                e = spec.worldbody.add_geom(name="bush_%d" % i, type=mujoco.mjtGeom.mjGEOM_ELLIPSOID, size=list(b["half"]),
+                                            pos=list(b["center"]), quat=list(b["quat"]), material="plant")
+                e.contype, e.conaffinity, e.group = 0, 0, X.GROUP_WALL
+                _reg(b, "wall_%d" % i, b["quat"])
                 rb = np.random.default_rng(i)
                 for q in range(5):
                     f = rb.uniform(0.45, 0.7); off = rb.uniform(-0.55, 0.55, 3) * np.array(b["half"]); off[2] = abs(off[2])
@@ -525,6 +860,12 @@ def build(scene, out: pathlib.Path):
                                         material=b.get("mat") or ("hidden" if APPARATUS_MODEL == "cad" and APPARATUS and surface_at(info, scene, *b["center"][:2]) == "concrete"
                                                                   and in_apparatus(info, *b["center"][:2]) else "cedar"))
             w.group = X.GROUP_WALL
+            _reg(b, "wall_%d" % i, b["quat"])
+    for i, b in enumerate(solid):            # solid 4x4s (solidify_beams); bridge_run.py's strike perturbation finds them by name
+        w = spec.worldbody.add_geom(name="beam_solid_%d" % i, type=mujoco.mjtGeom.mjGEOM_BOX, size=list(b["half"]),
+                                    pos=list(b["center"]), quat=list(b["quat"]), material="wood")
+        w.group = X.GROUP_WALL
+        _reg(b, "beam_solid_%d" % i, b["quat"])
     spec.visual.headlight.ambient = [0.35, 0.35, 0.35]      # lighting as the eval renders (eval/x2.py): a sun with shadows
     spec.visual.headlight.diffuse = [0.45, 0.45, 0.45]
     spec.worldbody.add_light(name="sun", pos=[0, 0, 10], dir=[0.3, 0.2, -1], diffuse=[0.6, 0.6, 0.6], castshadow=True,
@@ -546,6 +887,8 @@ def build(scene, out: pathlib.Path):
                                         pos=v["center"], quat=v["quat"], material=v["mat"])
             g.contype, g.conaffinity, g.group = 0, 0, 0
         for k, mm in enumerate(MESHES):      # meshes: collision (group 5, the depth camera sees them) if not in the raster
+            if mm.get("draw") is False:
+                continue
             spec.add_mesh(name="tpmesh_%d" % k, uservert=mm["verts"].ravel().tolist(), userface=mm["faces"].ravel().tolist())
             g = spec.worldbody.add_geom(name="tpmesh_%d" % k, type=mujoco.mjtGeom.mjGEOM_MESH, meshname="tpmesh_%d" % k,
                                         material=mm["mat"])
@@ -575,8 +918,51 @@ def build(scene, out: pathlib.Path):
                                         pos=[x0 + (i0 + (sx - 1) / 2) * res, y0 + (j0 + (sy - 1) / 2) * res, lo])
             g.contype, g.conaffinity, g.group = 0, 0, 0
             t.pop("cells")
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "config"))
+    import sim_realism as SR
+    # contact (config/sim_realism.yaml contact, user 2026-11-30 late): floor and every obstacle with the training floor's contact
+    # (solref 0.01, priority 1), the training foot collider (foot ring) on both feet; checked by check_contact_model below
+    SR.add_foot_colliders(spec)
+    SR.apply_contact_spec(spec)
     (out / "scene.xml").write_text(spec.to_xml())
     m = mujoco.MjModel.from_xml_path(str(out / "scene.xml"))      # round trip: what the bridge will load
+    if grid is not None and ("tiles" in info or "course" in info):
+        # last resort on the compiled scene, read exactly as the audit reads it: a step still outside every solid gets a box over its
+        # upper cell (counted in scene.json; a handful at most: isolated cells such as a spiral's centre post)
+        cells = []
+        try:
+            SR.check_mjcf_scene(m, label=scene, collect=cells)
+        except SR.RealismError:
+            pass
+        for k, (cx, cy, zt, zb) in enumerate(cells):
+            w = spec.worldbody.add_geom(name="cell_%d" % k, type=mujoco.mjtGeom.mjGEOM_BOX, size=[0.75 * res, 0.75 * res, (zt - zb) / 2],
+                                        pos=[cx, cy, (zt + zb) / 2], material="concrete")
+            w.group = X.GROUP_WALL
+        info["last_resort_cell_boxes"] = info.get("last_resort_cell_boxes", 0) + len(cells)
+        if cells:
+            SR.apply_contact_spec(spec)
+            (out / "scene.xml").write_text(spec.to_xml())
+            m = mujoco.MjModel.from_xml_path(str(out / "scene.xml"))
+    # sim realism (config/sim_realism.yaml; 2026-11-30): the scene's settings, and no height-field step outside a solid box in a scene
+    # built from terrain tiles (the training's rule, config solid_obstacles). A refused scene is renamed scene.xml.REFUSED so that
+    # run_sim.sh does not pick it up; only SIM_REALISM_OVERRIDE="solid_obstacles=off" keeps it (printed in red, recorded in realism.txt).
+    # Also checked: every object of the source tiles has colliding geoms with its source rotation (objects.json).
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "config"))
+    import sim_realism as SR
+    try:
+        SR.require("deploy_sim", {"solid_beams": SOLID_BEAMS}, record=str(out / "realism.txt"))
+        fam = {}
+        for o in OBJECTS.values():
+            f = fam.setdefault(o["family"], [0, 0]); f[0] += 1; f[1] += bool(o["geoms"])
+        info["objects_per_family"] = {k: dict(source_objects=v[0], with_collision_geoms=v[1]) for k, v in sorted(fam.items())}
+        (out / "objects.json").write_text(json.dumps(OBJECTS))
+        if grid is not None:
+            info["uncovered_steps"] = SR.check_mjcf_scene(m, record=str(out / "realism.txt"), label=scene, objects=OBJECTS)
+        else:
+            SR.check_contact_model(m, record=str(out / "realism.txt"), label=scene)
+    except SR.RealismError:
+        os.replace(out / "scene.xml", out / "scene.xml.REFUSED")
+        raise
     info.update(scene=scene, ngeom=m.ngeom, boxes=len(boxes), mujoco=mujoco.__version__,
                 grid=None if grid is None else list(grid.shape), x0=x0, y0=y0, res=res)
     (out / "scene.json").write_text(json.dumps(info, indent=1, default=float))

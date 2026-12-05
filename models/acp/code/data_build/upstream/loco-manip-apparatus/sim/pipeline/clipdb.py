@@ -64,7 +64,7 @@ SOURCES = {
     'pico': [os.path.join(PROJ, 'gwbc-x2', 'gear_sonic', 'data', 'motions', 'x2_pico_chores', 'x2_pico_chores_0917.pkl')],
     'walks': [os.path.join(SONIC, 'motions', 'x2_relaxed_walk.pkl'), os.path.join(SONIC, 'motions', 'x2_idle_stand.pkl')],
     'stairs': [os.path.join(H.ROOT, 'build', 'stairs', 'climb_x2_frames.npy')]
-              + sorted(glob.glob(os.path.join(H.ROOT, 'build', 'stairs', 'bones', 'stairs_climbing_*.npy'))),
+              + sorted(glob.glob(os.path.join(H.ROOT, 'build', 'stairs', 'bones', 'CORPUS_CLIP_NAME_REMOVED'))),
 }
 # stair clip file -> the scene it was retargeted onto; files matching none (raw retargets, tracking runs) are skipped
 STAIR_SCENES = [(r'^climb_x2_frames$', 'cad'), (r'_ours$', 'cad'), (r'_app109$', 'low'),

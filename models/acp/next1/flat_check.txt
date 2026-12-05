@@ -1,0 +1,13 @@
+1 y
+6 deadman=1 vx=0.5
+30 vx=0
+33 wz=0.8
+41 wz=0
+44 wz=-0.8
+52 wz=0
+55 vx=0.5
+59 wz=0.8
+61 wz=0
+66 vx=0
+69 deadman=0 vx=0
+72 b

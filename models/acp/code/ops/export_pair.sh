@@ -7,6 +7,9 @@ set -u
 T=/mnt/filesystem-g4/tracks/acp; PY=$HOME/acp_env/bin/python
 RUN=$1; IT=$2; P=$(printf %06d "$IT"); NAME=$(basename "$RUN"); CK=$RUN/ckpt_$P.pt
 D=${PAIR_OUT:-$T/eval/pair_${NAME}_${P}}; mkdir -p "$D"; [ -f "$D/DONE" ] && exit 0
+# ACP_FLAGS_FILE (fresh run, 2026-11-30): the run's env flags file (e.g. <run>/flags.env); sourced so the hand-over check (obs_check)
+# is recorded on the body / contact model the run trained with (ACP_FOOT_RING, ACP_BOX_SOLREF, ...). Unset: unchanged.
+[ -n "${ACP_FLAGS_FILE:-}" ] && { set -a; . <(grep -v "^#" "$ACP_FLAGS_FILE"); set +a; }
 export CUDA_VISIBLE_DEVICES= ACP_PLANT=mc_20261024
 cd "${ACP_CODE:-$T/code}"
 GR=0.3; case "$NAME" in s3_*) GR=0.2;; esac
@@ -51,5 +54,8 @@ c["trained_model"] = ("data/robots/x2/mjcf/x2_ultra_hipexclude.xml (pelvis / hip
 json.dump(c, open(p, "w"), indent=1)
 PY
 # planner-driven closed loop (4 per set, CPU) for obs_check_pair.npz: the eval monitor checks the planner adapter with it
-timeout 1500 nice -n 19 "$PY" tools/pair_eval.py "$D/tracker_ckpt_$P.pt" "$D/planner_attn.pt" "$D/pair_eval_4" 4 > "$D/pair_eval_4.out" 2>&1 && mkdir -p "$D/pair_eval_40" && cp "$D/pair_eval_4/obs_check_pair.npz" "$D/pair_eval_40/obs_check_pair.npz" || { echo "pair_eval for obs_check_pair FAILED (no DONE): $(tail -1 $D/pair_eval_4.out | cut -c1-200)"; exit 3; }
+# 2026-12-01 (ft1): 4 per set on the 52-set stage-3 mix cfg ran past the 1500 s timeout on the CPU and the export exited 3 with no DONE;
+# now PAIR_EVAL_PER (default 1) episodes per set, and a failed / timed-out closed loop publishes the pair with OBS_CHECK_PAIR_MISSING. Even 1 per set did not finish in 1500 s on the ft1 mix (export 1614 s, near the 29-min export interval), so the timeout is 300 s until pair_eval is made faster.
+timeout ${PAIR_EVAL_TIMEOUT:-300} nice -n 19 "$PY" tools/pair_eval.py "$D/tracker_ckpt_$P.pt" "$D/planner_attn.pt" "$D/pair_eval_4" ${PAIR_EVAL_PER:-1} > "$D/pair_eval_4.out" 2>&1 && mkdir -p "$D/pair_eval_40" && cp "$D/pair_eval_4/obs_check_pair.npz" "$D/pair_eval_40/obs_check_pair.npz" \
+  || { echo "pair_eval for obs_check_pair FAILED (pair published without it): $(tail -1 $D/pair_eval_4.out | cut -c1-200)"; echo "pair_eval failed or timed out; see pair_eval_4.out" > "$D/OBS_CHECK_PAIR_MISSING"; }
 date -u +%FT%TZ > "$D/DONE"; echo "exported $D"

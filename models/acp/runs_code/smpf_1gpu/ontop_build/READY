@@ -1,0 +1,23 @@
+READY 2026-12-02T06:59:55Z: patch_ontop.py applied to a /tmp copy of $R/code (as of this time), then deleted. Not applied to $R/code.
+Tests (env -u ACP_GOAL_FAM_W, no ACP_* flags, CPU):
+patched ontop
+compiled
+ok   module default: ACP_PQ3_TOP_OK unset -> TOP_OK False
+ok   sample points: 3 lines x 29, 23 per line inside the sole, 4 edge points per tip  {'P': 87, 'foot': 69, 'edge': 8}
+ok   geometry: stable (also yawed 30 deg) / toe tip 4 cm from the edge -> stable  {'stable': True, 'stable_yaw30': True, 'toe_2cm': False, 'toe_4cm': True, 'heel_1cm': False, 'heel_past': False, 'support_67': False, 'narrow_4x4': False}
+ok   geometry: toe tip 2 cm / heel tip 1 cm from the edge, heel past the edge, support 67 %, 9 cm 4x4 -> not stable  {'stable': True, 'stable_yaw30': True, 'toe_2cm': False, 'toe_4cm': True, 'heel_1cm': False, 'heel_past': False, 'support_67': False, 'narrow_4x4': False}
+ok   flag on: stable top landing -> code 2
+ok   flag on: edge within 3 cm -> code 1 (BAD, weight 0)
+ok   flag on: heel past the edge -> code 1
+ok   flag on: support < 75 % -> code 1
+ok   flag on: stable top + another BAD clause (brush / clearance) -> code 3; + strike -> code 1
+ok   flag on: stairs untouched (on_top ignored, strike -> 1, clean -> 2)
+ok   flag off: grade identical to the unpatched expression (all 128 clause combinations, ok_top either way)
+ok   flag off: on-top landing stays code 3 even when stable
+ok   zones.py patched: top_clause used, old g_bad expression gone, w0_ carries top_w0_
+ALL PASS
+smpf_test: 0 failed
+pq3_test: 0 failed
+25 / 25 passed
+Sim smoke (CPU MuJoCo, 64 envs, ckpt_032750 actor, 2000 steps, ACP_PQ3_TOP_OK=1 on the patched copy): ran clean; patch ok_top agreed with the offline stability check on 23/23 on-top landings (all edge landings -> code 1).
+Full test log: test.log; analysis scripts / results: analysis/

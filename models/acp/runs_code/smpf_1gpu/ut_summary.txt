@@ -1,0 +1,22 @@
+approach_logs_test rc=0 ALL PASS
+approach_terms_test rc=0 ALL PASS
+arm_terms_test rc=0 23 / 23 passed
+arms_test rc=0 arms_test: all checks passed (modes [0.401, 0.199, 0.2, 0.087, 0.113], mean payload in carry 1.52 kg)
+crash_fix_test rc=0 crash_fix_test ok
+dist_test rc=0 PASS
+ft_test rc=0 ft_test ok: ramp 0 -> 1 over ACP_FT_RAMP from ACP_FT_IT0 on new terms only; no-op when unset
+next_terms_test rc=0 ALL PASS
+pad_routes_test rc=0 25 / 25 passed
+pad_sideback_test rc=1 FileNotFoundError: [Errno 2] No such file or directory: '/mnt/filesystem-g4/tracks/acp/deploy/acp/acp_deploy/node.py'
+pool_feedback_test rc=0 PASS
+pq3_test rc=0 pq3_test: 0 failed
+realism_gate_test rc=0 realism_gate_test: all checks pass
+route_seen_test rc=1 FileNotFoundError: [Errno 2] No such file or directory: '/home/stickbot/acp_local_data/goals/goal_tiles_v5u.json'
+seen_footmax_test rc=0 seen_footmax_test ok
+smpf_test rc=0 smpf_test: 0 failed
+strike_release_test rc=0 strike_release_test: OK
+terrain_quat_test rc=0 terrain_quat_test: all checks pass (20 deg pitched box: mocap / world-slot pose, MuJoCo ray, height, penetration; yaw-only files unchanged; overflow r
+tests/test_pool rc=1 /home/NODE_USER/acp_env/bin/python: No module named pytest
+pq3_sim_smoke rc=0 16 ALL PASS
+realism_gate rc=0 [realism] config /mnt/filesystem-g4/tracks/acp/runs/smpf_1gpu/code/config/sim_realism.yaml sha256 b95e8ccd3c61: settings ok; solid audit {'stairs_up': 0, 'stairs_down': 0, 'ext_single_beams': 0, 'ext_
+DONE

@@ -1,0 +1,11 @@
+code dir /mnt/filesystem-g4/tracks/acp/runs/fix31_1gpu/code
+cfg /mnt/filesystem-g4/tracks/acp/runs/finetune_ft1/cfg/ft_s3_df.json
+python torch cuda mujoco: 3.12.3 2.11.0+cu128 12.8 3.17.0
+gpu driver: NVIDIA RTX PRO 6000 Blackwell Server Edition, 580.173.02
+code: 259 files, tree e6f1039ad347e40b
+tools: 97 files, tree c852a53fb8afcdc7
+ckpt: 3 files, tree 375661049c74c5b5
+flags: 4 files, tree 037222a488e407b7
+data: 69 files, tree ac867c54d80b42f0
+env: 1 files, tree d5eca629c4054d1b
+missing: 0

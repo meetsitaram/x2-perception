@@ -9,16 +9,47 @@ contact point once settled.
 from __future__ import annotations
 
 import json
+import math
 import os
+import socket
+import uuid
 
 import joblib
 import numpy as np
 import torch
 
 from gear_sonic.supermimic.assets import build_x2
+
+# Speed cap on every goal route (user, 2026-11-30: "0.81 m/s - can we cap max speed to 0.5 m/s somehow?"; "does not like high speeds
+# indoors"): move2goal pays only while the pelvis speed is <= the route's v_max, so the tiles' v_max (logs 2.0, extended 0.8) is clamped
+# here to ACP_VMAX_CAP (default 0.5 m/s; 0 = off, the tiles' own values). No minimum speed (user: "the model can learn to go slow").
+VMAX_CAP = float(os.environ.get("ACP_VMAX_CAP", "0.5") or 0)
+assert VMAX_CAP == 0 or VMAX_CAP > 0.1, "ACP_VMAX_CAP must exceed move2goal's V_MIN 0.1 m/s"
 from gear_sonic.supermimic.kinematics import X2Kinematics, mv3
 from gear_sonic.supermimic.motion import MotionLib
-from gear_sonic.supermimic.terrain import Terrain
+
+
+def wall_order(W, P, return_dist=False):
+    """per-world boxes W (n, 10: centre, half, quat wxyz) sorted by their footprint's distance to the route polyline P (k, 2: spawn +
+    waypoints, sampled every 0.2 m along its legs), nearest first (tools/audit_solid.py wall_order is the same in numpy)"""
+    seg = [P[:1, :2]]
+    for a_, b_ in zip(P[:-1, :2], P[1:, :2]):
+        m_ = max(1, int(math.ceil(float((b_ - a_).norm()) / 0.2)))
+        seg.append(a_ + (b_ - a_) * (torch.arange(1, m_ + 1, device=P.device, dtype=P.dtype) / m_)[:, None])
+    P = torch.cat(seg)
+    w_, x_, y_, z_ = W[:, 6], W[:, 7], W[:, 8], W[:, 9]
+    R = torch.stack([torch.stack([1 - 2 * (y_ * y_ + z_ * z_), 2 * (x_ * y_ - z_ * w_), 2 * (x_ * z_ + y_ * w_)], -1),
+                     torch.stack([2 * (x_ * y_ + z_ * w_), 1 - 2 * (x_ * x_ + z_ * z_), 2 * (y_ * z_ - x_ * w_)], -1),
+                     torch.stack([2 * (x_ * z_ - y_ * w_), 2 * (y_ * z_ + x_ * w_), 1 - 2 * (x_ * x_ + y_ * y_)], -1)], -2)   # (n, 3, 3)
+    d = torch.cat((P[None, :, :2] - W[:, None, :2], torch.zeros_like(P[None, :, :1]).expand(len(W), -1, 1)), -1)   # (n, k, 3), z = 0
+    loc = torch.einsum("nji,nkj->nki", R, d)                       # into box coordinates
+    out = (loc.abs() - W[:, None, 3:6]).clamp(min=0)
+    dist = out[..., :2].norm(dim=-1).amin(1)
+    o = torch.sort(dist, stable=True).indices
+    return (o, dist) if return_dist else o
+from gear_sonic.supermimic.terrain import Terrain, box_top
+
+KEEP_M = float(os.environ.get("ACP_SOLID_KEEP_M", "2.0"))   # a per-world solid this close to the route (footprint) must get a slot (2026-11-30)
 
 BODIES = ("left_foot", "right_foot", "left_knee", "right_knee", "left_hand", "right_hand", "left_elbow", "right_elbow", "pelvis")
 LINKS = ("left_ankle_roll_link", "right_ankle_roll_link", "left_knee_link", "right_knee_link", "left_wrist_roll_link",
@@ -39,12 +70,27 @@ def load_sets(cfg_path: str):
     cfg = json.load(open(cfg_path))
     d = cfg["dir"]
     clips, props, set_of = {}, {}, {}
+    clip_walls = {}                                       # loader name -> (world solids, root xy path): sets with "props_as_walls"
+    _pkl, _man = {}, {}                                   # one load per file when several sets share it (include_family)
     for si, s in enumerate(cfg["sets"]):
-        data = joblib.load(os.path.join(d, s["pkl"]))
+        pp = os.path.join(d, s["pkl"])
+        data = _pkl[pp] if pp in _pkl else _pkl.setdefault(pp, joblib.load(pp))
         pr = json.load(open(os.path.join(d, s["props"]))) if s.get("props") else {}
         sh = np.array(list(s.get("shift", [0.0, 0.0])) + [0.0])
         dropped = 0
+        # family split (fresh run 2026-11-30, LAUNCH agent): "include_family": [...] keeps only the clips whose family in the
+        # manifest.json beside the props file (or "manifest") is listed, so one harvested pickle can be several equal-share sets.
+        # Without the key nothing changes. The set name (logs / metrics) becomes "<pkl>@<first family>".
+        fam_of, route_of = None, {}
+        if s.get("include_family"):
+            mp = s.get("manifest") or os.path.join(os.path.dirname(os.path.join(d, s["props"])), "manifest.json")
+            if mp not in _man:
+                _mc = json.load(open(mp))["clips"]
+                _man[mp] = ({c_["clip"]: c_.get("family") for c_ in _mc}, {c_["clip"]: c_.get("route") for c_ in _mc})
+            fam_of, route_of = _man[mp]
         for name, c in data.items():
+            if fam_of is not None and fam_of.get(name) not in s["include_family"]:
+                continue
             # style filter (data set 2e, 2026-11-12): drop clips whose name contains one of the words (case-insensitive)
             if s.get("exclude_name") and any(w in name.lower() for w in s["exclude_name"]):
                 dropped += 1
@@ -58,7 +104,7 @@ def load_sets(cfg_path: str):
                 dropped += 1
                 continue
             if s.get("exclude_step_over") and name in pr:
-                tops = sorted({0.0} | {round(b_["center"][2] + b_["half"][2], 3) for b_ in pr[name] if b_["center"][2] + b_["half"][2] < 1.5})
+                tops = sorted({0.0} | {round(box_top(b_), 3) for b_ in pr[name] if box_top(b_) < 1.5})   # full rotation (2026-11-30)
                 if any(b2 - b1 > float(s["exclude_step_over"]) for b1, b2 in zip(tops[:-1], tops[1:])):
                     dropped += 1
                     continue
@@ -79,7 +125,15 @@ def load_sets(cfg_path: str):
                     boxes = pr[name]
                     if sh.any():
                         boxes = [dict(b_, center=[b_["center"][0] + sh[0], b_["center"][1] + sh[1], b_["center"][2]]) for b_ in boxes]
-                    props[nm] = boxes
+                    if s.get("props_as_walls"):
+                        # set key "props_as_walls" (2026-12-01, user: "harvested walks use the same storage as the routes"): the clip
+                        # takes its route's storage (manifest "route" = goal tile name, resolved below): the tile's "boxes" as Terrain
+                        # props (at most 27) and its tile_walls in the per-world wall slots (physics only), heights from the scan
+                        # raster + those boxes, exactly as the route. As Terrain props the harvest's boxes made K = 365 (street front)
+                        # and every height lookup tested all 365 boxes per point: 7x slower steps on the 8-GPU node.
+                        clip_walls[nm] = (route_of.get(name), boxes, clips[nm]["root_trans_offset"][:, :2])
+                    else:
+                        props[nm] = boxes
                 set_of[nm] = si
         if dropped:
             print(f"[data] {s['pkl']}: {dropped} of {len(data)} clips left out by the quality filters", flush=True)
@@ -100,7 +154,58 @@ def load_sets(cfg_path: str):
             set_of[nm] = si
         cfg["_goal_tiles"] = gt
         print(f"[data] goal tiles: {len(gt['tiles'])} from {g['file']}", flush=True)
+    if clip_walls:
+        gt_ = cfg.get("_goal_tiles")
+        if not gt_ or not gt_.get("tile_walls"):
+            raise RuntimeError("sets with \"props_as_walls\" need goal tiles with tile_walls (the routes' storage)")
+        tby = {t["name"]: t for t in gt_["tiles"]}
+        tw_ = gt_["tile_walls"]
+        miss = sorted({r for r, _, _ in clip_walls.values() if r not in tby})
+        if miss:
+            raise RuntimeError(f"props_as_walls: {len(miss)} manifest routes not among the goal tiles, e.g. {miss[:3]}")
+        cfg["_clip_route"] = {nm: r for nm, (r, _, _) in clip_walls.items()}     # route_seen_maps: the clip reads its route's patch
+        for nm, (r, _, path) in list(clip_walls.items()):
+            t = tby[r]
+            if t["boxes"]:
+                props[nm] = t["boxes"]
+            else:
+                props.pop(nm, None)
+            clip_walls[nm] = ([dict(center=w[0:3], half=w[3:6], quat=w[6:10], kind="wall") for w in tw_.get((t.get("info") or {}).get("tile_id"), [])], path)
+        print(f"[data] props_as_walls: {len(clip_walls)} clips take their route's storage (wall slots: most "
+              f"{max(len(w) for w, _ in clip_walls.values())}; route boxes: most {max(len(props.get(n, [])) for n in clip_walls)})", flush=True)
+    cfg.setdefault("_clip_route", {})
+    cfg["_clip_walls"] = clip_walls
     return clips, props, set_of, cfg
+
+
+def load_label_cache(cache, dev, num_frames):
+    """The contact-label cache, or None when it is missing, unreadable or for other clip sets (then the caller relabels).
+    2026-12-01 crash fix (docs/FINDINGS.md "s3_ft1 trainer crashes"): after the 05:35 data switch all 8 ranks found no cache, labelled
+    and torch.save'd the same file at once; ranks 1 and 7 opened it half-written (zip central directory missing / legacy-format error)
+    and the trainer died. A stale cache (new goal tiles = new frame count) used to fail an assert and crash-loop the supervisor."""
+    if not os.path.exists(cache):
+        return None
+    try:
+        lab = torch.load(cache, map_location=dev)
+    except Exception as e:                                       # half-written or corrupt: relabel (the writer replaces it atomically)
+        print(f"[data] label cache {cache} unreadable ({type(e).__name__}): relabelling", flush=True)
+        return None
+    if lab["contact"].shape[0] != num_frames:
+        print(f"[data] label cache {cache} is for {lab['contact'].shape[0]} frames, the clip sets have {num_frames}: relabelling", flush=True)
+        return None
+    return lab
+
+
+def save_label_cache(lab, cache):
+    """Atomic write: a private temporary file in the same folder, then os.replace, so a reader sees the old file or the whole new one."""
+    tmp = f"{cache}.tmp.{socket.gethostname()}.{os.getpid()}.{uuid.uuid4().hex[:8]}"
+    try:
+        torch.save(lab, tmp)
+        os.replace(tmp, cache)
+    except OSError as e:                                         # read-only folder etc.: train without the cache
+        print(f"[data] label cache not written ({e})", flush=True)
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 class Dataset:
@@ -113,7 +218,9 @@ class Dataset:
         self.kin = X2Kinematics(base.model, dev)
         self.motion = m = MotionLib(clips, self.kin, dev)
         hmap = os.path.join(cfg["dir"], cfg["hmap"]) if cfg.get("hmap") else ""
-        self.terrain = Terrain(m.names, props, dev, hmap)
+        # cfg "prop_world_slots": true (2026-11-30): props as K per-world box geoms (pose, size, full rotation written at reset);
+        # without it the legacy per-size mocap slots, which Terrain refuses above ACP_PROP_SLOTS_MAX instead of dropping props
+        self.terrain = Terrain(m.names, props, dev, hmap, world_slots=bool(cfg.get("prop_world_slots", False)))
         # physics raster (cfg "hmap_phys", 2026-11-27): the floor and what is low; tall things (walls, rails, posts ...) are
         # per-world boxes (cfg "wall_slots", goal tiles' "tile_walls"). The scan raster (cfg "hmap": everything) stays what
         # the height scans read, so walls and rails are seen as before.
@@ -122,7 +229,8 @@ class Dataset:
             zp = np.load(os.path.join(cfg["dir"], cfg["hmap_phys"]))
             raster_phys = dict(x0=float(zp["x0"]), y0=float(zp["y0"]), res=float(zp["res"]), grid=np.nan_to_num(np.maximum(zp["grid"], 0.0)).astype(np.float32))
         self.wall_slots = int(cfg.get("wall_slots", 0)) if cfg.get("hmap_phys") else 0
-        self.x2 = build_x2(plant, prop_slots=self.terrain.slot_half or None, raster=raster_phys, foot_terrain=True, wall_slots=self.wall_slots)
+        self.x2 = build_x2(plant, prop_slots=self.terrain.slot_half or None, raster=raster_phys, foot_terrain=True, wall_slots=self.wall_slots,
+                           prop_world_slots=self.terrain.K if self.terrain.world_slots else 0)
         self.link_idx = self.kin.body_index(list(LINKS))
         self.point = torch.tensor(POINT, device=dev)
         self.corners = torch.tensor(SOLE_CORNERS, device=dev)
@@ -140,17 +248,21 @@ class Dataset:
             w += mult * float(s["weight"]) * ln / ln.sum().clamp(min=1)
         self.clip_w = w / w.sum()
         self.clip_set = sid
-        self.set_names = [s["pkl"].replace(".pkl", "") for s in cfg["sets"]]
+        self.set_names = [s["pkl"].replace(".pkl", "") + ("@" + s["include_family"][0] if s.get("include_family") else "") for s in cfg["sets"]]
         self.grounded = self._ground([si for si, s in enumerate(cfg["sets"]) if s.get("ground_stance")])
         self.armfix = self._armfix(cfg, os.path.dirname(os.path.abspath(cfg_path)))
         self._goals(cfg)
-        if cache and os.path.exists(cache):
-            lab = torch.load(cache, map_location=dev)
-            assert lab["contact"].shape[0] == m.num_frames, "label cache does not match the clip sets"
-        else:
+        # cfg "route_seen_maps": true (2026-12-01, user: "make sure such discrepancies don't creep up into training or evals"): goal tiles
+        # and props_as_walls clips read a per-route patch = max(physics raster, the route's walls, its boxes) instead of the scan raster,
+        # so the seen height is what the physics stands on (acp/route_seen.py). Without the key nothing changes.
+        if cfg.get("route_seen_maps"):
+            from acp.route_seen import for_dataset
+            self.route_seen = for_dataset(self, cfg, raster_phys if cfg.get("hmap_phys") else None)
+        lab = load_label_cache(cache, dev, m.num_frames) if cache else None
+        if lab is None:
             lab = self._label()
             if cache:
-                torch.save(lab, cache)
+                save_label_cache(lab, cache)
         self.contact, self.occ, self.next = lab["contact"], lab["occ"], lab["next"]   # (F, 9) bool, (F, 9) bool, (F, 9, 3)
 
     # ---------------------------------------------------------------- contact points
@@ -171,6 +283,9 @@ class Dataset:
         self.is_goal = torch.zeros(C, dtype=torch.bool, device=dev)
         gt = cfg.get("_goal_tiles")
         self.goal_families = list(gt["families"]) if gt else []
+        # defined without goal tiles too (fresh run 2026-11-30): env.step reads goal_T[clip] under torch.where for every env, so a
+        # stage-1 / stage-2 cfg without goal tiles crashed at the first step (AttributeError 'goal_T'; found by ops_g8/fresh/cpu_smoke.sh)
+        self.goal_T = torch.full((C,), 750, dtype=torch.long, device=dev)
         if not gt:
             return
         by = {f"s{len(cfg['sets']) - 1}/{t['name']}": t for t in gt["tiles"]}
@@ -183,6 +298,8 @@ class Dataset:
         self.goal_walls = park.repeat(C, max(self.wall_slots, 1), 1)
         self.goal_vmax = torch.full((C,), 2.0, device=dev)
         self.goal_level = torch.full((C,), -1, dtype=torch.long, device=dev)
+        self.goal_T = torch.full((C,), 750, dtype=torch.long, device=dev)        # control steps per goal episode (15 s)
+        GOAL_T_FAMS = [x for x in os.environ.get("ACP_GOAL_T_FAMS", "").split(",") if x]; GOAL_T_V = float(os.environ.get("ACP_GOAL_T_V", "0.3"))
         self.goal_family = torch.full((C,), -1, dtype=torch.long, device=dev)
         self.stand_root_h = float(gt["stand_root_h"])
         # levels per family: 10, stepping stones 20 (user, 2026-11-28: "For these like 20 levels of difficulty"); the curriculum
@@ -203,14 +320,33 @@ class Dataset:
             self.goal_wp[c, :len(r)] = r
             self.goal_wp[c, len(r):] = r[-1]
             self.goal_n[c] = len(r)
-            self.goal_vmax[c] = float(t["v_max"])
+            self.goal_vmax[c] = min(float(t["v_max"]), VMAX_CAP) if VMAX_CAP > 0 else float(t["v_max"])
             self.goal_level[c] = int(t["level"])
+            # episode time per route (ACP_GOAL_T_FAMS, 2026-11-28): the stepping-stone routes are 7.0-8.7 m and cannot be split
+            # (a piece would start on a stone), so the 15 s episode timed out good crossings: 30 % "success" at level 0 while the
+            # eval, which gives more time, passes level 0. Listed families get length / ACP_GOAL_T_V (0.3 m/s) + 2 s + 1 s per
+            # station, never under 15 s.
+            if "all" in GOAL_T_FAMS or t["family"] in GOAL_T_FAMS:     # "all": every goal route (2026-11-28: 35-69 % of the routes of eleven families need more than 15 s at 0.4 m/s)
+                pts_ = [t["spawn"][:2]] + [w[:2] for w in t["route"]]
+                L_ = sum(math.dist(a_, b_) for a_, b_ in zip(pts_[:-1], pts_[1:]))
+                self.goal_T[c] = max(750, int(50 * (L_ / GOAL_T_V + 2.0 + sum(1 for w in t["route"] if w[4] > 0.5))))
             W = tw.get((t.get("info") or {}).get("tile_id"), []) if self.wall_slots else []
             if W:                                                         # the tile's tall boxes; if more than the slots, those nearest the route
                 W = torch.tensor(W, device=dev, dtype=torch.float32)
                 if len(W) > self.wall_slots:
-                    dmin = (W[:, None, :2] - torch.cat((torch.tensor([t["spawn"][:2]], device=dev), r[:, :2]))[None]).norm(dim=-1).amin(1)
-                    W = W[dmin.argsort()[: self.wall_slots]]
+                    # nearest to the route by footprint, not by centre (2026-11-30, data v5t: long riser boxes and rails have far
+                    # centres but edges on the route); acp/tools/audit_solid.py picks the same way and fails a tile that loses a
+                    # solid within 1 m of its route
+                    o_, d_ = wall_order(W, torch.cat((torch.tensor([t["spawn"][:2]], device=dev), r[:, :2])), return_dist=True)
+                    # 2026-11-30 (user: "no per-tile slot limit silently drops objects near the path: raise limits or fail
+                    # loudly"): a dropped solid must be farther than KEEP_M from the route
+                    if float(d_[o_[self.wall_slots]]) < KEEP_M:
+                        raise RuntimeError(f"goal tile {t['name']}: {int((d_ < KEEP_M).sum())} solids within {KEEP_M} m of the route "
+                                           f"but wall_slots = {self.wall_slots}: raise wall_slots in the data cfg")
+                    W = W[o_[: self.wall_slots]]
+                # zero-thickness source panels (goal_tiles_v5u homes_L3_v0 79-86, homes_L7_v0 77-80: half z = 0) -> 5 mm, the same
+                # floor as tools/props_from_tiles.py (a size-0 box has no collision volume; 2026-11-30 late)
+                W = W.clone(); W[:, 3:6] = W[:, 3:6].clamp(min=0.005)
                 self.goal_walls[c, :len(W)] = W
             f = self.goal_families.index(t["family"])
             self.goal_family[c] = f
@@ -219,6 +355,27 @@ class Dataset:
             rt_ = t["route"]
             is_turn = any(abs(a_[0] - b_[0]) < 1e-3 and abs(a_[1] - b_[1]) < 1e-3 and b_[4] > 0.5 for a_, b_ in zip(rt_[:-1], rt_[1:]))
             pools[f][int(t["level"])] += [c] * (int(os.environ.get("ACP_GOAL_TURN_REPEAT", "1")) if is_turn else 1)
+        cw = cfg.get("_clip_walls") or {}
+        if cw and not self.wall_slots:
+            raise RuntimeError("sets with \"props_as_walls\" need wall slots: cfg \"wall_slots\" > 0, \"hmap_phys\" and goal tiles with tile_walls")
+        for c, n in enumerate(m.names):                               # reference clips with props_as_walls: same slots as the routes
+            if n not in cw:
+                continue
+            boxes, path = cw[n]
+            if not boxes:                                             # a route with no tile walls (e.g. the separate stair tiles)
+                continue
+            W = torch.tensor([list(b_["center"]) + list(b_["half"]) + list(b_.get("quat") or
+                              [math.cos(float(b_.get("yaw", 0.0)) / 2), 0.0, 0.0, math.sin(float(b_.get("yaw", 0.0)) / 2)]) for b_ in boxes],
+                             device=dev, dtype=torch.float32)
+            if len(W) > self.wall_slots:                              # nearest the clip's path first; a dropped solid must be far away
+                P_ = torch.as_tensor(np.asarray(path)[::5], device=dev, dtype=torch.float32)
+                o_, d_ = wall_order(W, P_, return_dist=True)
+                if float(d_[o_[self.wall_slots]]) < KEEP_M:
+                    raise RuntimeError(f"clip {n}: {int((d_ < KEEP_M).sum())} solids within {KEEP_M} m of its path but wall_slots = "
+                                       f"{self.wall_slots}: raise wall_slots in the data cfg")
+                W = W[o_[: self.wall_slots]]
+            W = W.clone(); W[:, 3:6] = W[:, 3:6].clamp(min=0.005)
+            self.goal_walls[c, :len(W)] = W
         P = max(len(p) for fam in pools for p in fam)
         self.goal_pool = torch.zeros(len(pools), LM, P, dtype=torch.long, device=dev)
         self.goal_pool_n = torch.zeros(len(pools), LM, dtype=torch.long, device=dev)

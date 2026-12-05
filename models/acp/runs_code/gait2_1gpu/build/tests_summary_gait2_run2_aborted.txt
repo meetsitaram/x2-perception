@@ -1,0 +1,13 @@
+gait2 tests 2026-12-03T03:04:29Z; code a519c5fcd1e0431f (parity code 5c34232eb2c207a0); flags_gait2 26fc08cf9d8c; cfg_nh ec8bb566be5b
+ckpt_031000 sha256 d43e079a0fca match=yes
+fix31_test rc=0 fix31_test: 0 failed
+stairland_test rc=0 stairland_test: 0 failed
+pq3_test rc=0 pq3_test: 0 failed
+smpf_test rc=0 smpf_test: 0 failed
+pad_routes_test rc=0 25 / 25 passed
+pq3_alt_test rc=0 ALL PASS
+overlift_test rc=0 ALL PASS
+gait_test rc=0 ALL PASS
+gait2_extra_test rc=0 ALL PASS
+ontop_test rc=0 ALL PASS
+ring_test rc=0 ALL PASS

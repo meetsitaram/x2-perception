@@ -93,6 +93,11 @@ STONES_AS_BOXES = os.environ.get("STONES_AS_BOXES", "1") == "1"
 # docs/TROUBLESHOOTING_SIM.md has the rule and the checks.
 SOLID_BOXES = os.environ.get("SOLID_BOXES", "1") == "1"
 NOT_GEOMETRY = ("stair_zone", "door_header")
+# SOLID_EVERYTHING=1 (default; 2026-11-30, user: "include every detail we have in the terrain maps and tiles including walls, side
+# rails, shrubs on the hills, everything"): in the solid conversion only stair_zone (an annotation, no geometry) is left out; door
+# headers become boxes too. Right wedges become solid boxes in solid_prims (SOLID_WEDGE=1), no longer raster top + risers.
+SOLID_EVERYTHING = os.environ.get("SOLID_EVERYTHING", "1") == "1"
+NOT_GEOMETRY_SOLID = ("stair_zone",)
 
 
 def box_top(z, k):
@@ -176,12 +181,110 @@ def stamp_tile(z, i, stones_as_boxes=False, solid=None):
     return h, hp, walls, n, hs
 
 
+# Every obstacle solid, the physics raster only smooth ground (data v5t, 2026-11-30; user: "we dont want any sim artifacts", "fix it",
+# after a harvest render showed angled stair nosings as a zigzag of 4 cm raster steps). stamp_tile above left two kinds of raster
+# obstacles in the physics: (a) the edge cells of in-raster boxes whose raster height was not the box's own top (rotated or adjacent
+# treads: the zigzag), (b) every mesh (wedges, paving slabs, ring-sector steps, cylinders, rocks, plants) as raster heights or AABB
+# columns. SOLID_ALL=1: every box and mesh becomes solid boxes (tools/solid_prims.py), and the physics raster is the source floor with
+# every solid's footprint (grown 3 cm) cut out and refilled from the ground around it. Scan and stand rasters are unchanged.
+SOLID_ALL = os.environ.get("SOLID_ALL", "0") == "1"
+SOLID_STATS = collections.Counter()
+# Tile -> 4 cm raster on the raster's own grid (SOLID_ALL; 2026-11-30): the v5 rows' tile centres fall 2 cm (half a cell) off the
+# raster's cell centres in y and the v2 rows' about 1 cm, so the 2x2 max-pool put every raster edge 1-2 cm away from the tile's solid
+# boxes (what the robot saw and what it touched disagreed). pool4 resamples at 1 cm with the exact offset instead.
+POOL_OFF = [0.0, 0.0]
+
+
+def pool4(a, off=None):
+    if not SOLID_ALL:
+        return a.reshape(200, 2, 200, 2).max(axis=(1, 3))
+    dx, dy = POOL_OFF if off is None else off
+    sx, sy = int(round(dx / 0.01)), int(round(dy / 0.01))
+    up = np.pad(np.repeat(np.repeat(a, 2, 0), 2, 1), 4, mode="edge")[4 + sx:804 + sx, 4 + sy:804 + sy]
+    return up.reshape(200, 4, 200, 4).max(axis=(1, 3))
+
+
+def set_off(ii, jj, cx, cy):
+    POOL_OFF[0] = (gx0 + RES * ii) - (cx - 3.98); POOL_OFF[1] = (gy0 + RES * jj) - (cy - 3.98)
+
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import solid_prims as SP
+
+
+def stamp_tile_solid(z, i):
+    h, _hp_old, _w, _n, hs = (_stamp_tile_v5s if SOLID_ALL else stamp_tile)(z, i, solid=True)
+    floor = z["height"][i]
+    lab_of = lambda k: str(z["labels"][z["box_label"][k]])
+    gk = [k for k in range(z["box_start"][i], z["box_start"][i + 1]) if lab_of(k) == "ground"]
+    g_top = float(z["box_center"][gk[0]][2] + z["box_half"][gk[0]][2]) if gk else 0.0
+    prims, st = [], {}
+    for k in range(z["box_start"][i], z["box_start"][i + 1]):
+        lab = lab_of(k)
+        if lab == "ground" or lab in (NOT_GEOMETRY_SOLID if SOLID_EVERYTHING else NOT_GEOMETRY):
+            continue
+        c, hh, q = z["box_center"][k], z["box_half"][k], [float(x) for x in z["box_quat"][k]]
+        if "box_shape" in z.files and int(z["box_shape"][k]) == 1:      # cylinder along the box's own x (terrain-park README): half length hh[0],
+            # radius hh[1]; until 2026-12-05 read as radius hh[0] about local z (a garage handrail became a 1.4 m disc, 4 cm thick)
+            prims += SP.disc_boxes(c, SP.quat_R(q)[:, 0], float(hh[1]), float(hh[0]), 4 if hh[1] < 0.1 else 8); st["box_cylinders"] = st.get("box_cylinders", 0) + 1
+        else:
+            prims.append((c.astype(float).tolist(), hh.astype(float).tolist(), q))
+    small = []
+    for k in range(z["mesh_start"][i], z["mesh_start"][i + 1]):
+        v = z["mesh_vertices"][z["mesh_vert_start"][k]:z["mesh_vert_start"][k + 1]]
+        if float(v[:, 2].max() - max(v[:, 2].min(), g_top)) < SP.MIN_SOLID_H:
+            small.append(k); continue                                       # gravel-sized: stays a raster bump below the audit's 4 cm
+        mb = SP.mesh_boxes(v, str(z["labels"][z["mesh_label"][k]]), st)
+        if mb is None:                                                      # right wedge etc.: raster top + riser boxes on its faces
+            if z["mesh_in_raster"][k]:
+                continue
+            st["lean meshes not in the raster: converted anyway"] = st.get("lean meshes not in the raster: converted anyway", 0) + 1
+            SP.LEAN_MAX, _lm = 9.0, SP.LEAN_MAX; mb = SP.mesh_boxes(v, "", st); SP.LEAN_MAX = _lm
+        prims += mb
+    cut, top = SP.footprint(XX, YY, prims, zfloor=g_top, tops=True)
+    cut &= floor <= top + 0.03                     # raster higher than every solid over it is raster-only (a landing over tread columns): kept for the risers
+    hp = SP.refill(floor.astype(np.float32), cut, SP.ground_mask(floor, cut))   # from the tile's ground (not from a raster-only step next to the solid)
+    for _pass in range(2):                                                  # raster-only steps (bowed / wedge / sloping treads, curbs);
+        rp, hp = SP.raster_risers(hp, stats=st, covered=SP.footprint(XX, YY, prims, grow=0.0) if _pass else None)   # pass 2: faces the first one's lowering left outside its boxes
+        prims += rp
+    # last resort, counted: a face of the 4 cm physics raster still outside every solid (isolated cells, e.g. next to a spiral's
+    # centre post) gets a box over its upper 4 cm cell, so no height-field step is left at all
+    h4 = pool4(hp); x4 = -3.98 + 0.04 * np.arange(200) + POOL_OFF[0]; y4 = -3.98 + 0.04 * np.arange(200) + POOL_OFF[1]
+    X4, Y4 = np.meshgrid(x4, y4, indexing="ij")
+    cov4 = SP.footprint(X4, Y4, prims, grow=0.02)          # the audit's tolerance (tools/audit_solid.py COVER_GROW)
+    fx4, fy4 = SP.step_faces(h4, 0.04)
+    fx4 &= ~(cov4[1:] & cov4[:-1]); fy4 &= ~(cov4[:, 1:] & cov4[:, :-1])
+    cells = {(i + (h4[i + 1, j] > h4[i, j]), j) for i, j in zip(*np.nonzero(fx4))} | {(i, j + (h4[i, j + 1] > h4[i, j])) for i, j in zip(*np.nonzero(fy4))}
+    for i_, j_ in cells:
+        zt = float(h4[i_, j_]); zb = float(min(h4[max(i_ - 1, 0):i_ + 2, max(j_ - 1, 0):j_ + 2].min(), zt - 0.04)) - 0.05
+        prims.append(([float(x4[i_]), float(y4[j_]), (zt + zb) / 2], [0.03, 0.03, (zt - zb) / 2], [1.0, 0.0, 0.0, 0.0]))   # 6 cm: the ramp to the lower cell inside it
+    st["last-resort cell boxes"] = st.get("last-resort cell boxes", 0) + len(cells)
+    for k in small:
+        if not z["mesh_in_raster"][k]:
+            c_, hh_ = z["mesh_aabb_center"][k], z["mesh_aabb_half"][k]
+            ins = (np.abs(XX - c_[0]) <= hh_[0]) & (np.abs(YY - c_[1]) <= hh_[1]); hp[ins] = np.maximum(hp[ins], c_[2] + hh_[2])
+    for kk, vv in st.items():
+        SOLID_STATS[kk] = max(SOLID_STATS[kk], vv) if kk.startswith("max_") else SOLID_STATS[kk] + vv
+    SOLID_STATS["tiles"] += 1; SOLID_STATS["solid boxes"] += len(prims); SOLID_STATS["small meshes left in raster"] += len(small)
+    return h, hp, prims, len(prims), hs
+
+
+if SOLID_ALL:
+    _stamp_tile_v5s = stamp_tile
+    def stamp_tile(z, i, stones_as_boxes=False, solid=None):
+        return stamp_tile_solid(z, i)
+
+
 for row, (typ, pick) in enumerate(ROWS):
     if typ not in cache:
         # training-only variants (terrain-park extended_v5_train; 2026-11-28 the gentler stepping-stone ladder the user chose) replace
         # a type here; the route eval keeps reading extended_v5
         src_dir = E5_TRAIN if os.path.exists(f"{E5_TRAIN}/{typ}.npz") else E5
-        cache[typ] = (np.load(f"{src_dir}/{typ}.npz"), json.load(open(f"{src_dir}/{typ}.json")))
+        _z = dict(np.load(f"{src_dir}/{typ}.npz"))
+        if "box_half" in _z:            # zero-thickness source panels (extended_v5 homes: 12 with half z = 0) -> 5 mm (2026-11-30 late; MuJoCo
+            _z["box_half"] = np.maximum(_z["box_half"], 0.005)          # refuses size 0, props_from_tiles.py used the same floor)
+        _z = type("Npz", (dict,), {"files": property(lambda self: list(self.keys()))})(_z)
+        cache[typ] = (_z, json.load(open(f"{src_dir}/{typ}.json")))
         report.setdefault("source folders", collections.Counter())[typ + " <- " + os.path.basename(src_dir.rstrip("/"))] += 1
     z, meta = cache[typ]
     rep = report.setdefault(typ, collections.Counter())
@@ -192,15 +295,17 @@ for row, (typ, pick) in enumerate(ROWS):
         L, i = int(t["level"]), t["index"]
         if (L >= 10) != hi:
             continue
+        _cx, _cy = X0 + TL * (L % 10) + TL / 2, y_base + TL * row + TL / 2
+        set_off(int(round((_cx - 4 + 0.02 - gx0) / RES)), int(round((_cy - 4 + 0.02 - gy0) / RES)), _cx, _cy)
         h, hp, walls, nb, hs = stamp_tile(z, i, stones_as_boxes=(STONES_AS_BOXES and typ == "stepping_stones"))
         rep["boxes"] += nb; rep["walls"] += len(walls)
         rep["phys cells above ground (raster-only shapes left)"] += int((hp > float(np.median(hp[:20, :20])) + 0.03).sum())
-        h4 = h.reshape(200, 2, 200, 2).max(axis=(1, 3))
+        h4 = pool4(h)
         cx, cy = X0 + TL * (L % 10) + TL / 2, y_base + TL * row + TL / 2
         ii, jj = int(round((cx - 4 + 0.02 - gx0) / RES)), int(round((cy - 4 + 0.02 - gy0) / RES))
         G[ii:ii + 200, jj:jj + 200] = np.maximum(G[ii:ii + 200, jj:jj + 200], h4)
-        G_PHYS[ii:ii + 200, jj:jj + 200] = np.maximum(G_PHYS[ii:ii + 200, jj:jj + 200], hp.reshape(200, 2, 200, 2).max(axis=(1, 3)))
-        G_STAND[ii:ii + 200, jj:jj + 200] = np.maximum(G_STAND[ii:ii + 200, jj:jj + 200], hs.reshape(200, 2, 200, 2).max(axis=(1, 3)))
+        G_PHYS[ii:ii + 200, jj:jj + 200] = np.maximum(G_PHYS[ii:ii + 200, jj:jj + 200], pool4(hp))
+        G_STAND[ii:ii + 200, jj:jj + 200] = np.maximum(G_STAND[ii:ii + 200, jj:jj + 200], pool4(hs))
         TILE_WALLS[t["tile_id"]] = [[c[0] + cx, c[1] + cy, c[2]] + hh + q for c, hh, q in walls]
         rep["tiles"] += 1
         # at most CAP routes per tile, up to CURVES of them curved (kind curve_*: arcs, S, loops, U-turns, weaves, spirals)
@@ -366,9 +471,15 @@ for g in [t for t in gt["tiles"] if t["family"] in ("stairs_up", "stairs_down", 
 # used only if the rebuilt scan raster equals the base raster's patch (so the source really is the tile that was placed).
 TR = os.path.dirname(E5.rstrip("/"))
 SRC = [f"{TR}/extended_v1_2_stairs_inset", f"{TR}/extended_v1"]
+# 2026-11-30 (8-GPU node, eval-gap finding): 7 single_beams and 3 beam_fields source tiles never matched extended_v1, so their 4x4s
+# stayed height-field columns in the physics (one-cell ramps) instead of solid boxes; extended_v5 (the curve routes above come from
+# it: "the v4k tiles are unchanged there") and its train set are tried after the v1 sources. EXTRA_SRC=0 restores the old list.
+SRC_EXTRA = [E5, E5_TRAIN] if os.environ.get("EXTRA_SRC", "1") == "1" else []
+RESTAMP = os.environ.get("RESTAMP_V2", "1") == "1"                 # re-stamp refused v2 tiles from the source (below)
+RESTAMPED = []
 old_cache = {}
 def old_tile(typ, tid):
-    for d in (SRC if typ == "stairs" else SRC[1:]):
+    for d in (SRC if typ == "stairs" else SRC[1:]) + SRC_EXTRA:
         key = (d, typ)
         if key not in old_cache:
             old_cache[key] = (np.load(f"{d}/{typ}.npz"), {m["tile_id"]: m for m in json.load(open(f"{d}/{typ}.json"))["tiles"]}) if os.path.exists(f"{d}/{typ}.npz") else None
@@ -379,19 +490,43 @@ for tid, (cx, cy) in placed.items():
     typ = v5[tid][0]
     ii, jj = int(round((cx - 4 + 0.02 - gx0) / RES)), int(round((cy - 4 + 0.02 - gy0) / RES))
     patch = G0[ii:ii + 200, jj:jj + 200]
-    done = False
+    done = False; tried = []
+    set_off(ii, jj, cx, cy)
     for z_, m_ in old_tile(typ, tid):
         h, hp, walls, _, hs = stamp_tile(z_, m_["index"])
-        h4 = h.reshape(200, 2, 200, 2).max(axis=(1, 3))
-        if patch.shape == h4.shape and float((np.abs(h4 - patch) <= 0.05).mean()) >= 0.985:
+        h4 = h.reshape(200, 2, 200, 2).max(axis=(1, 3))         # the match test keeps the placement-time pooling (G0 was made so)
+        frac = float((np.abs(h4 - patch) <= 0.05).mean()) if patch.shape == h4.shape else -1.0
+        tried.append(round(frac, 4))
+        if patch.shape == h4.shape and frac >= 0.985:
             if walls:
-                G_PHYS[ii:ii + 200, jj:jj + 200] = hp.reshape(200, 2, 200, 2).max(axis=(1, 3))
-                G_STAND[ii:ii + 200, jj:jj + 200] = hs.reshape(200, 2, 200, 2).max(axis=(1, 3))
+                G_PHYS[ii:ii + 200, jj:jj + 200] = pool4(hp)
+                G_STAND[ii:ii + 200, jj:jj + 200] = pool4(hs)
                 TILE_WALLS[tid] = [[c[0] + cx, c[1] + cy, c[2]] + hh + q for c, hh, q in walls]
             orep["tiles rebuilt"] += 1; orep["walls"] += len(walls); done = True
             break
+    if not done and RESTAMP and tried:
+        # 2026-11-30 (user: "we don't want any sim artifacts like these"): the placed patch differs from today's source in 2-8 % of
+        # its cells (the source tile changed after the v2 import placed it), so the tile was refused and its obstacles stayed
+        # height-field columns in the physics (one-cell ramps). Re-stamp the tile from the source everywhere - scan raster, physics
+        # raster, stand raster and solid boxes - so what the robot sees and what it touches agree; spawn and waypoint heights are
+        # re-read from the stand raster below; the validation at the end checks them against the solid boxes.
+        for z_, m_ in old_tile(typ, tid):
+            h, hp, walls, _, hs = stamp_tile(z_, m_["index"])
+            G[ii:ii + 200, jj:jj + 200] = pool4(h)
+            G_PHYS[ii:ii + 200, jj:jj + 200] = pool4(hp)
+            G_STAND[ii:ii + 200, jj:jj + 200] = pool4(hs)
+            TILE_WALLS[tid] = [[c[0] + cx, c[1] + cy, c[2]] + hh + q for c, hh, q in walls]
+            RESTAMPED.append(tid)
+            orep["tiles re-stamped from the source (placed patch differed): " + typ] += 1; orep["walls"] += len(walls); done = True
+            print("re-stamped", typ, tid, "from the source; match was", tried, "walls", len(walls), flush=True)
+            break
     if not done:
         orep["tiles left as they are (source does not match the placed raster): " + typ] += 1
+        print("no matching source for", typ, tid, "match fractions per source tried:", tried, flush=True)
+        if os.environ.get("DIAG_DIR"):                # 2026-11-30: dump the placed patch and the rebuilt scan raster for inspection
+            np.savez_compressed(os.path.join(os.environ["DIAG_DIR"], f"{tid}.npz"), patch=patch, h4=h4, cx=cx, cy=cy)
+    elif typ in ("single_beams", "beam_fields"):
+        print("rebuilt", typ, tid, "match fractions:", tried, flush=True)
 for t in tiles:
     if (t.get("info") or {}).get("keep_z"):
         continue                                      # original families: heights from their prop boxes, set above
@@ -455,6 +590,22 @@ for t in kept:
         kept2.append(t)
 kept = kept2
 report["routes split into pieces of at most %.1f m" % ROUTE_MAX_M] = split_rep
+# Routes too long to train on are left out (user, 2026-11-28: "any route that longer is not ideal to be in the training runs"): a route
+# whose episode time (length / 0.3 m/s + 2 s + 1 s per station, as acp/data.py goal_T) is over ROUTE_MAX_TIME_S (40 s = what the
+# planner's recorder keeps, ACP_REC_MAXT 2000) - 22 routes of 12-19 m on 2026-11-28
+ROUTE_MAX_TIME_S = float(os.environ.get("ROUTE_MAX_TIME_S", "0"))     # 0 = off (default since the same day: "Or just increase timeout
+# accordingly" - the episode time and the recorder now follow the longest route instead; set e.g. 40 to leave longer routes out)
+def route_time(t):
+    return route_len(t) / 0.3 + 2.0 + sum(1 for w in t["route"] if w[4] > 0.5)
+long_rep = collections.Counter(t["family"] for t in kept if ROUTE_MAX_TIME_S > 0 and route_time(t) > ROUTE_MAX_TIME_S)
+kept = [t for t in kept if ROUTE_MAX_TIME_S <= 0 or route_time(t) <= ROUTE_MAX_TIME_S]
+report["routes left out (episode time over %.0f s)" % ROUTE_MAX_TIME_S] = long_rep
+# Families a run skips (data v5t, 2026-11-30, user: "Skip stepping stones, scattered and loose debris sections for this run"; scattered
+# = beam pile and gauntlet): SKIP_FAMILIES drops their routes from the goal tiles and from the family list (equal weights for the rest).
+SKIP_FAMILIES = [f for f in os.environ.get("SKIP_FAMILIES", "").split(",") if f]
+if SKIP_FAMILIES:
+    report["routes of skipped families left out"] = collections.Counter(t["family"] for t in kept if t["family"] in SKIP_FAMILIES)
+    kept = [t for t in kept if t["family"] not in SKIP_FAMILIES]
 lvl = collections.Counter((t["family"], t["level"]) for t in kept)
 nlev = {f: max(10, 1 + max(t["level"] for t in kept if t["family"] == f)) for f in {t["family"] for t in kept}}   # stepping stones: 20
 missing = [(f, l) for f in sorted(nlev) for l in range(nlev[f]) if lvl[(f, l)] == 0]
@@ -465,11 +616,15 @@ out["tile_walls"] = TILE_WALLS                                  # per source til
 nw = sorted(len(v) for v in TILE_WALLS.values())
 report["walls per tile"] = dict(tiles_with_walls=sum(1 for v in nw if v), median=nw[len(nw) // 2] if nw else 0, max=nw[-1] if nw else 0, total=sum(nw))
 out["families"] = list(gt["families"]) + [f"ext_{t}" for t in ("stepping_stones", "nosed_stairs", "wedge_field", "beam_pile", "real_stairs", "loose_debris", "gauntlet", "slopes")]
+out["families"] = [f for f in out["families"] if f not in SKIP_FAMILIES]
+if SOLID_ALL:
+    report["solid conversion (SOLID_ALL)"] = SOLID_STATS
 out["note"] = gt["note"] + (f" | v5 (2026-11-26, tools/import_extended_v5.py): + terrain-park extended_v5 stepping_stones, nosed_stairs, "
                             f"wedge_field, beam_pile, real_stairs, loose_debris, gauntlet, slopes as rows above the v2h raster; at most {CAP} routes per tile")
-json.dump(out, open(f"{D}/goals/goal_tiles_v5.json", "w"))
-np.savez_compressed(f"{D}/clips/hmap_ext_v5_40mm.npz", grid=G, x0=np.float64(gx0), y0=np.float64(gy0), res=np.float64(RES))
-np.savez_compressed(f"{D}/clips/hmap_ext_v5_phys_40mm.npz", grid=G_PHYS, x0=np.float64(gx0), y0=np.float64(gy0), res=np.float64(RES))
+OUT_TAG = os.environ.get("OUT_TAG", "v5")   # 2026-11-30: a corrected import goes to new files (OUT_TAG=v5s), the running jobs keep v5
+json.dump(out, open(f"{D}/goals/goal_tiles_{OUT_TAG}.json", "w"))
+np.savez_compressed(f"{D}/clips/hmap_ext_{OUT_TAG}_40mm.npz", grid=G, x0=np.float64(gx0), y0=np.float64(gy0), res=np.float64(RES))
+np.savez_compressed(f"{D}/clips/hmap_ext_{OUT_TAG}_phys_40mm.npz", grid=G_PHYS, x0=np.float64(gx0), y0=np.float64(gy0), res=np.float64(RES))
 c = json.load(open(f"{C}/stage3v2i_sets.json"))
 # Pico reference sets of 2026-11-28 (user: "using the reference motions for acp planner training - we need to master those apparatus
 # in place turns, as well as walking on stepping stones"): terrain-park tools/pico/build_fitted_sets.py (sets in terrain-park data/train_sets/pico1128_fitted), props solid (prop slots), with mirrors
@@ -481,19 +636,36 @@ PICO1128 += [("pico1128s_stones", 0.02), ("pico1128cs_stones", 0.01), ("pico1128
 PICO1128 += [("pico1128c_stones", 0.02), ("pico1128c_stones_wide", 0.02), ("pico1128c_turns_4x4", 0.015), ("pico1128c_turns_2x2", 0.015), ("pico1128c_turns_flat", 0.01)]
 if os.environ.get("PICO1128", "1") == "1":
     c["sets"] = c["sets"] + [dict(pkl=n + ".pkl", props=n + "_props.json", weight=w) for n, w in PICO1128 if os.path.exists(f"{c['dir']}/{n}.pkl")]
-c["hmap_phys"] = "hmap_ext_v5_phys_40mm.npz"                      # physics: floor and low things; "hmap" stays the scan raster (everything)
-c["wall_slots"] = int(min(96, max([len(v) for v in TILE_WALLS.values()] + [1])))
-c["hmap"] = "hmap_ext_v5_40mm.npz"; c["goal_tiles"] = dict(c["goal_tiles"], file=f"{D}/goals/goal_tiles_v5.json")
+c["hmap_phys"] = f"hmap_ext_{OUT_TAG}_phys_40mm.npz"                      # physics: floor and low things; "hmap" stays the scan raster (everything)
+c["wall_slots"] = int(min(int(os.environ.get("WALL_SLOTS_MAX", "96")), max([len(v) for v in TILE_WALLS.values()] + [1])))
+c["hmap"] = f"hmap_ext_{OUT_TAG}_40mm.npz"; c["goal_tiles"] = dict(c["goal_tiles"], file=f"{D}/goals/goal_tiles_{OUT_TAG}.json")
 c["note"] = "stage 3 v5 (2026-11-27, tools/import_extended_v5.py): stage3v2i (goal tiles v2c) + extended_v5 rows. | " + c["note"]
 if c.get("armfix") and not os.path.isabs(c["armfix"]):           # data.py reads it next to the config: the config now lives in data/cfg
     c["armfix"] = f"{C}/{c['armfix']}"
 os.makedirs(f"{D}/cfg", exist_ok=True)
-json.dump(c, open(f"{D}/cfg/stage3v5_sets.json", "w"), indent=1)
+json.dump(c, open(f"{D}/cfg/stage3{OUT_TAG}_sets.json", "w"), indent=1)
 # the trainer's contact-label cache is keyed to the clip and goal sets: a new goal-tile count makes it stale (2026-11-28: the
 # restart after the route split crash-looped on "label cache does not match the clip sets"); move it aside to be rebuilt
-_lab = f"{D}/cfg/labels_stage3v5_sets.json.pt"
+_lab = f"{D}/cfg/labels_stage3{OUT_TAG}_sets.json.pt"
 if os.path.exists(_lab):
     os.replace(_lab, _lab + ".stale")
 print(f"raster {G0.shape} -> {G.shape}, new rows from y = {y_base:.1f} m; goal tiles {len(gt['tiles'])} + {len(tiles)}, kept {len(kept)}")
 for k, v in report.items():
     print(k, dict(v))
+# ---- solid-shape validation (2026-11-30; user: "make sure ... we don't want any sim artifacts like these"): no silent "left as they
+# are". tools/audit_solid.py counts, per family and level, the tiles whose obstacles are only height-field columns in the physics.
+# Families in STRICT_SOLID (default: every 4x4 family) must have none, or the import fails and its outputs are renamed *.REJECTED;
+# the full table is written next to the data either way (data/solid_audit_<tag>.md / .json). Families still allowed to keep
+# height-field shapes are listed in docs/CLEANUP_CANDIDATES.md with what it takes to make them solid.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import audit_solid as _AS
+_aud = _AS.audit(OUT_TAG)
+json.dump(_aud, open(f"{D}/solid_audit_{OUT_TAG}.json", "w"), indent=1)
+STRICT = [f for f in os.environ.get("STRICT_SOLID", "ext_single_beams,ext_beam_fields,ext_beam_pile,ext_log_corridors,logs").split(",") if f]
+_bad = {k: v["raster_only_tiles"] for k, v in _aud.items() if k.split("|")[0] in STRICT and v["raster_only_tiles"] > 0}
+print("solid-shape audit:", {k: v for k, v in _aud.items() if v["raster_only_tiles"] > 0})
+if _bad:
+    for f_ in (f"{D}/goals/goal_tiles_{OUT_TAG}.json", f"{D}/clips/hmap_ext_{OUT_TAG}_40mm.npz", f"{D}/clips/hmap_ext_{OUT_TAG}_phys_40mm.npz", f"{D}/cfg/stage3{OUT_TAG}_sets.json"):
+        if os.path.exists(f_):
+            os.replace(f_, f_ + ".REJECTED")
+    sys.exit("IMPORT FAILED: obstacles left as height-field columns in strict families (family|level: tiles): %s" % _bad)

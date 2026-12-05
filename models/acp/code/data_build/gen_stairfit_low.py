@@ -109,8 +109,8 @@ def tread_targets_down(q, runs, lvl, course, kin, pos=None, rot=None, sole=None)
 
 
 TT_UP = SF.tread_targets
-ups = sorted(glob.glob(os.path.join(SF.SEED, 'stairs_climbing_up_start_*.csv')) + glob.glob(os.path.join(SF.SEED, 'stairs_climbing_jog_up_start_*.csv')))
-downs = sorted(sum((glob.glob(os.path.join(SF.SEED, f'stairs_climbing_{k}_*.csv')) for k in ('down_loop', 'down_stop', 'jog_down_loop', 'jog_down_stop')), []))
+ups = sorted(sum((glob.glob(os.path.join(SF.SEED, g)) for g in os.environ['STAIR_UP_GLOBS'].split(',')), []))   # the source corpus's stair-climb clips (file names are not kept in this repo)
+downs = sorted(sum((glob.glob(os.path.join(SF.SEED, g)) for g in os.environ['STAIR_DOWN_GLOBS'].split(',')), []))   # the corpus's stair-descent clips
 kin, ik = SF._Kin(), SG.LegIK(); clips, props, report = {}, {}, {}
 LIM = int(os.environ.get('LIMIT', 0))
 hipyaw = None

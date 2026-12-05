@@ -1,0 +1,14 @@
+# PC2 (Jetson Orin, aarch64, Ubuntu 22.04 / Python 3.10, ROS 2 Humble) Python env for our deploy code, derived from what it imports
+# (deploy/acp/acp_deploy, deploy/hiking/hiking_deploy, deploy/acp/robot/*.py, third_party/sonic/pc2/*.py). rclpy, sensor_msgs,
+# std_msgs and aimdk_msgs come from the system ROS / AgiBot install on PYTHONPATH, not from pip. torch and mujoco are NOT needed
+# on the robot (torch only for a .pt student, mujoco only in sim).
+# setup/pc2_env.sh pins each line below to the version installed in SONIC's venv (/home/run/gear-sonic/venv) when that venv
+# exists, so the switch keeps the exact versions the robot has run with; these ranges apply only on a robot without it.
+numpy>=1.24,<2            # ROS Humble's cv_bridge / sensor_msgs_py are built against numpy 1.x
+pyzmq>=25
+pygame>=2.5               # SONIC's pad daemon (SDL gamepad)
+opencv-python>=4.8,<4.12  # cam_record.py, face_depth_capture.py (aarch64 wheels on PyPI)
+# onnxruntime with the CUDA provider for Jetson (--accel cuda): PyPI has no aarch64 GPU wheel. pc2_env.sh copies the wheel
+# SONIC's venv was installed from (pip cache / X2P_ORT_WHEEL) or installs from X2P_JETSON_INDEX (e.g. the jetson-ai-lab
+# index matching the robot's JetPack / CUDA). CPU-only fallback: onnxruntime (PyPI aarch64), then run with --accel cpu.
+onnxruntime-gpu

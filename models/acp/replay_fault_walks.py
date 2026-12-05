@@ -6,14 +6,14 @@ fault or a fall) on the training height map itself, for visual review (user, 202
 Per walk: OUT_DIR/<family>_<kind>_L<level>_<n>.mp4 (camera beside the robot, real time) and one row of four frames (start, two
 between, the last recorded state) in OUT_DIR/sheet.jpg. The ground is the training raster (4 cm cells, 6 x 6 m around the walk):
 what the trainer's physics and height scan use, walls and rails included. Joint states are replayed, not simulated."""
-import math, os, sys
+import math, os, pathlib, sys
 import numpy as np
 import mujoco
 import imageio
 from PIL import Image, ImageDraw
 
 walks_f, hmap_f, out = sys.argv[1:4]
-RD = sys.argv[4] if len(sys.argv) > 4 else os.path.expanduser("~/Projects/gwbc-x2/gear_sonic/data/assets/robot_description")
+RD = sys.argv[4] if len(sys.argv) > 4 else (os.environ.get("PA_ROBOT_DIR") or (lambda o: str(o) if (o / "mjcf/x2_ultra.xml").exists() else str(pathlib.Path.home() / "Projects/gwbc-x2/gear_sonic/data/assets/robot_description"))(pathlib.Path(__file__).resolve().parents[2] / "third_party/x2_robot_description"))   # config/x2p_paths.py order
 os.makedirs(out, exist_ok=True)
 Wz = np.load(walks_f, allow_pickle=True); walks = list(Wz["walks"]); jn = [str(n) for n in Wz["joint_names"]]
 Hz = np.load(hmap_f); G = np.maximum(np.nan_to_num(Hz["grid"]), 0); x0, y0, res = float(Hz["x0"]), float(Hz["y0"]), float(Hz["res"])

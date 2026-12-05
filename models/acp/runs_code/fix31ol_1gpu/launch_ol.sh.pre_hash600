@@ -1,0 +1,18 @@
+#!/bin/bash
+# fix31ol_1gpu launch (2026-12-03). Refuses when: a GPU process exists, any acp.train is alive, the fix31ol tests are not all green
+# (fix31_1gpu/fix31_build/tests_summary_flags_fix31_ring_ol.txt + DONE_flags_fix31_ring_ol), latest.pt exists here (not a fresh start), or a
+# fix31ol tmux session exists. run.sh copies backups/s3_ft1_20261201/ckpt/ckpt_031000.pt to latest.pt and checks its sha256.
+N=/mnt/filesystem-g4/tracks/acp/runs/fix31ol_1gpu; FB_=/mnt/filesystem-g4/tracks/acp/runs/fix31_1gpu/fix31_build
+FL=$N/flags_fix31_ring_ol.env; FBK=$N/flags_fix31_ring_ol_gentle.env; S=$FB_/tests_summary_flags_fix31_ring_ol.txt
+log(){ echo "$(date -u +%FT%TZ) $*" >> $N/progress.log; echo "$*"; }
+nvidia-smi --query-compute-apps=pid --format=csv,noheader | grep -q . && { log "launch refused: GPU busy"; exit 2; }
+pgrep -u $(id -u) -f "acp_env/bin/python -m acp.train" > /dev/null && { log "launch refused: an acp.train process is alive"; exit 2; }
+for s in fix31ol_train fix31ol_export fix31ol_watch; do tmux has-session -t $s 2>/dev/null && { log "launch refused: tmux $s exists"; exit 2; }; done
+[ -f $FB_/DONE_flags_fix31_ring_ol ] && grep -q "^DONE" $S || { log "launch refused: fix31ol tests not finished"; exit 3; }
+grep -E "rc=[1-9]|match=NO|identical=NO|differs_from_ring=NO|FAIL" $S && { log "launch refused: a test failed ($S)"; exit 3; }
+[ -e $N/latest.pt ] && { log "launch refused: latest.pt exists (not a fresh start)"; exit 4; }
+tmux new-session -d -s fix31ol_train "FLAGS=$FL bash $N/run.sh"
+sleep 5
+tmux new-session -d -s fix31ol_export "bash $N/export_watch.sh"
+tmux new-session -d -s fix31ol_watch "F31_FALLBACK=$FBK bash $N/fix31_watch.sh"
+log "LAUNCH fix31ol_1gpu from ckpt_031000 with $(basename $FL) (fallback $(basename $FBK); tmux fix31ol_train / fix31ol_export / fix31ol_watch)"

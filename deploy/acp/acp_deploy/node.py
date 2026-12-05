@@ -32,16 +32,23 @@ from . import core  # noqa: E402
 class PadGoal:
     """(vx, vy, wz) from the pad + the pelvis yaw -> ACP goal (gx, gy, dpsi) in the heading frame."""
 
-    def __init__(self, v_walk=0.05, bearing_max=1.0, turn_dead=0.05):
-        self.v_walk, self.bmax, self.dead = v_walk, bearing_max, turn_dead
+    def __init__(self, v_walk=0.05, bearing_max=1.0, turn_dead=0.05, goal_len=1.0, sideback=False):
+        self.v_walk, self.bmax, self.dead, self.glen = v_walk, bearing_max, turn_dead, goal_len
+        self.expo = 1.0
+        # sideback (--pad-sideback, default off = unchanged): lateral stick -> (0, +-L, held error), backward stick -> (-L, 0, held
+        # error), the training mapping of ACP_PAD_SIDEBACK=1 models (models/acp/code/acp/pad_routes.pad_goal; priority turn >
+        # forward > side > back > stand). Only for a model trained with it; sim + dry run before any live use (RULES.md 4).
+        self.sideback = sideback
         self.hold = None
 
     def reset(self):
         self.hold = None
 
     def __call__(self, cmd, yaw):
-        vx, _, wz = (float(c) for c in cmd)
+        vx, vy, wz = (float(c) for c in cmd)
         u = max(-1.0, min(1.0, wz / WZ_MAX))
+        if self.expo != 1.0:                       # 2026-12-03 (user: turn too sensitive): u -> sign(u) |u|^expo, gentle near centre
+            u = math.copysign(abs(u) ** self.expo, u)
         if abs(u) > self.dead or self.hold is None:
             self.hold = yaw
         if abs(u) > self.dead:
@@ -49,7 +56,12 @@ class PadGoal:
         else:
             e = math.atan2(math.sin(self.hold - yaw), math.cos(self.hold - yaw))
             b = max(-self.bmax, min(self.bmax, e))
-        n = 1.0 if vx > self.v_walk else 0.0
+        if self.sideback and abs(u) <= self.dead and vx <= self.v_walk:
+            if abs(vy) > self.v_walk:
+                return np.array([0.0, math.copysign(self.glen, vy), b])
+            if vx < -self.v_walk:
+                return np.array([-self.glen, 0.0, b])
+        n = self.glen if vx > self.v_walk else 0.0
         return np.array([n * math.cos(b), n * math.sin(b), b])
 
 
@@ -64,12 +76,15 @@ class ACPNode(hnode.HikingNode):
         self.q0 = dict(zip(c.joints, c.q0))
         self.kp, self.kd = dict(zip(c.joints, c.kp)), dict(zip(c.joints, c.kd))
         self.cam = (a.cam_pitch, a.cam_roll)
-        self.pad_goal = PadGoal(a.v_walk, a.bearing_max)
+        self.pad_goal = PadGoal(a.v_walk, a.bearing_max, turn_dead=a.turn_dead, goal_len=a.goal_len, sideback=a.pad_sideback)
+        self.pad_goal.expo = a.turn_expo
+        self.goal_near = tuple(float(v) for v in a.goal_near.split(",")) if a.goal_near else None
+        self.goal_pause = tuple(float(v) for v in a.goal_pause.split(",")) if a.goal_pause else None
+        self.pause_until, self.pause_armed = 0.0, True
         self.seq_used = 0
         self.goal_now = np.zeros(3)
         self.truth, self.true_scans = a.truth_scans, None
         self.goal_from_pad = a.goal_from_pad
-        self.fine_shm, self.fine_t = a.fine_shm, 0.0
         # the student in its own thread (user, 2026-11-19): the control step only reads the newest scans, so a slow student
         # (about 20 ms on PC2's CPU) never delays the joint targets
         self.student_hz, self.idle_hz = a.student_hz, a.student_idle_hz
@@ -100,17 +115,6 @@ class ACPNode(hnode.HikingNode):
         self.core.reset(keep_scans=True)     # the policy's own state; the student thread restarts its memory at the next frame
         self.student_reset = True
         self.pad_goal.reset()
-
-    def share_fine(self, now):
-        """The newest fine map for the face screen (face_depth_capture.py): one ~9 KB file in shared memory, replaced in place
-        (written aside, then renamed: the reader never sees half a file), at most 5 times a second. No ROS traffic."""
-        if not self.fine_shm or self.core.fine is None or now - self.fine_t < 0.2:
-            return
-        self.fine_t = now
-        tmp = self.fine_shm + ".tmp"
-        with open(tmp, "wb") as f:
-            np.save(f, np.asarray(self.core.fine, np.float32))
-        os.replace(tmp, self.fine_shm)
 
     def policy_fields(self):
         n = len(self.core.joints)
@@ -155,7 +159,6 @@ class ACPNode(hnode.HikingNode):
             t1 = time.monotonic()
             self.sstats["ms"].append(1e3 * (t1 - t0))
             self.sstats["age"].append(1e3 * (t1 - depth[1]))
-            self.share_fine(t1)
             self.scan_t = depth[1]
             if t1 - last_log > 5.0:
                 ms, age = np.array(self.sstats["ms"]), np.array(self.sstats["age"])
@@ -171,6 +174,37 @@ class ACPNode(hnode.HikingNode):
         g = self.pad.get("goal") if self.goal_from_pad else None
         if g is not None and self.pad.get("deadman"):                  # sim test: the eval's own goal (route_pad.py --eval-goal)
             goal = np.asarray(g, float)
+        if self.goal_pause is not None and float(np.hypot(goal[0], goal[1])) > 1e-6 and self.core.scans is not None:
+            # SIM EXPERIMENT (user, 2026-11-30: "like I would take off my finger from the gamepad to be cautious and then command it
+            # again"): when a 5 cm+ step up first comes within DIST m ahead in the planner map, the walk goal is 0 for T s, then back
+            # to normal; re-armed once nothing is within DIST again
+            S = np.asarray(self.core.scans[0], float).reshape(17, 11)
+            floor = float(np.median(S[7:10, 3:8]))
+            ahead = np.where((S[9:17, 3:8] - floor > 0.05).any(1))[0]
+            near = len(ahead) > 0 and 0.1 * (ahead[0] + 1) <= self.goal_pause[0]
+            if near and self.pause_armed:
+                self.pause_until, self.pause_armed = now + self.goal_pause[1], False
+                self.get_logger().info("goal-pause: step up %.1f m ahead -> goal 0 for %.1f s" % (0.1 * (ahead[0] + 1), self.goal_pause[1]))
+                self.stats["pauses"] = self.stats.get("pauses", 0) + 1
+            elif not near:
+                self.pause_armed = True
+            if now < self.pause_until:
+                goal = np.array([0.0, 0.0, goal[2]])
+        if self.goal_near is not None and float(np.hypot(goal[0], goal[1])) > 1e-6 and self.core.scans is not None:
+            # SIM EXPERIMENT (user, 2026-11-30: "near the obstacles reduce the waypoint value and see if the robot takes cautious steps"):
+            # the walk goal is shortened to --goal-near LEN while the planner's map shows a step up of 5 cm or more within DIST m ahead
+            # (17 x 11 planner scan, x -0.8..0.8, y -0.5..0.5 m; rows 9..16 = 0.1..0.8 m ahead, columns 3..7 = +-0.2 m). With
+            # --truth-scans the map is the scene's own (privileged); with the student it is what the robot would see.
+            S = np.asarray(self.core.scans[0], float).reshape(17, 11)
+            floor = float(np.median(S[7:10, 3:8]))
+            ahead = np.where((S[9:17, 3:8] - floor > 0.05).any(1))[0]
+            near = len(ahead) > 0 and 0.1 * (ahead[0] + 1) <= self.goal_near[1]
+            if near != getattr(self, "_near_was", False):
+                self.get_logger().info("goal-near: %s (goal length %.2f)" % ("obstacle within %.1f m" % self.goal_near[1] if near else "clear", self.goal_near[0] if near else 1.0))
+                self._near_was = near
+            if near:
+                goal = np.array([goal[0] * self.goal_near[0], goal[1] * self.goal_near[0], goal[2]])
+            self.stats["near"] = self.stats.get("near", 0) + int(near)
         # the scans come from the student thread (student_loop); before its first map the core falls back to one inline run
         targets, info = self.core.step(imu[0], imu[1], q, qd, goal, depth=None, cam_pitch=self.cam[0], cam_roll=self.cam[1])
         self.goal_now = goal
@@ -191,7 +225,20 @@ def _args(ap):
     ap.add_argument("--cam-pitch", type=float, default=0.0, help="mounted camera's pitch offset from the trained pose (deg, + = down)")
     ap.add_argument("--cam-roll", type=float, default=0.0)
     ap.add_argument("--v-walk", type=float, default=0.05, help="pad vx (m/s) over which ACP walks (at its own pace)")
+    ap.add_argument("--goal-len", type=float, default=1.0,
+                    help="walk goal length for stick forward (default 1.0 as trained; training saw ~0.8-1.2 through its noise). SIM TEST "
+                         "2026-11-30: shorter = slower approach. Not for the robot before a sim run and a dry run")
+    ap.add_argument("--goal-pause", default="",
+                    help="SIM EXPERIMENT 'DIST,T': when a 5 cm+ step up first comes within DIST m ahead, goal 0 for T s (finger off the "
+                         "stick), then walk again (2026-11-30). Not for the robot before a sim run and a dry run")
+    ap.add_argument("--goal-near", default="",
+                    help="SIM EXPERIMENT 'LEN,DIST': walk goal shortened to LEN while the planner map shows a 5 cm+ step up within DIST m "
+                         "ahead (2026-11-30). Not for the robot before a sim run and a dry run")
     ap.add_argument("--bearing-max", type=float, default=1.0, help="goal bearing (rad) at full turn stick")
+    ap.add_argument("--turn-expo", type=float, default=1.0, help="turn stick curve: bearing = sign(u) |u|^expo x bearing-max (1 = linear)")
+    ap.add_argument("--turn-dead", type=float, default=0.05, help="turn stick dead zone (fraction of full deflection)")
+    ap.add_argument("--pad-sideback", action="store_true", help="lateral / backward stick -> side / back step goals (only for models "
+                    "trained with ACP_PAD_SIDEBACK=1; default off = the old mapping; sim + dry run before live use)")
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--goal-from-pad", action="store_true",
                     help="SIM TEST only: a pad packet's 'goal' (gx, gy, dpsi, as the eval computes it) replaces the stick mapping")
@@ -205,8 +252,6 @@ def _args(ap):
     ap.add_argument("--student-hz", type=float, default=25.0, help="student rate in the policy (the trained camera rate)")
     ap.add_argument("--student-idle-hz", type=float, default=25.0,
                     help="student rate outside the policy (default the trained 25 Hz too: the screen shows what the policy would get)")
-    ap.add_argument("--fine-shm", default="/dev/shm/x2p_fine.npy",
-                    help="the newest fine map (52 x 44 float32 .npy, height minus root height) for the face screen; '' = off")
     ap.set_defaults(depth_topic="/x2_acp/depth")
 
 

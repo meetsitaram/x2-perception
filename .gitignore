@@ -20,3 +20,8 @@ models/acp_depth/runs/
 # C++ relay: local colcon build workspace
 deploy/acp/robot/cmd_relay/ws_sim/
 acpd_out/
+
+# Third-party robot description built by setup/fetch_x2_description.sh (AgiBot meshes are fetched, never committed)
+third_party/agibot/x2_description/X2_URDF-v1.3.0/
+third_party/x2_robot_description/
+config/robot_env.env

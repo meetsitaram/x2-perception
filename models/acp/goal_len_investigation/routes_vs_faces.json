@@ -1,0 +1,52 @@
+{
+ "ext_single_beams": {
+  "tiles": 278,
+  "faces": 0,
+  "stations": 416,
+  "stations_within_0p5m_before_a_face": 0,
+  "pass_wpts": 2090,
+  "pass_within_0p5m_before_a_face": 0,
+  "faces_with_a_station_0_0p5m_before": 0,
+  "station_to_next_face_median_m": null
+ },
+ "ext_beam_fields": {
+  "tiles": 243,
+  "faces": 207,
+  "stations": 347,
+  "stations_within_0p5m_before_a_face": 8,
+  "pass_wpts": 1988,
+  "pass_within_0p5m_before_a_face": 150,
+  "faces_with_a_station_0_0p5m_before": 7,
+  "station_to_next_face_median_m": 1.0
+ },
+ "ext_beam_pile": {
+  "tiles": 480,
+  "faces": 0,
+  "stations": 932,
+  "stations_within_0p5m_before_a_face": 0,
+  "pass_wpts": 4184,
+  "pass_within_0p5m_before_a_face": 0,
+  "faces_with_a_station_0_0p5m_before": 0,
+  "station_to_next_face_median_m": null
+ },
+ "ext_log_corridors": {
+  "tiles": 102,
+  "faces": 53,
+  "stations": 154,
+  "stations_within_0p5m_before_a_face": 2,
+  "pass_wpts": 641,
+  "pass_within_0p5m_before_a_face": 28,
+  "faces_with_a_station_0_0p5m_before": 2,
+  "station_to_next_face_median_m": 1.9
+ },
+ "logs": {
+  "tiles": 240,
+  "faces": 0,
+  "stations": 360,
+  "stations_within_0p5m_before_a_face": 0,
+  "pass_wpts": 360,
+  "pass_within_0p5m_before_a_face": 0,
+  "faces_with_a_station_0_0p5m_before": 0,
+  "station_to_next_face_median_m": null
+ }
+}

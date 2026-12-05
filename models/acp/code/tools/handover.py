@@ -13,7 +13,7 @@ import mujoco_warp as mjw
 import numpy as np
 import torch
 
-sys.path.insert(0, "/mnt/filesystem-g4/tracks/acp/code")
+sys.path.insert(0, os.environ.get("ACP_CODE") or "/mnt/filesystem-g4/tracks/acp/code")   # frozen run code first (2026-12-01: the node's old code/ shadowed it)
 from acp import env as E  # noqa: E402
 from acp.data import BODIES, LINKS, POINT, Dataset  # noqa: E402
 from acp.train import ActorCritic  # noqa: E402
@@ -63,7 +63,8 @@ def main():
             rec["goal"].append(ao[0, H + 90:].numpy()); rec["ref_frame"].append(int(env.f[0]) - int(m.clip_start[clip]))
             rec["terrain_under_scan_world_z"].append((ao[0, H:H + 63] + env.qpos[0, 2]).numpy())
             env.step(a)
-    props = [dict(center=[float(x) for x in b[:3]], half=[float(x) for x in env.terrain.half[i]], yaw=float(b[3]))
+    props = [dict(center=[float(x) for x in b[:3]], half=[float(x) for x in env.terrain.bhalf[clip][i]], yaw=float(b[3]),
+                  quat=[float(x) for x in env.terrain.quat[clip][i]])
              for i, b in enumerate(env.terrain.boxes[clip]) if float(b[4]) > 0]
     np.savez(os.path.join(out, "obs_check.npz"), **{k: np.array(v) for k, v in rec.items()},
              norm_mean=ac.an.mean.numpy(), norm_var=ac.an.var.numpy(), clip_name=m.names[clip], props_json=json.dumps(props),

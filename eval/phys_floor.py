@@ -23,13 +23,23 @@ BEAM_HALF = 0.0445
 TRIM = os.environ.get("PHYS_FLOOR_TRIM", "1") != "0"   # PHYS_FLOOR_TRIM=0: the untrimmed solid floor of 2026-11-12 19:00 (controls only)
 
 
+def mode():
+    """the eval's physics floor (2026-11-30, user: "solid objects everywhere"): "solid_prims" (default) = the height field keeps only
+    smooth ground, every obstacle a solid box with its full rotation (eval/solid_course.py, the training's tools/solid_prims.py);
+    "solid" = this module's cell-merged axis-aligned boxes (default 2026-11-12 .. 11-30; loses rotated edges); "heightfield" = feet
+    on the 2 cm raster. The last two are refused by harness.solid_gate unless SIM_REALISM_OVERRIDE="solid_obstacles=off"."""
+    return os.environ.get("PHYS_FLOOR", "solid_prims")
+
+
 def enabled():
-    return os.environ.get("PHYS_FLOOR", "solid") != "heightfield"
+    return mode() == "solid"
 
 
 def note():
     return (" | solid floor (default since 2026-11-12): boxes for the floor, steps, ramps and 4x4s; height field drawn and scanned only;"
-            " brace wedge removed; landing plate out of contact") if enabled() else " | OLD FLOOR (PHYS_FLOOR=heightfield): feet on the 2 cm height field"
+            " brace wedge removed; landing plate out of contact") if enabled() else (
+        " | solid obstacles (default since 2026-11-30, eval/solid_course.py): smooth ground in the height field, every obstacle a box with its full rotation"
+        if mode() == "solid_prims" else " | OLD FLOOR (PHYS_FLOOR=heightfield): feet on the 2 cm height field")
 
 
 def _ring_median(z, mask, XX, YY, x0, x1, y0, y1, pad=0.08):

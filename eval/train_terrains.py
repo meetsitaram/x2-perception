@@ -14,8 +14,8 @@ Extended-map tiles (`ext_*`): the user's extended_v1 tiles and routes, exact cop
 ACP trains on per-clip prop scenes from the captures (ramp raster, 4x4, 2x2, stairs, boxes): those scenes are not rebuilt; the
 closest courses are the eval ladder's step-1 obstacles (`acp_<skill>_L<1-3>`, eval/ladder_synth.py) plus box steps (`acp_box_<cm>`).
 TRAIN_SETS: what the automatic scorer's `train` job runs per track; META: type, level, exact / approximation, floor per test.
-Floor: the solid floor (phys_floor.py) models flat cells and 10-20 deg planar ramp faces only; slope and rough courses (SSR ramp,
-Hiking slope_up and rough) are run with PHYS_FLOOR=heightfield (feet on the height field), and their captions say so.
+Floor (2026-11-30): every test on the solid-obstacle physics (eval/solid_course.py: smooth ground in the height field, every
+obstacle a solid box with its full rotation). Until then slope and rough courses ran with PHYS_FLOOR=heightfield.
 """
 from __future__ import annotations
 
@@ -297,9 +297,9 @@ def _ext(test):
 
 def _acp(test):
     import ladder_synth
-    c = ladder_synth.TESTS[test]()
+    c = (ladder_synth.TESTS.get(test) or ladder_synth.EXTRA_TESTS[test])()
     sk, lv = test.rsplit("_L", 1)
-    DESC["acp_" + test] = "eval ladder course %s level %s, closest to ACP's training prop '%s'" % (sk, lv, ACP_SKILL[sk])
+    DESC["acp_" + test] = "eval ladder course %s level %s, closest to ACP's training prop '%s'" % (sk, lv, ACP_SKILL.get(sk, sk))
     META["acp_" + test] = dict(type=sk, level=int(lv), exact="approximation: closest eval course to ACP's per-clip prop scenes", floor="solid")
     return c
 
@@ -320,6 +320,9 @@ for _s in ("log", "wedge", "stairs_up", "stairs_down", "corridor"):
     for _l in (1, 2, 3):
         TESTS["acp_%s_L%d" % (_s, _l)] = (lambda t="%s_L%d" % (_s, _l): _acp(t))
 
+for _l in (1, 2, 3, 4):                                          # diagnosis: a 4x4 with a nose (not in any track's standard list)
+    TESTS["acp_lognose_L%d" % _l] = (lambda t="lognose_L%d" % _l: _acp(t))
+
 # what the automatic scorer's `train` job runs per track (user rule 2026-11-13: progress on the training terrain)
 TRAIN_SETS = {
     "ssr": ["ssr_%s_L%d" % (t, r) for t in ("ramp", "stairs", "beam", "platform") for r in SSR_LEVELS] + ["ssr_flat_L0"] + list(EXT),
@@ -330,7 +333,8 @@ TRAIN_SETS = {
 
 def floor_of(test):
     """The floor a test is run on: the solid floor models flat cells and 10-20 deg planar faces only."""
-    return "heightfield" if test.startswith(("ssr_ramp_", "hik_slope_up_", "hik_rough_")) else "solid"
+    return "solid_prims"     # 2026-11-30: one physics for every test (smooth ground in the height field, obstacles solid; was
+    #                          "heightfield" for ssr_ramp / hik_slope_up / hik_rough, which the cell-box floor could not model)
 
 
 def info(test):

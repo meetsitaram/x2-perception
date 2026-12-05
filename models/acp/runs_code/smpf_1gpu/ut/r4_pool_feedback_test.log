@@ -1,0 +1,5 @@
+unit {"v1_buckets": [1.0], "v2_Q": [0.4, 0.5, 1.4, 1.4, 1.9, 1.9], "v2_buckets": 4, "retry_part": 0.5, "severity": [0.1, 1.0], "giant": [0.0, 0.25, 11.0], "stand": [0.0, 1.0, 0.0], "w_adv": [0.49, 0.444, 0.066], "w_rank": [0.571, 0.286, 0.143]}
+off  {"admit_late": 0.04666666666666666, "arch_rep": [18, 15, 14, 14], "arch": {"walks": 180, "samples": 7045, "routes": 60}, "arch_keys": ["data", "table", "world"], "arch_age_median": null}
+on   {"admit_late": 0.819375, "arch_rep": [47, 42, 40, 44], "arch": {"walks": 171, "samples": 6602, "routes": 60}, "arch_keys": ["data", "meta", "table", "world"], "born_after_load_min": 0, "newest_slots": 51, "arch_age_median": 27.0}
+cap  {"arch": {"walks": 104, "samples": 3983, "routes": 60}, "arch_reload_walks": 104}
+FAIL

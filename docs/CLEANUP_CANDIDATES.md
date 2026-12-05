@@ -18,7 +18,7 @@ Whoever proves or disproves an entry updates it here the same day.
 | What | Where | Status | Decide by |
 |---|---|---|---|
 | Focus fork `s3_v6f` (stepping stones 8 of 30 goal robots, turn routes x4, Pico sets x3) | `ops/run_s3v6f.sh`; switches `ACP_GOAL_FAM_W`, `ACP_GOAL_TURN_REPEAT`, `ACP_SET_W_MULT` | Started 2026-11-28 13:21 UTC from s3_v6 31,500; the regular run s3_v6 is paused at 31,540. | Its exports against s3_v6 31,000 (48 / 50, 277 / 306): stepping stones and turn routes up without the other sections falling. If good: feed its successful walks back as reference clips (`data_build/walks_to_clips.py`), do not merge weights. |
-| SONIC-style adaptive sampling (failure-rate bins per clip; per route / family for goal routes) | not written yet; planned for a local 5090 run (`~/acp_local/env`) | Design read from `gear_sonic/utils/motion_lib/motion_lib_base.py` (50-frame bins, failure rate capped at 50 x mean, 10 % uniform). | A/B against the static focus fork from the same checkpoint. |
+| Failure-weighted route picks `ACP_ROUTE_ADAPT` (70 % of goal resets pick a route by its failure rate within family + level, 30 % uniform, weight cap 3 x pool mean, reset after 20 failures in a row; whole routes, no bins - the user rejected SONIC's 1-second bins) | `acp/env.py` (ROUTE_ADAPT), `ops/run_local_adapt.sh` | Running on the desktop RTX 5090 since 2026-11-28 18:35 UTC as `~/acp_local/runs/s3_v6a` (8,000 robots, from fork 32,671, 1,500 iterations). First 80 iterations: picked routes fail 0.40 vs pool mean 0.37 (rates still near their 0.5 start; 7,833 routes need a few episodes each). | Per-family success and level against the node's fork at the same iteration; delete if no gain by 34,171. |
 | Shallow-pit and flat versions of the Pico crossings (`pico1128s_*`, `pico1128_cross_flat`) | terrain-park `tools/pico/build_fitted_sets.py`, weights in `tools/import_extended_v5.py` | Deep-pit stone clips went 2 % -> 32-49 % finish in 1,200 iterations after they went in; no A/B, so the share of the credit is unknown. | Keep while stones improve; drop the flat ones once deep-pit clips pass 80 %. |
 | Close-feet retarget (`X2_FOOT_SPACING=human`) | terrain-park `capture/pico_mocap_lib/x2_ik.py`; sets `pico1128c_*` | Finishes a little more often than the wide-stance sets (turns 0.92 vs 0.88). Feet centres 0.30 m vs 0.38 m median. | Keep as extra data; no decision needed. |
 | Turn stations next to 4x4s / mid-flight on the original stairs (`_bt`, `_mt` routes) | `tools/import_extended_v5.py` | In since 29,750 / 30,250. Stairs levels unchanged; no separate measurement. | The turn-in-place row of the route eval per section. |
@@ -31,6 +31,13 @@ Whoever proves or disproves an entry updates it here the same day.
 
 - `NJMAX=450`: "nefc overflow" warnings in every run (pre-existing). Raise at a restart after a memory check.
 - Height-field shapes still in the physics raster (spiral / winder / roof stairs, wedges, gauntlet ramp and domes, 10 old beam tiles): depth faults 20-70 % on those families (`docs/TROUBLESHOOTING_SIM.md` 1).
+  2026-11-30 (ACP, 8-GPU node): the 10 old beam tiles (single_beams L3-L9, beam_fields L7-L9) are fixed in data v5s (re-stamped
+  from their source as solid boxes; tools/import_extended_v5.py RESTAMP_V2, audit tools/audit_solid.py, data/solid_audit_v5_v5s.md).
+  The import now FAILS if a 4x4 family keeps a height-field obstacle (STRICT_SOLID). Still height-field-only in the physics
+  (tiles with such obstacles / tiles): ext_wedges 400/400, ext_wedge_field 240/240, ext_real_stairs 548/984, ext_gauntlet 512/716,
+  ext_street_front 221/233, ext_loose_debris 206/618, ext_stairs 82/657, ext_homes 30/89, ext_slopes 809/811 (slopes are terrain).
+  Making them solid needs the source shapes as primitives (wedges / ramps as tilted boxes or convex meshes, stair steps as boxes,
+  domes as capsules / convex hulls) in terrain-park's tile export, then the same per-world placement; not done.
 - `finish/pico_2026-10-29_2x2_train_hold` shows 0.0: the set has weight 0 (replaced by its v1_1 versions); remove it from the config.
 - The planner's 17 x 11 grid at 0.1 m sees a 5 cm gap in only 64-69 % of frames; planned landings jump 0.1-0.2 m between frames near stone edges.
 - `STONES_AS_BOXES` is covered by `SOLID_BOXES`; `ACP_HF_FIX` should become the default.

@@ -1,0 +1,31 @@
+{
+ "totals": {
+  "good": 3,
+  "mixed": 4,
+  "bad": 13,
+  "risers": 20
+ },
+ "agg": {
+  "stance_gap_lead_med": 29.3,
+  "liftoff_gap_lead_med": 30.2,
+  "clear_lead_med": 1.6,
+  "overhang_lead_med": -3.25,
+  "riser_hit_lead": 0.05,
+  "hit_before_lift_lead": 0.0,
+  "nose_scrape_lead": 0.1,
+  "stance_gap_trail_med": -0.35,
+  "liftoff_gap_trail_med": 0.3,
+  "clear_trail_med": 4.3,
+  "overhang_trail_med": -19.4,
+  "riser_hit_trail": 0.65,
+  "hit_before_lift_trail": 0.6,
+  "nose_scrape_trail": 0.05,
+  "good_share_A": 0.1,
+  "good_share_B": 0.2,
+  "completed": 1.0,
+  "fell": 0.0
+ },
+ "walks": 2,
+ "iteration": 23000,
+ "label": "release s3_v2 23,000 (baseline)"
+}

@@ -1,0 +1,99 @@
+# Simulation realism settings: a hard requirement for every simulation of this project (user, 2026-11-30: "Can we have a config file
+# that needs to be loaded for every sim with these settings and make it a hard requirement?", after the 5th-6th solid-obstacle fix;
+# "we dont want any sim artifacts").
+#
+# Loaded by config/sim_realism.py. Every entry point (ACP training and its launchers, the harvest drive, eval/harness.py, the deploy
+# sim: run_sim.sh, bridge_run.py, make_scene.py) refuses to run without this file or when its own settings disagree. The only way to
+# deviate: SIM_REALISM_OVERRIDE="key=value,..." (printed in red, written into the run's launch record), and for height-field obstacles
+# ACP_ALLOW_HEIGHTFIELD="family,..." (same). Each run writes this file's sha256 into its launch record.
+#
+# Format: YAML (a JSON-compatible subset: the loader falls back to a small parser when PyYAML is missing).
+
+version: 1
+
+solid_obstacles:
+  # Every obstacle is a solid shape (box / mesh). A height-field-only obstacle = a step of the physics raster (adjacent 4 cm cells more
+  # than face_m apart and at least twice the same-signed steps beside them) within corridor_m of a route, not inside a solid within
+  # cover_grow_m; or a solid within drop_m of a route that the per-world slot cap drops. models/acp/code/tools/audit_solid.py.
+  required: true
+  face_m: 0.04
+  cover_grow_m: 0.02
+  corridor_m: 0.6
+  drop_m: 0.6
+  allow_heightfield_families: []
+
+strike_perturbation:
+  # ACP training: models/acp/code/acp/zones.py (ACP_STRIKE_PERT, ACP_STRIKE_PERT_P, PERT_C / PERT_F / PERT_T / PERT_T_RISER / PERT_REFRACT)
+  training_enabled: false                # fix31_1gpu ring run (user 2026-12-02: "turn off the perturbation as well for this run")
+  training_p: 0.4
+  training_c_ns_per_m: [400.0, 800.0]
+  training_fmax_n: [150.0, 300.0]        # 2026-11-30 late (user-approved): was [200, 400]; real strikes strike_cmp_out.txt
+  training_hold_s: [0.05, 0.30]          # 2026-11-30 late (user-approved): was [0.05, 0.45]
+  training_riser_hold_s: 0.15
+  training_refractory_s: 0.35
+  # release (user 2026-11-30 late: "let go early if the force commanded by the robot is close to vertical, where in the real world
+  # it goes sliding along the face"): the hold ends when the foot moves up (v_z > release_vz within release_deg of vertical) or the
+  # leg pushes it up (J^-T tau: F_z > release_push within release_deg). zones.py ACP_STRIKE_RELEASE / bridge_run.py SIM_STRIKE_RELEASE
+  training_release: false                # fix31_1gpu ring run: the release only serves the perturbation (zones._apply_pert)
+  training_release_deg: 30.0
+  training_release_vz_mps: 0.1
+  training_release_push_n: 40.0
+  # deploy sim: deploy/hiking/sim/bridge_run.py (SIM_STRIKE_PERT, SIM_STRIKE_P)
+  deploy_sim_enabled: true
+  deploy_sim_p: 0.4
+  deploy_sim_c_ns_per_m: [400.0, 800.0]  # = training (bridge_run.py _StrikePert C_NSM / FMAX_N / HOLD_S)
+  deploy_sim_fmax_n: [150.0, 300.0]
+  deploy_sim_hold_s: [0.05, 0.30]
+  deploy_sim_release: true               # same rule and thresholds as training_release (bridge_run.py _StrikePert REL_*)
+
+foot_ring_pad:
+  # TRAINING ONLY (user 2026-12-02: "switch the build to the simple padded-ring design"): the 10 foot-ring spheres per foot become
+  # spheres of training_ring_r_m centred (training_beyond_outline_m - training_ring_r_m) outside the foot outline point of each
+  # ring sphere (toe x 0.148, heel x -0.072, sides y +-0.065; ankle_roll_link frame) at training_ring_z_above_sole_m above the
+  # sole's lowest point (z -0.073): reach 2 cm beyond the outline, bottom 1.0 cm above the sole. Same contype / conaffinity as
+  # the true ring (prop boxes + tile_walls only, never the physics raster), massless; the 12th vendor sole sphere unchanged.
+  # Built by assets.ring_geometry() with ACP_RING_PAD=1; the true ring is r 0.015, 0.0 beyond, 0.03 above the sole.
+  # The eval harness, harvest drive and deploy sim keep the TRUE foot size (their entries do not list this section).
+  training_ring_r_m: 0.02
+  training_beyond_outline_m: 0.02
+  training_ring_z_above_sole_m: 0.03
+
+camera:
+  deploy_sim_depth_latency_ms: 80        # measured on the robot (run_sim.sh SIM_DEPTH_LATENCY_MS)
+
+speed:
+  v_max_cap_mps: 0.5                     # every goal route (acp/data.py ACP_VMAX_CAP; user 2026-11-30)
+
+map_delay:
+  # off unless a run sets ACP_MAP_DELAY=1; not enforced, recorded in the launch record
+  enforced: false
+  default_enabled: false
+
+deploy_sim:
+  solid_beams: true                      # make_scene.py SIM_SOLID_BEAMS (4x4s as solid boxes, 2026-11-29)
+
+contact:
+  # Obstacle contact = floor contact (user 2026-11-30 late: "apply same as the floor"). The floor (ACP training: the height field with
+  # ACP_HF_FIX=1, gear_sonic/supermimic/terrain.add_hfield) has solref [0.01, 1.0] and priority 1 (its solref wins over the robot
+  # geoms' default 0.02); MuJoCo's default 0.02 on boxes let feet sink 1.0-1.2 cm into them at heel strike (state/acp.md "v5u
+  # re-harvest"). Every colliding non-robot geom (floor plane / height field, route boxes, walls, rails, posts, prop and wall slots,
+  # loose objects) in training, harvest, eval courses and deploy-sim scenes gets exactly these; solimp null = MuJoCo's default
+  # (the floor sets none). check_contact_model() refuses a compiled model with any other value.
+  solref: [0.01, 1.0]
+  priority: 1
+  solimp: null
+  # foot collider for obstacle faces (user 2026-11-30 late): the foot ring (sim_realism.FOOT_RING: 10 spheres per foot on the foot
+  # outline, toe / heel / side labelled, 1.5 cm above the sole, obstacles only) REPLACES the terrain foot box: both stop a toe at a
+  # face (0.1 cm vs 3.4 cm with sole spheres only), the box snags on nosing edges (7.7 vs 9.7 cm travel), see sim_realism.py FOOT_RING.
+  # Training: ACP_FOOT_RING=1 (assets.build_x2 foot_ring); eval/x2.py and make_scene.py add the same ring.
+  foot_ring: true
+  # terrain foot box per foot (gear_sonic/supermimic/assets.py _add_terrain_feet: foot shell footprint, underside 1.5 cm above the
+  # sole spheres, contype bit 2): what training used until 2026-11-30; replaced by the foot ring (a model with both is refused).
+  foot_terrain: false
+
+# Purely evaluative runs (harvest drive, eval harness) run in eval mode: no strike perturbation, perfect maps. Their entries:
+entries:
+  acp_training: [solid_obstacles, strike_perturbation.training, speed, contact, foot_ring_pad]
+  harvest_drive: [solid_obstacles, contact]
+  eval_harness: [solid_obstacles, contact]
+  deploy_sim: [strike_perturbation.deploy_sim, camera, deploy_sim, contact]

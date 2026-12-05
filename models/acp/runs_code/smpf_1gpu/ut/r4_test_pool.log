@@ -1,0 +1,15 @@
+ok   test_rank_weights
+FAIL test_ranking_within_route_only AssertionError('\nNot equal to tolerance rtol=1e-05, atol=0\n\nMismatched elements: 3 / 3 (100%)\nMismatch at indices:\n [0]: 0.3326204791665077 (ACTUAL), 0.2857142857142857 (DESIRED)\n [1]: 0.12236423790454865 (ACTUAL), 0.14285714285714285 (DESIRED)\n [2]: 0.04501528572291136 (ACTUAL), 0.07142857142857142 (DESIRED)\nMax absolute difference among violations: 0.04690619\nMax relative difference among violations: 0.369786\n ACTUAL: array([0.33262 , 0.122364, 0.045015])\n DESIRED: array([0.285714, 0.142857, 0.071429])')
+ok   test_eviction_route_worst_first
+ok   test_capacity_space_rule
+ok   test_target_weights_stored
+ok   test_walk_quality_and_tiebreak
+ok   test_label_core_event_weights
+FAIL test_recorder_flush_pool_path AssertionError()
+ok   test_recorder_flush_pool_pad_admitted
+ok   test_pad_off_path_unchanged
+ok   test_rotation_schedule_and_random_share
+FAIL test_archive_merge_save_load_restart AssertionError()
+FAIL test_archive_ram_cap AssertionError()
+ok   test_planner_batch_mix_and_weighted_loss
+ok   test_dist_two_ranks_rank_local_archive

@@ -1,0 +1,1 @@
+{"it_from": 34500, "it_to": 35000, "rows": 499, "action_std_mean": 0.3501, "action_std_max": 0.4652, "key_instability": 5.5047, "strikes_per_crossing": 0.2365, "cross_step_p90": 0.4479, "walks_4x4": 2759, "giant_share_4x4": 0.1145, "kl_mean": 0.0166, "lr_last": 0.0001}

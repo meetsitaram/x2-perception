@@ -103,7 +103,7 @@ def _tile(ttype, tile_id):
     return meta[0], np.load(D / (ttype + ".npz"), allow_pickle=False)
 
 
-def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, back=False, via=None, scan_boxes=False):
+def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, back=False, via=None, scan_boxes=False, override=None):
     """A course on one tile of the export: its route `route`, optionally cut `upto` metres after the start. `via`: {export
     waypoint index: [(x, y), ...]} replaces that route point by these (a detour). `scan_boxes`: the height scan sees every
     physics box that stands on the floor (the walk raster used for the physics leaves them out)."""
@@ -131,14 +131,22 @@ def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, bac
             if "box_mass" in z.files and float(z["box_mass"][k]) > 0:      # a loose object: its own body with this mass (eval/x2.py)
                 boxes[-1].update(mass=float(z["box_mass"][k]), friction=float(z["box_friction"][k]), cls="loose",
                                  shape="cylinder" if int(z["box_shape"][k]) == 1 else "box")
-    wedge_pts = []
+            elif "box_shape" in z.files and int(z["box_shape"][k]) == 1:   # a fixed cylinder along the box's x (captured handrails, bars;
+                boxes[-1]["shape"] = "cylinder"                             # eval/x2.py: a MuJoCo cylinder; was a square bar until 2026-12-05)
+    wedge_pts, src_meshes = [], []
     mlab = [labels[int(v)] for v in z["mesh_label"]]
     for mth in range(int(z["mesh_start"][i]), int(z["mesh_start"][i + 1])):
         c, h = z["mesh_aabb_center"][mth].astype(float), z["mesh_aabb_half"][mth].astype(float)
         if mlab[mth].startswith("wedge"):
             wedge_pts += [c - h, c + h]
-        if not bool(z["mesh_in_raster"][mth]) and int(z["mesh_role"][mth]) > 0:     # a cylinder, stone or bush: its box
-            boxes.append(dict(center=c.tolist(), half=np.maximum(h, 1e-3).tolist(), quat=[1.0, 0, 0, 0], geom=-1, label=mlab[mth] + " (mesh as its box)", cls=None))
+        if not bool(z["mesh_in_raster"][mth]) and int(z["mesh_role"][mth]) > 0:     # a cylinder, stone or bush: solid boxes with its
+            # full rotation (eval/solid_course.mesh_prims; until 2026-11-30 its upright bounding box, which lost every tilt)
+            import solid_course as SC
+            v_ = z["mesh_vertices"][z["mesh_vert_start"][mth]:z["mesh_vert_start"][mth + 1]].astype(float)
+            for c_, h_, q_ in SC.mesh_prims(v_, mlab[mth], {}, in_raster=False, ground=-1e9) or []:
+                boxes.append(dict(center=list(c_), half=np.maximum(h_, 1e-3).tolist(), quat=list(q_), geom=-1, label=mlab[mth] + " (mesh as solid boxes)", cls=None))
+        elif bool(z["mesh_in_raster"][mth]):                                         # drawn in the walk raster: a solid in the physics
+            src_meshes.append((z["mesh_vertices"][z["mesh_vert_start"][mth]:z["mesh_vert_start"][mth + 1]].astype(float), mlab[mth]))
     zones = []
     for cls, pts in (("stair", stair_pts), ("wedge", wedge_pts)):
         if pts:
@@ -220,6 +228,16 @@ def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, bac
                    if k in turn_wp else
                    wp(float(p[0]), float(p[1]), hold=(1.0 if k in (len(way) - 1, far_wp) else 0.0),
                       name=("far end: stand 1 s, then turn back" if k == far_wp else None)) for k, p in enumerate(way)], name, extra)   # ends at a station
+    if override:      # a fixed waypoint list (eval/tools/station_audit.py --fix: stations moved off the slopes edge-blend band / > 20 deg)
+        course.waypoints = [dict(w, section=course.sections[0]) for w in override["waypoints"]]
+        extra["station_fix"] = override.get("fix")
+        if override.get("spawn"):     # 2026-12-05 (eval monitor): a training goal route replayed on its eval tile starts at its own spawn [x, y, yaw deg]
+            course.spawn = [float(v) for v in override["spawn"]]
+        # 2026-12-05: the beams the walk must step over follow the override's own path (they came from route `route`'s polyline;
+        # a replayed training route on the same tile was scored "went round a 4x4" for beams only route 0 crosses)
+        Q = [course.spawn[:2]] + [[w["x"], w["y"]] for w in override["waypoints"]]
+        extra["beams"][:] = [dict(name=b["name"], a=b["a"], b=b["b"]) for b in beam_lines
+                             if any(_seg_cross(p, q, b["a"], b["b"]) is not None for p, q in zip(Q[:-1], Q[1:]))] if t.get("cross_rule") is not False else []
     if scan_boxes:
         add_scan_raster(course)
     if t.get("scan_top") and "height_top" in z.files:          # boards over the stair body (terrain-park nosed_stairs): the scan reads their tops
@@ -232,6 +250,21 @@ def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, bac
         course.scan_grid = sg
         course.scan_height = lambda x, y: sg[course.cell(x, y)]
         extra["scan"] += "; tops from height_top (overhanging boards)"
+    # solid physics (eval/solid_course.py, 2026-11-30): what the source draws into the raster (boxes, meshes) becomes solid boxes
+    import solid_course as SC
+    src = []
+    for k in range(int(z["box_start"][i]), int(z["box_start"][i + 1])):
+        lab = labels[int(z["box_label"][k])]
+        if bool(z["box_in_raster"][k]) and lab not in ("ground", "stair_zone"):
+            q_ = [float(v) for v in z["box_quat"][k]]
+            if "box_shape" in z.files and int(z["box_shape"][k]) == 1:
+                src += [dict(center=c_, half=h_, quat=qq, label=lab) for c_, h_, qq in
+                        SC.SP.disc_boxes(z["box_center"][k], SC.quat_R(q_)[:, 0], float(z["box_half"][k][1]), float(z["box_half"][k][0]), 8)]   # along the box's x, radius half[1] (2026-12-05; was a disc about z)
+            else:
+                src.append(dict(center=z["box_center"][k].tolist(), half=z["box_half"][k].tolist(), quat=q_, label=lab))
+    for v_, lab in src_meshes:
+        src += [dict(center=list(c_), half=list(h_), quat=list(q_), label=lab) for c_, h_, q_ in SC.mesh_prims(v_, lab, {}) or []]
+    course.src_prims = src
     return course
 
 
@@ -284,9 +317,11 @@ def beam_course(name, ttype, tile_id, slanted, before=0.9, after=0.8):
                 yaw = math.degrees(math.atan2(sgn * n[1], sgn * n[0]))
                 extra = dict(c.route, beams=[dict(name=bm["name"], a=bm["a"], b=bm["b"])])
                 extra.pop("name"); extra.pop("sections")
-                return Course("ladder:" + name, c.grid, c.x0, c.y0, c.res, c.boxes, [float(p0[0]), float(p0[1]), yaw],
+                cc = Course("ladder:" + name, c.grid, c.x0, c.y0, c.res, c.boxes, [float(p0[0]), float(p0[1]), yaw],
                               [wp(float(p1[0]), float(p1[1]), name="%.1f m past the %s log (%.0f cm tall)" % (after, "slanted" if slanted else "level", 100 * bm["top"]))], name, extra,
                               pad=not getattr(c, "padded_m", 0))
+                cc.src_prims = getattr(c, "src_prims", None)
+                return cc
     raise RuntimeError("no %s beam with a clear square crossing on %s" % ("slanted" if slanted else "level", tile_id))
 
 

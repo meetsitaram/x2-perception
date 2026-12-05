@@ -1,0 +1,3 @@
+board: share of touching map points that see it  old 0.19  new 1.00; poses seeing it old 0.82 new 1.00
+tilted box: seen above the true top within 7 cm by at most 2.5 cm
+seen_footmax_test ok

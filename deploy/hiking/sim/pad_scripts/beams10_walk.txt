@@ -1,0 +1,4 @@
+1 y
+10 deadman=1 vx=0.5
+40 deadman=0 vx=0
+44 b

@@ -7,6 +7,9 @@ flushed AND fsync'd (SONIC's 1 Hz flush reaches only the OS cache; a power cut l
                           joint_pos.csv / joint_vel.csv / joint_effort.csv (measured torque) / target_pos.csv / kp.csv / kd.csv
                           imu.csv      t, torso quat (w x y z), gyro (x y z), pelvis gravity (x y z)
                           policy.csv   t + the policy's own channels (ACP: action, goal, contact targets, occupancy, scans)
+    extra streams (node.py health(), 10 Hz, same clock and joint order; rows come from the state-callback thread, never the step):
+                          joint_temp_coil.csv / joint_temp_motor.csv (deg C) / joint_volt.csv (V): JointState.coil_temp, motor_temp,
+                          motor_vol; joint_status.csv (per group: DomainErrorState, state age); power.csv (PmuState currents, A)
 """
 from __future__ import annotations
 
@@ -17,7 +20,7 @@ import time
 
 
 class BlackBox:
-    def __init__(self, root, joints, policy_fields=()):
+    def __init__(self, root, joints, policy_fields=(), extra=None):
         self.dir = os.path.join(root, time.strftime("run_%Y%m%d_%H%M%S"))
         os.makedirs(self.dir, exist_ok=True)
         self.joints = list(joints)
@@ -31,6 +34,7 @@ class BlackBox:
             "imu": "t,qw,qx,qy,qz,wx,wy,wz,gx,gy,gz",
             "policy": "t," + ",".join(policy_fields),
         }
+        hdr.update(extra or {})                     # {stream: header line}
         self.f = {}
         for k, h in hdr.items():
             self.f[k] = open(os.path.join(self.dir, k + ".csv"), "w", buffering=1 << 16)

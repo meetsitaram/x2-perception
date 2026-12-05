@@ -87,7 +87,7 @@ def build_map(scene):
     for t_ in tiles:
         px, py = int((t_["x_from"] - x_lo) * PXM), int((y_hi - (t_["lane_y"] + 4.0)) * PXM)
         dr.rectangle([px, py, px + 8 * PXM - 1, py + 8 * PXM - 1], outline=(70, 70, 70))
-        name = t_["course"].strip().replace("tp:", "").replace("apparatus:eval", "OUR APPARATUS")
+        name = t_["course"].strip().replace("tp:", "").replace("apparatus:eval", "OUR APPARATUS").replace("apparatus:ours_v2", "APPARATUS (ours_v2)")
         dr.rectangle([px + 2, py + 2, px + 6 * len(name) + 6, py + 13], fill=(240, 240, 235)); dr.text((px + 4, py + 2), name, fill=(20, 20, 20))
     dr.text((int((-4 - x_lo) * PXM) + 4, int((y_hi - 4) * PXM) + 3), "start (flat)", fill=(20, 20, 20))
     buf = io.BytesIO(); im.save(buf, "PNG")
@@ -133,6 +133,10 @@ function place(){if(!pt)return;const m=document.getElementById('msg');m.textCont
 document.getElementById('go').onclick=place;
 document.getElementById('big').onclick=e=>{const b=document.getElementById('inset').classList.toggle('big');e.target.textContent=b?'Smaller map':'Bigger map';};
 function camq(q){fetch('http://localhost:8768/cam?'+q).catch(()=>{});}
+// the picture is one long motion-JPEG request: if it ends (sim restarted, a reset, the page opened before the sim) the <img>
+// stays blank for good, so it is asked for again whenever it has no picture (2026-11-28: the user's view went blank)
+const vw=document.getElementById('view');function review(){vw.src='http://localhost:8768/stream?t='+Date.now();}
+vw.onerror=()=>setTimeout(review,1000);setInterval(()=>{if(vw.naturalWidth===0)review();},3000);  // not !vw.complete: a live motion-JPEG <img> never completes, so that reloaded the stream every 3 s (black flicker, 2026-11-29)
 fetch('/meta').then(r=>r.json()).then(m=>{M=m;document.getElementById('sc').textContent=m.scene;cv.width=m.w;cv.height=m.h;img.onload=draw;img.src='/map.png?v='+m.w+'x'+m.h+'_'+Date.now();});
 setInterval(()=>fetch('http://localhost:8768/state').then(r=>r.text()).then(t=>{const p=t.split('|');document.getElementById('state').textContent='Robot state: '+p[0]+(p[1]?'  ('+p[1]+')':'');}).catch(()=>{document.getElementById('state').textContent='Simulator picture not available (is the sim running?)';}),1000);
 setInterval(()=>fetch('/pose').then(r=>r.json()).then(p=>{pose=p.x===undefined?null:p;draw();}).catch(()=>{}),1000);

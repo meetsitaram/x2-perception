@@ -1,0 +1,1326 @@
+{
+ "start": {
+  "date": "2026-11-30 (the work it covers began 2026-11-29 with the buffer-zone run, LEDGER row 21)",
+  "quote": "keep having periodic notes on this whole experiment - can be useful to make a draft paper as this is beyond what is available in our reference papers.",
+  "source": "agentic/docs/USER_RULES.md line 513 (2026-11-30); it started docs/EXPERIMENTS_4X4_LIFT.md. Earlier marker, 2026-11-27 line 416: 'it's your idea that didn't come from any paper - so I would be cautious about it'. The literal words 'explore beyond what the paper has' appear only in the 2026-12-03 request (line 822)."
+ },
+ "categories": [
+  {
+   "name": "Rewards and penalties: gait, stride and arms",
+   "items": [
+    {
+     "name": "Stride reward on level ground",
+     "flag": "ACP_GAIT_STRIDE (W 8, LO 0.15, HI 0.40)",
+     "added": "2026-12-03",
+     "commit": "72aa55c",
+     "purpose": "Pays for longer steps while walking on level or gently sloped ground away from obstacles.",
+     "state_main": "C_tg: on, weight 8; M_gait2: on, weight 8",
+     "state_ft1": "absent",
+     "evidence": "Run B still shuffled at 31,500 (pays on about 4.5 % of steps); weight 40 gave giant, tilted steps (ARMS_FLAT_STEPS G1; STATUS 2026-12-03)"
+    },
+    {
+     "name": "Level-ground rule and stride bookkeeping fix",
+     "flag": "ACP_GAIT_SLOPE, ACP_GAIT_SMAX=1.0",
+     "added": "2026-12-03",
+     "commit": "72aa55c (SLOPE); SMAX uncommitted",
+     "purpose": "Decides which steps count as level walking (slope up to 20 degrees, no 2 cm jump within 1 m); drops false strides over 1 m from the count.",
+     "state_main": "on in both",
+     "state_ft1": "absent",
+     "evidence": "Level walking is only 7-10 % of goal steps in the full mix (M_GAIT_STRIDE_DROP 1.1)"
+    },
+    {
+     "name": "Gait style score (no discriminator)",
+     "flag": "ACP_GAIT_STYLE (W 100, then 200)",
+     "added": "2026-12-03 night",
+     "commit": "uncommitted",
+     "purpose": "Scores each 1.2 s of level walking on step size, cadence, joint range and upright torso, and pays for a normal walk.",
+     "state_main": "C_tg: absent; M_gait2: on, weight 200",
+     "state_ft1": "absent",
+     "evidence": "Held 0.246 m on flat single tiles from 31,000 (ST_gait31); lost 0.221 to 0.190 m on all terrain (M_gait)"
+    },
+    {
+     "name": "Gait score stride fix and pace ramp",
+     "flag": "ACP_GAIT_STYLE_VREF=0.35, ACP_GAIT_STYLE_SMULT=1, ACP_GAIT_STYLE_V1=0.50",
+     "added": "2026-12-04",
+     "commit": "uncommitted",
+     "purpose": "Stops the score rising while the step shrinks and makes it pay a normal pace up to 0.5 m/s.",
+     "state_main": "C_tg: absent; M_gait2: on",
+     "state_ft1": "absent",
+     "evidence": "M_gait2 still fell 0.221 to 0.191 m; U_gait did not unlearn the shuffle (M_GAIT_STRIDE_DROP 4, 7)"
+    },
+    {
+     "name": "AMP style reward from a relaxed reference walk",
+     "flag": "ACP_AMP (W 26, then 6.5)",
+     "added": "2026-12-03",
+     "commit": "uncommitted",
+     "purpose": "A learned judge pays the policy for looking like the reference walk.",
+     "state_main": "off in both",
+     "state_ft1": "absent",
+     "evidence": "Routes fell to 93 and 96 of 156; the judge scored good walk and shuffle the same, gap +0.03 (AMP_WHY_NO_EFFECT)"
+    },
+    {
+     "name": "Arm swing reward",
+     "flag": "ACP_ARM_SWING (W 4)",
+     "added": "2026-12-03",
+     "commit": "72aa55c",
+     "purpose": "Pays for the shoulder swinging opposite to the hip on level ground.",
+     "state_main": "on in both",
+     "state_ft1": "absent",
+     "evidence": "B swing 0.054 rad at 31,500 against the 0.15 gate (ARMS_FLAT_STEPS G1)"
+    },
+    {
+     "name": "Arm style, arm pose and arm-wall terms",
+     "flag": "ACP_ARM_STYLE, ACP_ARM_POSE, ACP_ARM_WALL (+ _W)",
+     "added": "2026-11-30; weights raised 2026-12-03",
+     "commit": "cb607f8",
+     "purpose": "Keep arms near our captured walk poses, penalise wide, twisted or backward arms and forearm contact with walls.",
+     "state_main": "on, weights 3 / 3 / 2 in both",
+     "state_ft1": "on, weights 1.0 / 0.5 / 0.5",
+     "evidence": "Still arms score 0.887, swinging arms 0.743 (ARMS_FLAT_STEPS A4); E6 style off: stride 0.172 vs 0.157 m"
+    },
+    {
+     "name": "Arm symmetry and arm-forward limit",
+     "flag": "ACP_ARM_SYM (arm_sym -3, arm_fwd -3)",
+     "added": "2026-12-04",
+     "commit": "uncommitted",
+     "purpose": "Charges a right arm that moves much more than the left and arms held far forward.",
+     "state_main": "C_tg: absent; M_gait2: on (in M_gait since 31,250)",
+     "state_ft1": "absent",
+     "evidence": "No training result yet, about 80 iterations in the main run (TURN_CAP_ARM_SYM)"
+    },
+    {
+     "name": "Tight time limit on flat routes",
+     "flag": "ACP_GOAL_FLAT_T",
+     "added": "2026-12-03",
+     "commit": "uncommitted",
+     "purpose": "Shortens the allowed time on obstacle-free routes so slow walking times out.",
+     "state_main": "off in both (ST_time test only)",
+     "state_ft1": "absent",
+     "evidence": "No stride change in 800 iterations; not conclusive (ARMS_FLAT_STEPS G9)"
+    },
+    {
+     "name": "Tucked-arm command",
+     "flag": "ACP_ARM_CMD",
+     "added": "2026-11-27 (before the start)",
+     "commit": "8288b29",
+     "purpose": "Lets the command ask for arms tucked near the waist for narrow passages.",
+     "state_main": "not in the flags (default off)",
+     "state_ft1": "not in the flags (default off)",
+     "evidence": "none measured"
+    }
+   ]
+  },
+  {
+   "name": "Rewards and penalties: obstacle approach and face contact",
+   "items": [
+    {
+     "name": "Approach terms with self-adjusting weights",
+     "flag": "ACP_APPROACH, ACP_APPROACH_MIN_CROSS=50, ACP_APPROACH_W",
+     "added": "2026-11-29 / 30",
+     "commit": "cb607f8",
+     "purpose": "A family of obstacle-approach terms; each weight rises (0.5 to 2.0) while its fault rate is above target.",
+     "state_main": "on in both; multipliers reset at each restart and climb back to the caps in about 150 iterations",
+     "state_ft1": "on; multipliers at the caps (2.0 / 2.0 / 1.5 / 2.0 / 0.5)",
+     "evidence": "Holding them at the baseline values did not save the stride: L_gait 0.225 to 0.209 m (M_GAIT_STRIDE_DROP 6)"
+    },
+    {
+     "name": "Face-contact penalty",
+     "flag": "face_contact_any_phase (88 / s x multiplier)",
+     "added": "2026-11-29",
+     "commit": "cb607f8",
+     "purpose": "Charges any foot contact with the rising face of an obstacle.",
+     "state_main": "on in both, counted on the padded ring",
+     "state_ft1": "on, toe spheres only",
+     "evidence": "E3 weight 0: stride 0.166 vs 0.157 m, so not the shuffle driver (ARMS_FLAT_STEPS G8)"
+    },
+    {
+     "name": "Toe-only contact rule",
+     "flag": "ACP_TOE_ONLY",
+     "added": "2026-11-30",
+     "commit": "cb607f8",
+     "purpose": "Contact penalties count only the toe-tip spheres, since those cause trips.",
+     "state_main": "on, but overridden by ACP_RING_FACE_ALL (all ring spheres count)",
+     "state_ft1": "on",
+     "evidence": "none measured alone"
+    },
+    {
+     "name": "Standing too close to a face",
+     "flag": "stance_near_face (44 / s; ACP_AT_D_STANCE)",
+     "added": "2026-11-29",
+     "commit": "cb607f8",
+     "purpose": "Charges a planted foot within a set distance of a rising face (15 cm, later 2 cm).",
+     "state_main": "weight 0 in both",
+     "state_ft1": "on, 15 cm",
+     "evidence": "User 2026-12-02: 'the within 15cm values is the cause of bad behavior' (recorded in FINDINGS)"
+    },
+    {
+     "name": "Planned landing too close to a face",
+     "flag": "planned_near_face (25 / s; ACP_AT_D_PLAN)",
+     "added": "2026-11-29",
+     "commit": "cb607f8",
+     "purpose": "Charges planner footholds placed right in front of a face.",
+     "state_main": "weight 0 in both",
+     "state_ft1": "on, 15 cm",
+     "evidence": "none measured alone"
+    },
+    {
+     "name": "Lift-off distance reward",
+     "flag": "liftoff_distance (+6; ACP_AT_LIFT_NEAR)",
+     "added": "2026-11-29",
+     "commit": "cb607f8",
+     "purpose": "Rewards starting the crossing step from 15-30 cm before the face (reshaped to 3-30 cm in fix31).",
+     "state_main": "weight 0 in both",
+     "state_ft1": "on",
+     "evidence": "none measured alone"
+    },
+    {
+     "name": "Clearance reward, capped",
+     "flag": "clearance, ACP_APP_CAP",
+     "added": "2026-11-30",
+     "commit": "cb607f8",
+     "purpose": "Pays +2 per crossing for clearing the top, and stops paying once the foot is past the obstacle (no pay for extra height).",
+     "state_main": "on in both",
+     "state_ft1": "on",
+     "evidence": "none measured alone"
+    },
+    {
+     "name": "Swing brush penalty",
+     "flag": "ACP_SWING_BRUSH, ACP_SWING_BRUSH_FAMS",
+     "added": "2026-11-30",
+     "commit": "cb607f8",
+     "purpose": "Charges a swinging foot that brushes an obstacle without becoming a firm foothold.",
+     "state_main": "off in both",
+     "state_ft1": "off",
+     "evidence": "Falls rose in every family, success 0.72 to 0.43 (LEDGER 33-34)"
+    },
+    {
+     "name": "Buffer-zone field and strike cost",
+     "flag": "ACP_ZONE, ACP_ZONE_STAGE, ACP_ZONE_AUTO",
+     "added": "2026-11-29",
+     "commit": "cb607f8",
+     "purpose": "A penalty field in front of rising faces for a rising swing foot, grown in stages, plus a cost per strike or trip.",
+     "state_main": "stage 0: weight 0, inert (kept only because the approach terms live in the same file)",
+     "state_ft1": "stage 0, inert",
+     "evidence": "Straight-4x4 test: rewards worked 'but way too much' (giant step) (USER_RULES 2026-11-30)"
+    },
+    {
+     "name": "Side-hit penalty",
+     "flag": "ACP_SIDEHIT",
+     "added": "2026-11-27 (before the start)",
+     "commit": "11313ad",
+     "purpose": "Charged feet pushed sideways by terrain and knee or shin contacts.",
+     "state_main": "off",
+     "state_ft1": "off",
+     "evidence": "Paid up to -40 / s, as much as progress; user turned it off the same day"
+    },
+    {
+     "name": "Step-over bonus and edge-landing penalty",
+     "flag": "ACP_FIX_STEP_OVER_W, ACP_FIX_TOP_EDGE_W, ACP_FIX_STEP_OVER_DMIN",
+     "added": "2026-12-02",
+     "commit": "a371317",
+     "purpose": "Preference order: clean step over, then stable landing on top, then edge landing.",
+     "state_main": "weights 0 in both (DMIN 0.2 still set)",
+     "state_ft1": "absent",
+     "evidence": "Dropped when the padded-ring design replaced it"
+    },
+    {
+     "name": "2 cm near-face settings and lift-off metrics",
+     "flag": "ACP_AT_GAP_TARGET, ACP_FIX_LIFTBIN, ACP_FIX_STAIR_MASK=0",
+     "added": "2026-12-02",
+     "commit": "a371317",
+     "purpose": "Moves the near-face limit from 15 cm to 2 cm (stairs included) and logs strikes by lift-off distance.",
+     "state_main": "set in both, but the terms they tune have weight 0; metrics on",
+     "state_ft1": "absent (15 cm defaults)",
+     "evidence": "none measured alone"
+    },
+    {
+     "name": "Swing-height reward",
+     "flag": "ACP_PQ3_CLEAR (+10)",
+     "added": "2026-12-01",
+     "commit": "f4664c4",
+     "purpose": "Pays a crossing that lands with at least 4 cm clearance.",
+     "state_main": "off in both",
+     "state_ft1": "absent",
+     "evidence": "Reward-hacking table never completed; not run"
+    },
+    {
+     "name": "Hold the approach weights at a restart",
+     "flag": "ACP_APPROACH_FREEZE",
+     "added": "2026-12-04",
+     "commit": "uncommitted",
+     "purpose": "Diagnostic: keeps the self-adjusting weights at the baseline values instead of resetting them.",
+     "state_main": "off (L_gait test only)",
+     "state_ft1": "absent",
+     "evidence": "L_gait fell like the others (0.209 m at 31,200): the reset is not the main cause"
+    }
+   ]
+  },
+  {
+   "name": "Rewards and penalties: speed, pace and stability",
+   "items": [
+    {
+     "name": "Speed cap",
+     "flag": "ACP_VMAX_CAP=0.5",
+     "added": "2026-11-30",
+     "commit": "cb607f8",
+     "purpose": "Caps every route's top walking speed at 0.5 m/s (user: no high speeds indoors).",
+     "state_main": "0 (off) in both since 2026-12-03",
+     "state_ft1": "0.5",
+     "evidence": "E7 (cap and band off): stride 0.145 m at 0.28 m/s, slower not longer (ARMS_FLAT_STEPS G8)"
+    },
+    {
+     "name": "Speed band on the progress reward",
+     "flag": "ACP_SPEED_BAND",
+     "added": "2026-11-30",
+     "commit": "cb607f8",
+     "purpose": "Progress pays fully only between 0.3 and 0.5 m/s, fading to 0 at 0.7.",
+     "state_main": "0 (off) in both: progress pays the same from 0.1 m/s up",
+     "state_ft1": "on",
+     "evidence": "With it off, C_tg 34,500 walked 0.086 m steps at 0.22 m/s; 'the band's 0.3 m/s floor is what keeps it moving' (G8)"
+    },
+    {
+     "name": "Speed band floor",
+     "flag": "ACP_SPEED_BAND_VHI",
+     "added": "2026-12-03",
+     "commit": "uncommitted",
+     "purpose": "Sets the speed where the band reaches full pay (0.25, then back to 0.3).",
+     "state_main": "not used (band off)",
+     "state_ft1": "absent (fixed 0.3)",
+     "evidence": "With stride weight 40 it came with giant, tilted steps in the AMP-tree runs"
+    },
+    {
+     "name": "Slow down near obstacles",
+     "flag": "pace_near_obstacle (-35 / s over 0.40 m/s within 1 m of a face)",
+     "added": "2026-11-30",
+     "commit": "cb607f8",
+     "purpose": "Charges pelvis speed above 0.40 m/s in the last metre before a face.",
+     "state_main": "on in both",
+     "state_ft1": "on",
+     "evidence": "Pays the slow-down 1.26 / s (M_GAIT_STRIDE_DROP 1.3); T_pace (off) 0.234 m at 31,100, verdict pending"
+    },
+    {
+     "name": "Stall and stepping-in-place penalties",
+     "flag": "stall, in_place (-50 / s each)",
+     "added": "2026-11-30",
+     "commit": "cb607f8",
+     "purpose": "Standing or stepping on the spot in front of an obstacle must cost reward.",
+     "state_main": "on in both",
+     "state_ft1": "on",
+     "evidence": "Stall 0.002-0.003, in-place 0.01-0.07 in training logs"
+    },
+    {
+     "name": "Stop paying after a stable stand at the goal",
+     "flag": "ACP_GOAL_STAND_CAP",
+     "added": "2026-11-30",
+     "commit": "cb607f8",
+     "purpose": "At the last waypoint the goal pay ends after 2 s of stable standing.",
+     "state_main": "on in both",
+     "state_ft1": "on",
+     "evidence": "Route table: calm 0.4 m/s walk now beats rushing (LEDGER 36)"
+    },
+    {
+     "name": "Stable-walk credit (additive)",
+     "flag": "ACP_STABLE_WALK",
+     "added": "2026-11-30",
+     "commit": "cb607f8",
+     "purpose": "Extra pay for an upright, steady torso while walking; replaced by the multiplier below.",
+     "state_main": "off",
+     "state_ft1": "off",
+     "evidence": "none; superseded within a day"
+    },
+    {
+     "name": "Stability multiplier on progress",
+     "flag": "ACP_STABLE_MULT, ACP_SW_P0",
+     "added": "2026-11-30",
+     "commit": "cb607f8",
+     "purpose": "Scales the progress and stand rewards by how steady the torso and pelvis are.",
+     "state_main": "0 (off) in both since 2026-12-03",
+     "state_ft1": "on",
+     "evidence": "It paid the shuffle +10.8 / s (E0); E1 off: stride 0.227 vs 0.157 m, the only clear single lever (G8)"
+    }
+   ]
+  },
+  {
+   "name": "Rewards and penalties: overlift, strikes and stairs",
+   "items": [
+    {
+     "name": "Overlift penalty",
+     "flag": "ACP_OVERLIFT (W 3, M 0.10)",
+     "added": "2026-12-03",
+     "commit": "72aa55c",
+     "purpose": "Mild cost per swing for lifting the foot more than 10 cm above what the obstacle needs.",
+     "state_main": "on in both",
+     "state_ft1": "absent",
+     "evidence": "Before it, overlift share on the eval rose 12 to 39 % (LEDGER 59); -0.14 / s in training (small)"
+    },
+    {
+     "name": "Stair landing reward (up only) with forward fix",
+     "flag": "ACP_PQ3_STAIR_LAND, _UP_ONLY, _W=8, ACP_FIX_STAIR_LAND_FWD",
+     "added": "2026-12-02",
+     "commit": "0c25cb1 / a371317",
+     "purpose": "Pays a settled, well-supported landing on a new tread going up; the fix stops it paying back-steps.",
+     "state_main": "on in both",
+     "state_ft1": "absent",
+     "evidence": "none measured alone"
+    },
+    {
+     "name": "Stairs-down landing terms",
+     "flag": "ACP_DESCENT (desc_land, desc_support, desc_nosing)",
+     "added": "2026-11-30",
+     "commit": "cb607f8",
+     "purpose": "Going down: land with the heel well onto the tread, keep support, stay off the nosing.",
+     "state_main": "on in both",
+     "state_ft1": "on",
+     "evidence": "next1 smoke: descent heel gap 21.8 to 19.9 cm (LEDGER 35)"
+    },
+    {
+     "name": "Stronger bump penalty option",
+     "flag": "ACP_PQ3_BUMP",
+     "added": "2026-12-01",
+     "commit": "f4664c4",
+     "purpose": "Would scale obstacle-bump penalties 2-3 times by severity.",
+     "state_main": "1.0 (no effect)",
+     "state_ft1": "absent",
+     "evidence": "User: 'keep it off'"
+    }
+   ]
+  },
+  {
+   "name": "Rewards and penalties: turns and stations",
+   "items": [
+    {
+     "name": "Turn-in-place shaping",
+     "flag": "ACP_TURN_LOOK",
+     "added": "2026-11-28 (before the start)",
+     "commit": "df6afbd",
+     "purpose": "At a turn station: waist leads, inner foot first, no drift, alternate feet.",
+     "state_main": "on in both",
+     "state_ft1": "on",
+     "evidence": "none measured alone"
+    },
+    {
+     "name": "Face along the path while walking",
+     "flag": "ACP_TURN_HEAD (+15 / s)",
+     "added": "2026-11-30",
+     "commit": "cb607f8",
+     "purpose": "Pays for heading toward the next waypoint while moving.",
+     "state_main": "on in both",
+     "state_ft1": "on",
+     "evidence": "none measured alone"
+    },
+    {
+     "name": "Heading progress at stations",
+     "flag": "ACP_TURN_PROG, ACP_PSI_TOL=0.17, ACP_TURN_ALT_PROG",
+     "added": "2026-11-30",
+     "commit": "cb607f8",
+     "purpose": "Pays for reducing heading error at a station, with a tighter final tolerance; foot alternation pays only on progress.",
+     "state_main": "on in both",
+     "state_ft1": "on",
+     "evidence": "none measured alone"
+    },
+    {
+     "name": "Turn-station gate",
+     "flag": "ACP_TURN_GATE (15 deg, 8 s)",
+     "added": "2026-12-03",
+     "commit": "uncommitted (snapshot in runs_code/gaitall_tg_1gpu)",
+     "purpose": "A turn station counts only when faced within 15 degrees for 1 s; 8 s without it ends the walk as a stall.",
+     "state_main": "on in both",
+     "state_ft1": "absent",
+     "evidence": "Turns learned 3 times faster, but turn speed went 0.40 to 1.1-1.4 rad/s (TURN_CAP_ARM_SYM)"
+    },
+    {
+     "name": "Turn-rate cap",
+     "flag": "ACP_TURN_RATE_CAP (0.8 rad/s, -6)",
+     "added": "2026-12-04",
+     "commit": "uncommitted",
+     "purpose": "Charges turning faster than 0.8 rad/s at a station.",
+     "state_main": "C_tg: absent; M_gait2: on",
+     "state_ft1": "absent",
+     "evidence": "No training result yet"
+    },
+    {
+     "name": "More turn routes",
+     "flag": "ACP_GOAL_TURN_REPEAT=4",
+     "added": "2026-11-28 (before the start)",
+     "commit": "df6afbd",
+     "purpose": "Routes with an in-place turn appear 4 times as often.",
+     "state_main": "on in both",
+     "state_ft1": "on",
+     "evidence": "none measured alone"
+    }
+   ]
+  },
+  {
+   "name": "Planner and hindsight pool",
+   "items": [
+    {
+     "name": "Planner pool redesign",
+     "flag": "ACP_POOL_Q, ACP_POOL_BATCH, ACP_POOL_ARCHIVE (ROTATE 250, 15 envs per route)",
+     "added": "2026-11-30",
+     "commit": "cb607f8 / 47f360f",
+     "purpose": "The planner learns from the best successful walks per route, kept in a lasting archive, instead of any success.",
+     "state_main": "on in both",
+     "state_ft1": "on",
+     "evidence": "docs/PLANNER_POOL_DESIGN.md"
+    },
+    {
+     "name": "Count contacts on every foot-ring sphere",
+     "flag": "ACP_POOL_RING=all",
+     "added": "2026-12-01",
+     "commit": "8a769d8",
+     "purpose": "Walk quality counts anything the upper foot spheres touch, not only the toe.",
+     "state_main": "on in both",
+     "state_ft1": "on (from 23,250)",
+     "evidence": "User's one metric: obstacle contacts per handed walk"
+    },
+    {
+     "name": "Less archive in the planner's training mix",
+     "flag": "ACP_POOL_ARCH_SHARE 0.5 to 0.2",
+     "added": "2026-12-01",
+     "commit": "8a769d8",
+     "purpose": "The planner trains mostly on fresh walks instead of stale archived ones.",
+     "state_main": "0.2 in both",
+     "state_ft1": "0.2 (from about 28,000)",
+     "evidence": "none measured alone"
+    },
+    {
+     "name": "Planner feedback v2",
+     "flag": "ACP_POOL_ADMIT=age, _NEWEST, _REBAL, _ARCH_K=2, _ARCH_MAX=6e6, _QV2, _WMODE=adv",
+     "added": "2026-12-01",
+     "commit": "8a769d8",
+     "purpose": "New walks replace equal-quality old ones; a reward-aligned walk score (contacts, strikes, trips, giant steps, instability, retries) weights planner samples.",
+     "state_main": "on in both",
+     "state_ft1": "on from 29,500",
+     "evidence": "Archive turnover 1-2 % to 22 % in the test; E2 (off, with FHW off): stride 0.186 vs 0.157 m, routes 134 vs 140"
+    },
+    {
+     "name": "Per-foothold step marks",
+     "flag": "ACP_PQ3_FHW, _W_BAD=0, _W_GOOD=1, _W0_CLAUSES=stance, _LOG",
+     "added": "2026-12-02",
+     "commit": "f4664c4",
+     "purpose": "Footholds around a bad crossing (toe on face, strike, trip, giant step) get zero weight in the planner's learning.",
+     "state_main": "on in both",
+     "state_ft1": "absent",
+     "evidence": "smpf: walks no cleaner by themselves; part of E2"
+    },
+    {
+     "name": "Giant-step and stairs-down support rules",
+     "flag": "ACP_PQ_GIANT_M=0.55, ACP_PQ3_SUP_DOWN=0.75",
+     "added": "2026-12-01",
+     "commit": "f4664c4",
+     "purpose": "A step over 0.55 m, or a stairs-down landing with under 75 % of the sole on the tread, is a bad step for the planner.",
+     "state_main": "on in both",
+     "state_ft1": "giant threshold 0.40 in the v2 score",
+     "evidence": "none measured alone"
+    },
+    {
+     "name": "Stance band rule",
+     "flag": "ACP_PQ3_BAND, ACP_PQ3_BAND_M",
+     "added": "2026-12-02",
+     "commit": "f4664c4",
+     "purpose": "Marks a lift-off too close to the face as a planner fault.",
+     "state_main": "off in both",
+     "state_ft1": "absent",
+     "evidence": "smpf r3: success 0.518, walks not cleaner"
+    },
+    {
+     "name": "Grade reference walks too",
+     "flag": "ACP_PQ3_REF_MARKS",
+     "added": "2026-12-02",
+     "commit": "d5fb4e6",
+     "purpose": "Reference and harvested walks get the same step marks as goal walks.",
+     "state_main": "off in both",
+     "state_ft1": "absent",
+     "evidence": "86 % of planner samples were ungraded before it; no gain shown"
+    },
+    {
+     "name": "Close-stance rule",
+     "flag": "ACP_PQ3_CLOSE_W0",
+     "added": "2026-12-02",
+     "commit": "d5fb4e6",
+     "purpose": "A lift-off within 5 cm (later 2 cm) of the face zero-weights the step that put the foot there.",
+     "state_main": "off in both",
+     "state_ft1": "absent",
+     "evidence": "none measured alone"
+    },
+    {
+     "name": "Try the planner's second choice at bad spots",
+     "flag": "ACP_PQ3_ALT (+ _MIND, _KC)",
+     "added": "2026-12-02",
+     "commit": "2205262",
+     "purpose": "At a remembered bad spot, sometimes use the planner's second-ranked foothold.",
+     "state_main": "off in both",
+     "state_ft1": "absent",
+     "evidence": "Substituted steps clean 0.507 vs 0.512: not cleaner (LEDGER 52-53)"
+    },
+    {
+     "name": "Graded weights for landings on top",
+     "flag": "ACP_PQ3_TOP_OK, ACP_PQ3_TOP_W",
+     "added": "2026-12-02",
+     "commit": "a371317",
+     "purpose": "Planner weight 1 for a step over, 0.5 stable top landing, 0.25 edge landing.",
+     "state_main": "off in both",
+     "state_ft1": "absent",
+     "evidence": "Removed with the padded-ring design"
+    },
+    {
+     "name": "Short-step part of the walk score",
+     "flag": "ACP_PQ_SHORT (W 0.25, M 0.20)",
+     "added": "2026-12-03",
+     "commit": "72aa55c",
+     "purpose": "The planner's ranking marks down walks with many level steps under 0.20 m.",
+     "state_main": "on in both",
+     "state_ft1": "absent",
+     "evidence": "Only 0.3 % of the walk cost in the full mix (M_GAIT_STRIDE_DROP 1.4)"
+    },
+    {
+     "name": "Gait score in the planner ranking",
+     "flag": "ACP_PQ_GSTYLE",
+     "added": "2026-12-03 night",
+     "commit": "uncommitted",
+     "purpose": "Walks with a better gait score rank higher for the planner.",
+     "state_main": "C_tg: absent; M_gait2: on",
+     "state_ft1": "absent",
+     "evidence": "Ranking test separates 21,000 / 31,000 / shuffle by bucket; with the old score the pool did not rank by gait"
+    },
+    {
+     "name": "Style and strike weights in the ranking",
+     "flag": "ACP_PQ_STYLE, ACP_PQ_STRIKE_W",
+     "added": "2026-12-03",
+     "commit": "uncommitted",
+     "purpose": "Adds the AMP style and a heavier strike cost to the walk ranking.",
+     "state_main": "style off; strike weight carried in M_gait2",
+     "state_ft1": "absent",
+     "evidence": "ST_pq and ST_amp drifted the same way, so neither was the cause of the tilt and giant steps"
+    },
+    {
+     "name": "Clean-only hindsight filter",
+     "flag": "ACP_CLEAN_HINDSIGHT",
+     "added": "2026-11-27 (before the start)",
+     "commit": "a5d160b",
+     "purpose": "Only successes without side hits enter the planner's buffer.",
+     "state_main": "off",
+     "state_ft1": "off",
+     "evidence": "Turned off with the side-hit penalty"
+    },
+    {
+     "name": "Recorder sized to the longest route; thin-obstacle map",
+     "flag": "ACP_REC_MAXT=auto, ACP_GOAL_T_FAMS=all; ACP_SEEN_FOOTMAX",
+     "added": "2026-11-28; 2026-12-01",
+     "commit": "df6afbd; 8a769d8",
+     "purpose": "Keeps whole long walks for the planner; the second (built, left out) makes thin obstacles visible in the map.",
+     "state_main": "recorder on; thin-obstacle map off",
+     "state_ft1": "recorder on; thin-obstacle map off",
+     "evidence": "none measured"
+    }
+   ]
+  },
+  {
+   "name": "Training limits and optimisation",
+   "items": [
+    {
+     "name": "Gentle fine-tune limits",
+     "flag": "ACP_FT_KL=0.004, ACP_FT_CLIP=0.1, ACP_FT_ENT=0.001, ACP_FT_LR_MAX=2.5e-5, ACP_FT_PLR0=2.5e-5, ACP_FT_RAMP, ACP_FT_IT0",
+     "added": "2026-12-01",
+     "commit": "8a769d8",
+     "purpose": "Small, careful policy changes per update when fine-tuning the release.",
+     "state_main": "unset in both (stage-3 values instead)",
+     "state_ft1": "on",
+     "evidence": "Under them obstacle skills barely learned (LR pinned, strikes flat); the stride held. T_lim 0.237 m at 31,100, verdict pending"
+    },
+    {
+     "name": "Anchor to the release policy",
+     "flag": "ACP_FT_ANCHOR_W=0.1, ACP_FT_ANCHOR_CKPT",
+     "added": "2026-12-01",
+     "commit": "8a769d8",
+     "purpose": "A pull that keeps the policy close to the 23,000 release.",
+     "state_main": "0 (off) in both",
+     "state_ft1": "on (anchor distance 0.092-0.095, flat)",
+     "evidence": "Never tested alone"
+    },
+    {
+     "name": "Action-noise ceiling",
+     "flag": "ACP_FT_STD_CAP, ACP_FT_STD_MULT, _MULT_ARM, _MULT_LEG",
+     "added": "2026-12-01; variants 2026-12-02 / 03",
+     "commit": "8a769d8 / 0c25cb1 / 72aa55c",
+     "purpose": "Stops the policy's action noise from growing above the start value (or 1.6x, or 1.0x arms and 1.2x legs).",
+     "state_main": "off in both (std 0.222 to 0.240 in 250 iterations)",
+     "state_ft1": "on at 1.0x (std 0.2215 constant)",
+     "evidence": "B held its std and still shuffled, so std growth alone is not the trigger (ARMS_FLAT_STEPS G1)"
+    },
+    {
+     "name": "Learning-rate-only restart",
+     "flag": "ACP_FT_LR_MAX 1.25e-5 to 2.5e-5",
+     "added": "2026-12-01",
+     "commit": "8a769d8",
+     "purpose": "Doubled the learning-rate ceiling to cut bumps faster.",
+     "state_main": "not applicable",
+     "state_ft1": "on from 27,000",
+     "evidence": "KL 0.0015 against a 0.004 target: still barely moving"
+    },
+    {
+     "name": "Loosened limits (r9)",
+     "flag": "ACP_FT_LR_MAX=1e-4, ACP_FT_KL=0.02, ACP_FT_ENT=0.006, anchor off, ceiling off",
+     "added": "2026-12-02",
+     "commit": "0c25cb1",
+     "purpose": "Let the policy change faster so the obstacle fixes can be learned.",
+     "state_main": "not used",
+     "state_ft1": "not used",
+     "evidence": "Bumps fell, but std 0.22 to 0.50 and stride 0.314 to 0.153 m within 500 iterations (ARMS_FLAT_STEPS)"
+    },
+    {
+     "name": "Balanced limits (r10 / fix31)",
+     "flag": "ACP_FT_ENT=0.003, ACP_FT_STD_CAP=1, ACP_FT_STD_MULT=1.6",
+     "added": "2026-12-02",
+     "commit": "0c25cb1 / a371317",
+     "purpose": "Half the entropy and a noise ceiling on top of r9.",
+     "state_main": "not used",
+     "state_ft1": "not used",
+     "evidence": "fix31 still shuffled: 99 % of flat steps under 0.20 m at 32,500"
+    },
+    {
+     "name": "Paper stage-3 settings with adaptive learning rate",
+     "flag": "ACP_FT_* emptied, ACP_FT_LR0=1e-4, ACP_FT_LR0_IT",
+     "added": "2026-12-03",
+     "commit": "uncommitted (snapshot in runs_code/gaitall_tg_1gpu)",
+     "purpose": "Back to the paper's Table S6 limits (KL 0.01, entropy 0.002, clip 0.2), learning rate adapting from 1e-4.",
+     "state_main": "on in both",
+     "state_ft1": "absent",
+     "evidence": "KL reached 0.014 against 0.0015 in s3_ft1 (9 times); every run on these or looser limits lost the stride (M_GAIT_STRIDE_DROP 7)"
+    },
+    {
+     "name": "Robots per update",
+     "flag": "train arguments (envs, replay, recorder)",
+     "added": "2026-12-02 onward",
+     "commit": "-",
+     "purpose": "One-GPU runs update on 12,000 robots; s3_ft1 used 96,000 on 8 GPUs.",
+     "state_main": "C_tg 12,000; M_gait2 12,000, then 96,000 on 8 GPUs",
+     "state_ft1": "96,000",
+     "evidence": "M_gait2 on 8 GPUs fell the same (0.191 m at 31,300); E5 (36,000) eval not recorded"
+    }
+   ]
+  },
+  {
+   "name": "Curriculum, terrain and data",
+   "items": [
+    {
+     "name": "4x4 family priority",
+     "flag": "ACP_GOAL_FAM_W (4x4 families x12)",
+     "added": "2026-11-29",
+     "commit": "cb607f8",
+     "purpose": "Test runs gave 4x4 families about 70 % of goal walks.",
+     "state_main": "not used (equal shares)",
+     "state_ft1": "not used",
+     "evidence": "User 2026-11-30: revert, give every family a fair share"
+    },
+    {
+     "name": "Straight 4x4 family",
+     "flag": "logs_sq (tools/mk_logs_sq.py)",
+     "added": "2026-11-30",
+     "commit": "cb607f8",
+     "purpose": "240 square-on single-beam routes for a focused test.",
+     "state_main": "dropped",
+     "state_ft1": "dropped",
+     "evidence": "Did not carry to the robot even at 1-5 degrees off square"
+    },
+    {
+     "name": "Goal family mix",
+     "flag": "ACP_GOAL_FAM_W",
+     "added": "2026-12-01 pause; 2026-12-02 seven families; 2026-12-03 all 20",
+     "commit": "8a769d8 / f4664c4 / uncommitted",
+     "purpose": "Which terrain families the goal walks train on.",
+     "state_main": "all 20 families, equal, in both",
+     "state_ft1": "16 on; homes, street front, tight spots and corridor paused",
+     "evidence": "ST_gait31 on flat single tiles kept the stride from 31,000; the baseline's own mix is not yet tested"
+    },
+    {
+     "name": "Families skipped",
+     "flag": "data cfg (v5t onward)",
+     "added": "2026-11-30",
+     "commit": "06b1420",
+     "purpose": "Stepping stones, loose debris and gauntlet are left out; beam pile was out until run C.",
+     "state_main": "three skipped; beam pile in",
+     "state_ft1": "four skipped",
+     "evidence": "none measured"
+    },
+    {
+     "name": "Harvested release walks as references",
+     "flag": "data: harvest_release sets (v5z); removed in v5z_nh",
+     "added": "2026-11-30; removed 2026-12-03",
+     "commit": "cb607f8; 72aa55c",
+     "purpose": "Clean successful walks of the release, recorded in sim and used as extra reference motions.",
+     "state_main": "removed in both",
+     "state_ft1": "in (about half the reference weight)",
+     "evidence": "They step 0.28-0.30 m with almost no arm swing; A (with) and B (without) both shuffled"
+    },
+    {
+     "name": "Stepping-stone references dropped",
+     "flag": "data cfg ft_s3_df_v5zb_nh_ns.json",
+     "added": "2026-12-03",
+     "commit": "uncommitted",
+     "purpose": "Removes the stepping-stone captures from the reference set.",
+     "state_main": "dropped in both",
+     "state_ft1": "in",
+     "evidence": "none measured"
+    },
+    {
+     "name": "Arm clean-up in harvested clips",
+     "flag": "harvest arm fix (ACP_NO_ARMFIX to disable)",
+     "added": "2026-11-30",
+     "commit": "cb607f8",
+     "purpose": "Keeps fore-aft shoulder swing as recorded and clamps the other arm joints into our captured range.",
+     "state_main": "not applicable (harvest removed)",
+     "state_ft1": "in",
+     "evidence": "none measured"
+    },
+    {
+     "name": "Mirrored reference clips (gap found)",
+     "flag": "data only",
+     "added": "finding 2026-12-04",
+     "commit": "-",
+     "purpose": "Many stair sets have no mirrored copy, a possible source of the one-sided arm.",
+     "state_main": "unchanged (no data change made)",
+     "state_ft1": "same gap",
+     "evidence": "Only 21 % of stair weight is paired with its mirror (TURN_CAP_ARM_SYM)"
+    },
+    {
+     "name": "Gamepad-style routes",
+     "flag": "ACP_PAD_ROUTES, ACP_PAD_SIDEBACK, ACP_PAD_SHARE=0.25",
+     "added": "2026-11-30",
+     "commit": "cb607f8 / 47f360f",
+     "purpose": "A quarter of eligible goal walks follow a target 1 m ahead like the gamepad, with stop, turn, side-step and back-step phases.",
+     "state_main": "on and active in both",
+     "state_ft1": "on",
+     "evidence": "Inactive in the seven-family runs (no flat families)"
+    },
+    {
+     "name": "Route-adaptive sampling",
+     "flag": "ACP_ROUTE_ADAPT=0.3",
+     "added": "2026-11-30",
+     "commit": "cb607f8",
+     "purpose": "30 % of route picks favour routes that are failing.",
+     "state_main": "on in both",
+     "state_ft1": "on",
+     "evidence": "none measured alone"
+    },
+    {
+     "name": "Wall-station routes",
+     "flag": "tools/wall_stations.py (goal tiles v5v_ft)",
+     "added": "2026-12-01",
+     "commit": "8a769d8 (code)",
+     "purpose": "Stations 0.25-0.35 m from a tall structure, squared up, as at a button.",
+     "state_main": "left out",
+     "state_ft1": "left out",
+     "evidence": "User: 'not important right now'"
+    },
+    {
+     "name": "Apparatus training tiles",
+     "flag": "ext_app_ours and the official-layout tile (ACP_GOAL_FAM_W 8)",
+     "added": "2026-12-03",
+     "commit": "uncommitted",
+     "purpose": "Many routes over the competition apparatus, with turns, curves, stairs and gamepad-style drives.",
+     "state_main": "not in the main run (user: not until the stride is solved)",
+     "state_ft1": "absent",
+     "evidence": "C_app 35,500: routes 149/156; ramp map bug fixed afterwards (APPARATUS_TILES)"
+    },
+    {
+     "name": "Smaller reset noise and reference weights",
+     "flag": "ACP_GOAL_RESET_Q=0.05, ACP_SET_W_MULT",
+     "added": "2026-11-27 / 28 (before the start)",
+     "commit": "0650c06 / df6afbd",
+     "purpose": "Less joint noise at goal-walk resets; our captures and turn clips weighted 3 times (later baked into the data weights).",
+     "state_main": "reset noise on; multiplier cleared",
+     "state_ft1": "reset noise on; multiplier baked in",
+     "evidence": "none measured alone"
+    },
+    {
+     "name": "Late maps in training",
+     "flag": "ACP_MAP_DELAY",
+     "added": "2026-11-29",
+     "commit": "cb607f8",
+     "purpose": "Feeds the policy height maps 60-140 ms old, as on the robot.",
+     "state_main": "off",
+     "state_ft1": "off",
+     "evidence": "Never shown to help (USER_RULES 2026-11-30 late)"
+    }
+   ]
+  },
+  {
+   "name": "Simulation realism and physics",
+   "items": [
+    {
+     "name": "Sim realism config and gate",
+     "flag": "config/sim_realism.yaml, SIM_REALISM_OVERRIDE",
+     "added": "2026-11-30",
+     "commit": "06b1420",
+     "purpose": "One required settings file; training, harvest, eval and deploy sim refuse to start on a mismatch.",
+     "state_main": "on; overrides recorded for speed cap 0 and perturbation off",
+     "state_ft1": "on, no overrides",
+     "evidence": "none (guard)"
+    },
+    {
+     "name": "Every obstacle solid",
+     "flag": "SOLID_ALL import, tools/audit_solid.py (data v5t)",
+     "added": "2026-11-30",
+     "commit": "06b1420",
+     "purpose": "Obstacles are solid shapes, not height-map bumps a foot can sink into.",
+     "state_main": "on (v5zb)",
+     "state_ft1": "on (v5z)",
+     "evidence": "Audit: v5s had hundreds of height-map-only tiles, v5t 0 (LEDGER 37)"
+    },
+    {
+     "name": "Full-rotation props and more wall slots",
+     "flag": "data v5u, wall_slots 80 to 768, tools/audit_objects.py",
+     "added": "2026-11-30 to 2026-12-03",
+     "commit": "06b1420 / 8a769d8",
+     "purpose": "Tilted solids keep their tilt and no nearby object is dropped.",
+     "state_main": "on (512 slots)",
+     "state_ft1": "on (512 slots)",
+     "evidence": "Dropped objects about 4,000 to 0 (LEDGER 39)"
+    },
+    {
+     "name": "Obstacle contact as stiff as the floor",
+     "flag": "ACP_BOX_SOLREF=0.01, ACP_HF_FIX=1",
+     "added": "2026-11-30",
+     "commit": "06b1420",
+     "purpose": "Feet no longer sink 1 cm into boxes at heel strike.",
+     "state_main": "on in both",
+     "state_ft1": "on",
+     "evidence": "Clips with a foot over 1 cm into a box: 13 of 25 to 0 of 37 (LEDGER 40)"
+    },
+    {
+     "name": "Foot ring",
+     "flag": "ACP_FOOT_RING",
+     "added": "2026-11-30",
+     "commit": "06b1420",
+     "purpose": "A ring of small spheres around each foot at the real outline, so toes and sides collide like the real foot.",
+     "state_main": "on in both",
+     "state_ft1": "on",
+     "evidence": "Toe corner into a post: 3.4 cm past without it, 0.1 cm with it (LEDGER 42)"
+    },
+    {
+     "name": "Padded foot ring (training only)",
+     "flag": "ACP_RING_PAD, ACP_RING_FACE_ALL",
+     "added": "2026-12-02",
+     "commit": "a371317",
+     "purpose": "Sensor spheres 2 cm beyond the foot outline; any of them pressing on a face counts as a face contact.",
+     "state_main": "on in both",
+     "state_ft1": "off",
+     "evidence": "Padded toe-on-face 0.28 vs true 0.049 per crossing; smpf shuffled without it, so it is not needed for the shuffle"
+    },
+    {
+     "name": "Strike perturbation and early release",
+     "flag": "ACP_STRIKE_PERT, ACP_STRIKE_RELEASE (hold 0.05-0.30 s, 150-300 N)",
+     "added": "2026-11-29; ranges and release 2026-11-30",
+     "commit": "cb607f8 / 06b1420",
+     "purpose": "A foot that strikes a face is held and pushed so the sim stumbles like the real robot; lets go when the foot slides up.",
+     "state_main": "off in both since fix31",
+     "state_ft1": "on",
+     "evidence": "Old ranges gave tilt p90 30-64 deg vs real 6.9 deg, hence narrowed (LEDGER 43)"
+    },
+    {
+     "name": "Second sim-to-real randomisation round",
+     "flag": "ACP_DR2",
+     "added": "2026-11-27 (before the start)",
+     "commit": "6d0b5e2",
+     "purpose": "Sensor noise, tilt bias, gain spread, repeated targets and velocity kicks.",
+     "state_main": "on in both",
+     "state_ft1": "on",
+     "evidence": "E4 (off): routes 136/156; stride not recorded in the repo docs"
+    },
+    {
+     "name": "Riser box fix and seen-map audit",
+     "flag": "data v5z, riser_reach gate",
+     "added": "2026-12-01",
+     "commit": "8a769d8",
+     "purpose": "Removes phantom stair-riser boxes and checks that the map the planner sees matches the physics.",
+     "state_main": "on",
+     "state_ft1": "on from 29,500",
+     "evidence": "59 phantom boxes near routes on 160 stair routes before the fix"
+    },
+    {
+     "name": "Nosed 4x4",
+     "flag": "eval / deploy-sim idea",
+     "added": "2026-11-29",
+     "commit": "-",
+     "purpose": "A lip on the beam's top edge so a scuffing toe catches, as in the real world.",
+     "state_main": "not in training",
+     "state_ft1": "not in training",
+     "evidence": "First 2 cm lip test showed no falls; idea stands, superseded by the strike perturbation"
+    }
+   ]
+  },
+  {
+   "name": "Evaluation and gates",
+   "items": [
+    {
+     "name": "Reward-hacking table before any non-paper term",
+     "flag": "rule (TRACK_RULES)",
+     "added": "2026-11-14 (applied on every row since)",
+     "commit": "-",
+     "purpose": "A table must show that standing or stepping in place never pays more than attempting the obstacle.",
+     "state_main": "applied",
+     "state_ft1": "applied",
+     "evidence": "Caught swing_brush on stairs after the fact (LEDGER 34)"
+    },
+    {
+     "name": "Stop rule",
+     "flag": "window watcher",
+     "added": "2026-12-02",
+     "commit": "a371317",
+     "purpose": "Train until 90 % success or three flat 500-iteration windows.",
+     "state_main": "applied",
+     "state_ft1": "not applicable",
+     "evidence": "Stopped run C at 34,250"
+    },
+    {
+     "name": "Gait gates and stride pass mark",
+     "flag": "flat_gait.py; gs100 watcher",
+     "added": "2026-12-03 / 04",
+     "commit": "uncommitted",
+     "purpose": "Stride at least 0.28 m, cadence at most 3 per s, arm swing at least 0.15 rad at 31,500; training stride at least 0.22 m at 31,200 and 31,300.",
+     "state_main": "applied",
+     "state_ft1": "not applicable (no gait metrics logged)",
+     "evidence": "M_gait 0.203 / 0.190, M_gait2 0.202 / 0.191, L_gait 0.209"
+    },
+    {
+     "name": "Guard alerts",
+     "flag": "amp100 / gs100 watchers",
+     "added": "2026-12-03",
+     "commit": "uncommitted",
+     "purpose": "Alarm on giant steps, torso tilt and sideways speed rising over 1.5 times the baseline.",
+     "state_main": "applied",
+     "state_ft1": "absent",
+     "evidence": "Stopped C_amp and C_amp2"
+    },
+    {
+     "name": "Strict clean-step count with overlift",
+     "flag": "eval/strict_clean.py (v2)",
+     "added": "2026-12-02 / 03",
+     "commit": "a371317; v2 uncommitted",
+     "purpose": "Counts strikes, edge landings and lifting over 10 cm above what the obstacle needs.",
+     "state_main": "applied",
+     "state_ft1": "retro-scored",
+     "evidence": "docs/FINDINGS.md 2026-12-02"
+    },
+    {
+     "name": "Route and apparatus evals",
+     "flag": "161 4x4 and stair routes every 500; 300-route set; apparatus 50 seeds (course v2, then v3)",
+     "added": "2026-12-01 / 02; course fix 2026-12-03",
+     "commit": "06b1420 and later",
+     "purpose": "The regular scores for every exported checkpoint, on perfect maps first.",
+     "state_main": "applied",
+     "state_ft1": "applied",
+     "evidence": "Scores before the 2026-12-03 course fix are not comparable"
+    },
+    {
+     "name": "Deploy-sim 4x4 grading and 10-beam drive",
+     "flag": "models/acp/grade4x4.py, approach_score.py",
+     "added": "2026-11-30",
+     "commit": "cb607f8",
+     "purpose": "Grades each beam crossing in the robot's own software stack.",
+     "state_main": "exists; not yet a gate (current set 0 of 30)",
+     "state_ft1": "used for the release",
+     "evidence": "BEAM_BUMP_SIM_VS_REAL: sim reproduces the robot's bumps 30/30"
+    },
+    {
+     "name": "Frozen code per run with hash and parity checks",
+     "flag": "code hash, PARITY_MANIFEST, flags-off hash",
+     "added": "2026-11-30; parity 2026-12-03",
+     "commit": "cb607f8 / 72aa55c",
+     "purpose": "Each run uses its own frozen code copy; a new patch with its flags off must behave identically.",
+     "state_main": "applied",
+     "state_ft1": "applied",
+     "evidence": "none (guard)"
+    },
+    {
+     "name": "Perfect maps first",
+     "flag": "rule",
+     "added": "2026-12-01",
+     "commit": "-",
+     "purpose": "The 99 % goal is chased with simulator height maps before the camera student.",
+     "state_main": "applied",
+     "state_ft1": "applied",
+     "evidence": "USER_RULES 2026-12-01"
+    },
+    {
+     "name": "Contacts per handed walk as the key metric",
+     "flag": "TensorBoard key-metric run",
+     "added": "2026-12-01",
+     "commit": "0f787c9",
+     "purpose": "Obstacle contacts per walk the tracker hands the planner must go down.",
+     "state_main": "logged",
+     "state_ft1": "logged",
+     "evidence": "smpf: 2.59 contacts per walk"
+    },
+    {
+     "name": "Single-change culprit experiments",
+     "flag": "E0-E7 queue (agentic/state/exp_culprit.md)",
+     "added": "2026-12-03",
+     "commit": "uncommitted",
+     "purpose": "One change per 500-iteration run from 31,000 against run C as control.",
+     "state_main": "method",
+     "state_ft1": "not applicable",
+     "evidence": "E1 0.227, E2 0.186, E3 0.166, E6 0.172, E7 0.145 m vs control 0.157 m"
+    },
+    {
+     "name": "Eval hold-heading latch",
+     "flag": "ACP_HOLD_LATCH",
+     "added": "2026-12-03",
+     "commit": "uncommitted",
+     "purpose": "The eval keeps the arrival heading for a whole station instead of re-reading it.",
+     "state_main": "on in evals (deploy adapter unchanged)",
+     "state_ft1": "not applicable",
+     "evidence": "Extending it to stations with a heading cut successes 45 to 30 of 50: not adopted"
+    }
+   ]
+  },
+  {
+   "name": "Deployment / robot-side",
+   "items": [
+    {
+     "name": "Softer gamepad turning",
+     "flag": "node.py --turn-expo 2.0 --turn-dead 0.12 (--bearing-max 1.0)",
+     "added": "2026-12-03",
+     "commit": "uncommitted",
+     "purpose": "Makes the turn stick less sensitive.",
+     "state_main": "in the sim and in the set swapped onto the robot",
+     "state_ft1": "absent",
+     "evidence": "bearing-max 0.5 gave no turn at stair edges, so back to 1.0"
+    },
+    {
+     "name": "Side and back steps from the stick",
+     "flag": "node.py --pad-sideback",
+     "added": "2026-11-30",
+     "commit": "47f360f",
+     "purpose": "Maps sideways and backward stick to the trained side-step and back-step commands.",
+     "state_main": "off (sim and dry run first)",
+     "state_ft1": "off",
+     "evidence": "none"
+    },
+    {
+     "name": "Deploy sim matched to training",
+     "flag": "SIM_SOLID_BEAMS, SIM_STRIKE_PERT, SIM_DEPTH_LATENCY_MS=80, --assist-on-start",
+     "added": "2026-11-29",
+     "commit": "06b1420",
+     "purpose": "Gamepad sim uses solid beams, the strike bump and the measured camera delay, and starts active.",
+     "state_main": "on",
+     "state_ft1": "on",
+     "evidence": "Reproduces the robot's 4x4 bumps (BEAM_BUMP_SIM_VS_REAL)"
+    },
+    {
+     "name": "Waist camera student for the main-line pair",
+     "flag": "student c_a / c_b (DAgger, mount pitch -2.0)",
+     "added": "2026-12-03",
+     "commit": "uncommitted",
+     "purpose": "The depth-camera map maker trained against run C's 32,500 pair for the robot test.",
+     "state_main": "c_a on the robot with the C 32,500 pair",
+     "state_ft1": "earlier student against 28,000",
+     "evidence": "Robot 2026-12-03: bumped every 4x4, stalled on the ramp (ROBOT_LIVE_C_A)"
+    },
+    {
+     "name": "Robot safety rules",
+     "flag": "rule",
+     "added": "2026-11-29",
+     "commit": "b4667db",
+     "purpose": "Once limp, the robot stays limp until the operator restarts; nothing on the robot is ever started from the desktop or by an agent.",
+     "state_main": "in force",
+     "state_ft1": "in force",
+     "evidence": "none"
+    }
+   ]
+  },
+  {
+   "name": "Process rules",
+   "items": [
+    {
+     "name": "Experiment notebook",
+     "flag": "docs/EXPERIMENTS_4X4_LIFT.md",
+     "added": "2026-11-30",
+     "commit": "998c095",
+     "purpose": "Running notes of problem, evidence, methods and negative results; no ownership claims.",
+     "state_main": "kept",
+     "state_ft1": "kept",
+     "evidence": "-"
+    },
+    {
+     "name": "Ledger of every run segment",
+     "flag": "models/acp/LEDGER.md",
+     "added": "2026-11-13 (before the start)",
+     "commit": "-",
+     "purpose": "Each restart records what changed, why, and the result.",
+     "state_main": "kept through T_lim / T_pace",
+     "state_ft1": "rows 45-48",
+     "evidence": "-"
+    },
+    {
+     "name": "Ideas not from the paper go to the user first",
+     "flag": "rule",
+     "added": "2026-11-27",
+     "commit": "-",
+     "purpose": "No non-paper reward goes into a run without the user's word.",
+     "state_main": "in force (diagnostics on idle GPUs excepted and labelled)",
+     "state_ft1": "in force",
+     "evidence": "-"
+    },
+    {
+     "name": "Continuous rewards, not hard stops",
+     "flag": "rule",
+     "added": "2026-11-30",
+     "commit": "-",
+     "purpose": "Each measured failure gets a reward or penalty term instead of a hand-held gate.",
+     "state_main": "in force",
+     "state_ft1": "in force",
+     "evidence": "-"
+    },
+    {
+     "name": "Slow is fine, stalls are not",
+     "flag": "rule",
+     "added": "2026-11-30",
+     "commit": "-",
+     "purpose": "No minimum speed; standing or stepping in place at an obstacle must cost.",
+     "state_main": "in force",
+     "state_ft1": "in force",
+     "evidence": "Nothing pays pace above 0.1 m/s once the band is off (M_GAIT_STRIDE_DROP)"
+    },
+    {
+     "name": "Buffer zones and contact truth are privileged",
+     "flag": "rule",
+     "added": "2026-11-29",
+     "commit": "-",
+     "purpose": "They are used in rewards, the critic and evals, never as a model input.",
+     "state_main": "in force",
+     "state_ft1": "in force",
+     "evidence": "-"
+    },
+    {
+     "name": "Face contacts outrank overlift",
+     "flag": "rule",
+     "added": "2026-12-03",
+     "commit": "-",
+     "purpose": "Never weaken the ring or face penalty to reduce high steps.",
+     "state_main": "in force (E3 and T_pace are diagnostics only)",
+     "state_ft1": "not applicable",
+     "evidence": "-"
+    },
+    {
+     "name": "One code folder per run, features as default-off patches",
+     "flag": "rule; models/acp/runs_code snapshots",
+     "added": "2026-12-02",
+     "commit": "f4664c4 onward",
+     "purpose": "Avoids out-of-sync code copies; snapshots go to the repo.",
+     "state_main": "followed on the shared filesystem; C_tg and later not committed",
+     "state_ft1": "baseline code committed (8a769d8)",
+     "evidence": "-"
+    },
+    {
+     "name": "Restart from the 31,000 baseline, with backups",
+     "flag": "rule",
+     "added": "2026-12-02",
+     "commit": "8a769d8",
+     "purpose": "New fix bundles start from checkpoint 31,000; earlier checkpoints are backed up first.",
+     "state_main": "M_gait2 from 31,000; C_tg from C 34,000",
+     "state_ft1": "produced the baseline",
+     "evidence": "Restarts copy only the checkpoint: self-adjusting weights, planner archive and replay start empty"
+    },
+    {
+     "name": "Quick tests on one tile type; check training limits first",
+     "flag": "rules",
+     "added": "2026-12-03 / 04",
+     "commit": "-",
+     "purpose": "Smoke a change on corridor or single beams; when behaviour is lost, diff the limits against the run that kept it.",
+     "state_main": "in force",
+     "state_ft1": "not applicable",
+     "evidence": "Led to T_lim"
+    },
+    {
+     "name": "Metrics must not mislead; stability multiplier stays off",
+     "flag": "rules",
+     "added": "2026-12-03",
+     "commit": "-",
+     "purpose": "A metric must move the right way and say what it averages over; ACP_STABLE_MULT=0 in every run from now on.",
+     "state_main": "in force",
+     "state_ft1": "not applicable",
+     "evidence": "Stride mean of about 2 m was a bookkeeping bug (fixed by ACP_GAIT_SMAX)"
+    }
+   ]
+  }
+ ],
+ "shortlist": [
+  {
+   "name": "Learning limits as a bundle (target KL 0.004 to 0.01, learning-rate ceiling 2.5e-5 removed, clip 0.1 to 0.2, entropy 0.001 to 0.002)",
+   "why": "The only group that separates every run that kept the stride (s3_ft1, smpf r1-r8) from every run that lost it; the policy now moves about 9 times more per update. Against it: ST_gait31 kept 0.246 m from 31,000 under the loose limits on flat single tiles.",
+   "tested": "T_lim running (0.237 m at 31,100; verdict at 31,200 / 31,300 not yet recorded). The members have not been tested one by one."
+  },
+  {
+   "name": "Anchor to the release policy removed (ACP_FT_ANCHOR_W 0.1 to 0)",
+   "why": "In s3_ft1 a constant pull held the policy near the 23,000 release, which steps 0.39 m; no reward term prefers a normal stride, so the anchor may have been what held it.",
+   "tested": "Untested alone (only inside T_lim's bundle)."
+  },
+  {
+   "name": "Speed band and 0.5 m/s cap switched off (ACP_SPEED_BAND 1 to 0, ACP_VMAX_CAP 0.5 to 0)",
+   "why": "In s3_ft1 progress paid fully only from 0.3 m/s; in C_tg and M_gait2 it pays the same from 0.1 m/s, so slowing down with shorter steps costs nothing.",
+   "tested": "Only the off direction: E7 gave 0.145 m at 0.28 m/s (slower, not longer). The band on with the stability multiplier off and M_gait2's flags from 31,000 is not run; E1 (band on, multiplier off) is the best single result, 0.227 m at 31,500."
+  },
+  {
+   "name": "Goal family mix and data (16 families to all 20; homes, street front, tight spots and corridor added; beam pile in)",
+   "why": "The stride held from 31,000 on flat single tiles with the same loose limits (ST_gait31), and level walking is only 7-10 % of goal steps in the full mix, mostly short pieces between obstacles.",
+   "tested": "Untested: the baseline's own 16-family mix from 31,000 is queued next on the night ledger."
+  },
+  {
+   "name": "Slow-near-obstacles penalty together with the padded foot ring (pace_near_obstacle; ACP_RING_PAD, ACP_RING_FACE_ALL)",
+   "why": "The pace term pays the slow-down 1.26 / s on 90 % of goal steps; the padded ring makes every foot part 2 cm bigger and counts heel and side contacts, raising the price of normal steps near faces.",
+   "tested": "T_pace running (pace term off: 0.234 m at 31,100). The ring is untested alone from 31,000; smpf r9 shuffled without it, and E3 zeroed only the reward, not the planner's marks through the ring."
+  },
+  {
+   "name": "Learning-rate jump and no critic warm-up at the restart (ACP_FT_LR0 1e-4 on a checkpoint holding 2.5e-5)",
+   "why": "Every restart changes the reward set and quadruples the learning rate in the first iteration; the stride falls in the first 300 iterations.",
+   "tested": "Untested alone (T_lim removes the jump along with everything else). No restart of 31,000 on s3_ft1's exact code and flags has been run as a control."
+  },
+  {
+   "name": "Planner pool and replay start empty, planner learning rate 2.5e-5 to 1e-4",
+   "why": "The planner relearns from the new policy's own walks; in fix31 the planned stride followed the shuffle down (0.30 to 0.17-0.20 m), which then asks for short steps.",
+   "tested": "Untested. E2 switched the walk score and step marks off (0.186 vs 0.157 m, a small gain), not the empty start."
+  },
+  {
+   "name": "Stand-back approach terms removed (stance_near_face, planned_near_face, liftoff_distance to weight 0)",
+   "why": "In s3_ft1 these rewarded lifting off 15-30 cm before a face, which favours a long crossing step; they have been off since fix31.",
+   "tested": "Untested alone. smpf r9 kept them and still shuffled, so unlikely to be the main cause."
+  },
+  {
+   "name": "Strike perturbation off (ACP_STRIKE_PERT 1 to 0)",
+   "why": "With it on, shuffling a toe into a face caused a real stumble; off since fix31, so short steps up to the face are cheaper.",
+   "tested": "Untested alone from 31,000. smpf r9 had it on and shuffled, so unlikely."
+  },
+  {
+   "name": "Harvested release walks removed from the references",
+   "why": "They were half the reference weight and step 0.28-0.30 m; removing them removes a pull toward that stride.",
+   "tested": "Indirectly: run A kept them and shuffled like B, which dropped them."
+  },
+  {
+   "name": "Stability multiplier (ACP_STABLE_MULT)",
+   "why": "It paid the shuffle about +10.8 / s.",
+   "tested": "E1: off gives 0.227 vs 0.157 m at 31,500, a partial effect. Off in C_tg and M_gait2, which still lose the stride."
+  },
+  {
+   "name": "Planner hindsight score and step marks (ACP_POOL_QV2, ACP_PQ3_FHW)",
+   "why": "The planner's ranking marks down giant steps and instability.",
+   "tested": "E2: 0.186 vs 0.157 m, routes 134 vs 140; a small effect."
+  },
+  {
+   "name": "Face-contact penalty",
+   "why": "Its price doubles in the window where the stride falls.",
+   "tested": "E3 (weight 0): 0.166 vs 0.157 m, not the driver. L_gait (price held at the baseline cap): 0.209 m at 31,200, not the cause."
+  },
+  {
+   "name": "Arm style term, second randomisation round, robots per update",
+   "why": "Other differences from the release.",
+   "tested": "E6 arm style off: 0.172 m. E4 (ACP_DR2 off): routes 136/156, stride not recorded in the repo docs. E5 36,000 robots: eval not recorded; M_gait2 on 96,000 robots fell the same (0.191 m)."
+  },
+  {
+   "name": "Gait rewards themselves (stride reward, gait score and its fix, AMP, flat time limits, noise ceiling)",
+   "why": "Added to hold or restore the stride.",
+   "tested": "All failed on the full mix: B 0.152 m, M_gait 0.190, M_gait2 0.191, U_gait 0.138 (no unlearning), AMP routes 93-96 of 156, ST_time no change, B's noise ceiling held std but not the stride. Stride weight 40 with the speed band gave giant, tilted steps."
+  }
+ ]
+}

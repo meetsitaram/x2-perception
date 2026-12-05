@@ -51,7 +51,7 @@ for s, name in enumerate(d["set_names"]):
         c = int(uniq[w])
         boxes = data.terrain.boxes[c]
         b = boxes[boxes[:, 4] > 0]
-        halves = data.terrain.half[boxes[:, 4] > 0]
+        halves = data.terrain.bhalf[c][boxes[:, 4] > 0]
         tops = sorted(set(round(float(z + h[2]), 3) for z, h in zip(b[:, 2], halves)))
         rises = [round(tops[i + 1] - tops[i], 3) for i in range(len(tops) - 1)]
         depth = sorted(set(round(float(2 * h[0]), 3) for h in halves))

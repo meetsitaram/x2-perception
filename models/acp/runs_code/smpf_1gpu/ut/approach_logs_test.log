@@ -1,0 +1,11 @@
+overall speed near face (clutter out)              PASS (got 0.5, want 0.5)
+overall pace mean                                  PASS (got 0.5, want 0.5)
+overall over 0.40 share                            PASS (got 0.8, want 0.8)
+overall over 0.50 share                            PASS (got 0.4, want 0.4)
+overall stance-gap rate lead                       PASS (got 0.2, want 0.2)
+overall stance-gap rate trail                      PASS (got 0.6, want 0.6)
+overall face-before-lift trail                     PASS (got 0.3, want 0.3)
+per family: cluttered speed                        PASS (got 0.3, want 0.3)
+per family: beams trail crossings                  PASS (got 10, want 10)
+empty family not logged; table zeroed              PASS
+ALL PASS

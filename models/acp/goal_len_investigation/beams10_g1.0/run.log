@@ -1,0 +1,8 @@
+[1/3] scene 'beams10' (cached: /home/stickbot/projects/x2-perception/.claude/worktrees/funny-edison-4f12a2/deploy/hiking/sim/scenes/beams10; delete it to rebuild)
+[2/3] container: bridge + depth + deploy (logs /home/stickbot/projects/x2-perception/.claude/worktrees/funny-edison-4f12a2/deploy/hiking/logs/20261129_212551)
+  bridge  [INFO] [1796016357.159428126] [x2_mujoco_ros_bridge]: [bridge:head] joint name validation OK (2 joints).
+  depth   [INFO] [1796016356.796305533] [x2_acp_sim_depth]: scene /home/stickbot/projects/x2-perception/.claude/worktrees/funny-edison-4f12a2/deploy/hiking/sim/
+  deploy  [INFO] [1796016360.127984793] [x2_acp_deploy]: ASSIST cmd +0.00 +0.00 +0.00  step p50 0.4 p99 0.6 ms  depth age 25 ms  |a|max 0.0  clipped 0
+[3/3] scripted pad: deploy/hiking/sim/pad_scripts/beams10_up_walk.txt
+state  cmd vx vy wz              s  dist m   v m/s   wz r/s   zmin
+final pelvis z 0.077, xy (27.81, -0.53)

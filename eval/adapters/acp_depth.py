@@ -14,6 +14,10 @@ adapter hands ACP a wrapped view whose height_scan
   ACPD_MODE=track_err: true scans, the tracker's gets ACPD_NOISE (sigma per step) and ACPD_OFFSET (+- per episode), metres;
   ACPD_MODE=dagger   ACP acts on the student's estimate while the true scans and the depth are recorded (DAgger data:
                      the states the student's own maps lead to, labelled with the truth);
+  ACPD_MODE=flat / flat_plan / flat_track: true scans replaced by bare floor for both maps / the planner's / the tracker's
+  (the obstacle stays in the physics): what the pair does when it cannot see it.
+  ACPD_MODE=shadow  true scans drive ACP (the walk is the same whatever the student); the student (ACPD_STUDENT) runs beside it
+  on the camera of ACPD_CAM_MOUNT and both maps are saved per episode to ACPD_SHADOW: students compared on identical walks.
   ACPD_MODE=noback   true scans except the planner cells more than 0.2 m behind, which copy the row at x = -0.2 (a
                      sensitivity test: how much ACP uses the map behind it).
 
@@ -35,6 +39,23 @@ ACPD_DEPTH_NOISE=1: the training's D435-like noise on the camera frames in the l
 ACPD_ANCHOR=1 (student modes): shift the estimate so the map under the lower foot equals that sole's height (leg kinematics).
 ACPD_EXTRA=<dir>: also write per episode the maps ACP was given (student or truth) and its planned landings, for the
 renders' ACP overlay (eval/overlays.py ACPOverlay: plan_xy / plan_h, scan_xy / scan_h, tgt_w, occ, t).
+
+What the student is told about the camera, and what it is not (2026-11-29, one convention):
+  KNOWN (in cam_T): ACPD_CAM_PITCH / ACPD_CAM_ROLL and their per-episode spread ACPD_CAM_SPREAD. cam_T is built from the body
+  pose and this offset, exactly as the robot's --cam-pitch / --cam-roll calibration enters deploy/acp/acp_deploy/core.cam_T.
+  The spread was therefore always a known pose, never noise. Students from 2026-11-29 on use a narrow spread around the
+  measured mount (waist -2.0 / 0.0, chest +8.25 / -3.5) instead of the default 8 / 4 (user: the wide tilt may teach bad habits).
+  HIDDEN (not in cam_T): ACPD_CAM_DR="pos_cm,rpy_deg,fov_deg" (default "0,0,0" = off; SSR's values are 1,1,1): per episode the
+  rendered camera is moved by uniform +- pos_cm on each axis (mount body frame), turned by +- rpy_deg in roll, pitch and yaw
+  (camera frame, after the known offset) and its horizontal and vertical field of view changed by +- fov_deg each, while cam_T
+  and the student's own ray table keep the nominal values: the calibration error of the real mount. Saved per episode as
+  cam_dr (8,) = position m (3), roll / pitch / yaw deg (3), field of view h / v deg (2).
+ACPD_CAM_DELAY_MS="80" or "60-120" (default 0): camera latency. Each frame reaches the student that many ms after it was
+  taken (whole control steps of 20 ms; a range is drawn per episode from the 20 ms steps inside it: 60-120 -> 60 / 80 / 100 /
+  120). The student runs when the frame arrives, with the proprioception and cam_T of THAT moment (as the robot does) and must
+  output the current maps. Frames are still taken at 25 Hz; the 5 % repeated frame of ACPD_DEPTH_NOISE stays. In record /
+  dagger the episode file pairs each arrived (old) frame with the labels, proprioception and cam_T at its arrival, and
+  carries delay_ms. Not to be confused with ACPD_DELAY_STEPS, which delays the maps given to ACP whatever made them.
 """
 from __future__ import annotations
 
@@ -71,6 +92,11 @@ def _rot_y(deg):
     return np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]])
 
 
+def _rot_z(deg):
+    a = math.radians(deg)
+    return np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]])
+
+
 def _rot_x(deg):
     a = math.radians(deg)
     return np.array([[1, 0, 0], [0, math.cos(a), -math.sin(a)], [0, math.sin(a), math.cos(a)]])
@@ -81,11 +107,7 @@ class ChestCam:
 
     def __init__(self, m, W, H):
         self.m, self.W, self.H = m, W, H
-        fx, fy = W / 2 / math.tan(math.radians(HFOV / 2)), H / 2 / math.tan(math.radians(VFOV / 2))
-        u, v = np.meshgrid(np.arange(W) + 0.5, np.arange(H) + 0.5)
-        r = np.stack([np.ones_like(u), -(u - W / 2) / fx, -(v - H / 2) / fy], -1).reshape(-1, 3)
-        self.rays = r / np.linalg.norm(r, axis=1, keepdims=True)
-        self.xcos = self.rays[:, 0]                         # z-depth = distance * cos(angle to the optical axis)
+        self.set_hidden()
         self.body = m.body(CAM_BODY).id
         self.gg = np.zeros(6, np.uint8)
         self.gg[1] = self.gg[2] = self.gg[4] = self.gg[5] = 1   # robot visual geoms, terrain, walls (eval/x2.py groups)
@@ -95,7 +117,25 @@ class ChestCam:
         self.set_offset(0.0, 0.0)
 
     def set_offset(self, pitch, roll):
-        self.R_off = _rot_y(CAM_DOWN + pitch) @ _rot_x(roll)    # torso -> camera
+        self.R_off = _rot_y(CAM_DOWN + pitch) @ _rot_x(roll)    # torso -> camera (KNOWN to the student: in cam_T)
+
+    def set_hidden(self, dpos=(0.0, 0.0, 0.0), rpy=(0.0, 0.0, 0.0), dfov=(0.0, 0.0)):
+        """ACPD_CAM_DR: where the rendered camera really is, against what cam_T reports (position m in the mount body's frame,
+        roll / pitch / yaw deg in the camera frame, field of view deg)."""
+        W, H = self.W, self.H
+        self.d_pos = np.asarray(dpos, float)
+        self.R_dr = _rot_z(rpy[2]) @ _rot_y(rpy[1]) @ _rot_x(rpy[0])
+        self.fov = (HFOV + dfov[0], VFOV + dfov[1])
+        fx, fy = W / 2 / math.tan(math.radians(self.fov[0] / 2)), H / 2 / math.tan(math.radians(self.fov[1] / 2))
+        u, v = np.meshgrid(np.arange(W) + 0.5, np.arange(H) + 0.5)
+        r = np.stack([np.ones_like(u), -(u - W / 2) / fx, -(v - H / 2) / fy], -1).reshape(-1, 3)
+        self.rays = r / np.linalg.norm(r, axis=1, keepdims=True)
+        self.xcos = self.rays[:, 0]                         # z-depth = distance * cos(angle to the optical axis)
+
+    def pose(self, d):
+        """The rendered camera: position and rotation (camera -> world), hidden offsets included."""
+        Rb = d.xmat[self.body].reshape(3, 3)
+        return d.xpos[self.body] + Rb @ (CAM_POS + self.d_pos), Rb @ self.R_off @ self.R_dr
 
     def render(self, d):
         if os.environ.get("ACPD_RENDER_CHECK"):                 # both, for the check of the GPU path (saved every 25th frame)
@@ -104,8 +144,8 @@ class ChestCam:
             self._k = getattr(self, "_k", 0) + 1
             if self._k % 25 == 0:
                 import pathlib
-                Rb = d.xmat[self.body].reshape(3, 3); p = d.xpos[self.body] + Rb @ CAM_POS
-                dirs = np.ascontiguousarray(self.rays @ (Rb @ self.R_off).T)
+                p, Rc = self.pose(d)
+                dirs = np.ascontiguousarray(self.rays @ Rc.T)
                 mujoco.mj_multiRay(self.m, d, p, dirs.ravel(), self.gg, 1, -1, self.gid, self.dist, None, len(dirs), 6.0)
                 ray = np.where(self.gid >= 0, self.dist * self.xcos, 0.0).reshape(self.H, self.W)
                 out = pathlib.Path(os.environ["ACPD_RENDER_CHECK"]); out.mkdir(parents=True, exist_ok=True)
@@ -113,9 +153,8 @@ class ChestCam:
             return g
         if RENDER_GPU:
             return self.render_gpu(d)
-        Rb = d.xmat[self.body].reshape(3, 3)
-        p = d.xpos[self.body] + Rb @ CAM_POS
-        dirs = np.ascontiguousarray(self.rays @ (Rb @ self.R_off).T)
+        p, Rc = self.pose(d)
+        dirs = np.ascontiguousarray(self.rays @ Rc.T)
         mujoco.mj_multiRay(self.m, d, p, dirs.ravel(), self.gg, 1, -1, self.gid, self.dist, None, len(dirs), 6.0)
         z = np.where(self.gid >= 0, self.dist * self.xcos, 0.0)
         return z.reshape(self.H, self.W)
@@ -135,9 +174,7 @@ class ChestCam:
             for g in range(6):
                 self._opt.geomgroup[g] = int(self.gg[g])
             self._cam = mujoco.MjvCamera()
-        Rb = d.xmat[self.body].reshape(3, 3)
-        p = d.xpos[self.body] + Rb @ CAM_POS
-        Rc = Rb @ self.R_off
+        p, Rc = self.pose(d)
         r = self._r
         r.update_scene(d, camera=self._cam, scene_option=self._opt)
         sc = r.scene
@@ -145,8 +182,8 @@ class ChestCam:
         near, far = self.m.vis.map.znear * self.m.stat.extent, self.m.vis.map.zfar * self.m.stat.extent   # the renderer linearises with these
         for c in sc.camera:
             c.pos[:] = p; c.forward[:] = Rc[:, 0]; c.up[:] = Rc[:, 2]
-            c.frustum_center = 0.0; c.frustum_width = near * math.tan(math.radians(HFOV / 2))
-            c.frustum_bottom = -near * math.tan(math.radians(VFOV / 2)); c.frustum_top = near * math.tan(math.radians(VFOV / 2))
+            c.frustum_center = 0.0; c.frustum_width = near * math.tan(math.radians(self.fov[0] / 2))
+            c.frustum_bottom = -near * math.tan(math.radians(self.fov[1] / 2)); c.frustum_top = near * math.tan(math.radians(self.fov[1] / 2))
             c.frustum_near, c.frustum_far = near, far
         z = r.render().astype(np.float64)
         return np.where((z > near) & (z < 6.0), z, 0.0)
@@ -162,6 +199,20 @@ class _View:
         return getattr(self._v, k)
 
     def height_scan(self, xy, *a, **k):
+        """ACPD_DELAY_STEPS=k (2026-11-29): both maps arrive k control steps (20 ms each) late, as heights relative to the root at
+        the time they were taken: the robot-frame picture is stale by k steps, as with camera + student latency on the robot."""
+        h = self._height_scan(xy, *a, **k)
+        o, n = self._o, len(xy)
+        d = int(os.environ.get("ACPD_DELAY_STEPS", "0"))
+        if d <= 0 or n not in (len(PLAN_SCAN), len(SCAN)):
+            return h
+        buf = o.__dict__.setdefault("_delay", {}).setdefault(n, [])
+        buf.append(np.asarray(h, float) - o.root_z)
+        if len(buf) > d + 1:
+            buf.pop(0)
+        return buf[0] + o.root_z
+
+    def _height_scan(self, xy, *a, **k):
         n = len(xy)
         o = self._o
         use = {"student": (len(PLAN_SCAN), len(SCAN)), "student_plan": (len(PLAN_SCAN),), "student_track": (len(SCAN),)}
@@ -178,6 +229,10 @@ class _View:
             # true scans; the tracker's 9 x 7 gets controlled errors: per-step noise ACPD_NOISE (m, sigma) and a per-episode
             # offset ACPD_OFFSET (m, drawn +-): which error kind costs the tracker? (2026-11-16: student tracker scan -> 48 %)
             return np.asarray(h, float) + o.ep_offset + o.rng.normal(0.0, o.noise, n)
+        # flat / flat_plan / flat_track (2026-11-29): the terrain stays in the physics but the planner's and / or the tracker's
+        # map shows bare floor (height 0): does the pair lift over a 4x4 because of its maps, or only after touching it?
+        if (o.mode in ("flat", "flat_plan") and n == len(PLAN_SCAN)) or (o.mode in ("flat", "flat_track") and n == len(SCAN)):
+            h = np.zeros(n)
         if n in (len(PLAN_SCAN), len(SCAN)):
             o.given[n] = (np.asarray(xy, float)[:, :2], np.asarray(h, float))
         if o.mode == "noback" and n == len(PLAN_SCAN):
@@ -199,6 +254,10 @@ class ACPDepth(ACPHandover):
         self.cam_c = (float(os.environ.get("ACPD_CAM_PITCH", CAM_CENTRE[0])), float(os.environ.get("ACPD_CAM_ROLL", CAM_CENTRE[1])))
         self.cam_s = tuple(float(v) for v in os.environ.get("ACPD_CAM_SPREAD", "8,4").split(","))
         self.cam, self.k, self.ep, self.buf = None, 0, 0, None
+        self.cam_dr_s = tuple(float(v) for v in os.environ.get("ACPD_CAM_DR", "0,0,0").split(","))   # hidden: pos cm, rpy deg, fov deg
+        dl = [float(v) for v in os.environ.get("ACPD_CAM_DELAY_MS", "0").split("-")]
+        self.delay_rng = (int(round(dl[0] / 20.0)), int(round(dl[-1] / 20.0)))    # control steps (20 ms), per episode
+        self.delay, self.fq, self.cam_dr = self.delay_rng[0], [], np.zeros(8, np.float32)
         self.true, self.est, self.root_z, self.given = {}, None, 0.0, {}
         self.anchor = os.environ.get("ACPD_ANCHOR", "0") == "1"   # foot-anchored map (_anchor)
         self.depth_noise = os.environ.get("ACPD_DEPTH_NOISE", "0") == "1"   # D435-like noise on the camera in the loop (_d435)
@@ -211,7 +270,12 @@ class ACPDepth(ACPHandover):
         if self.extra_dir:
             atexit.register(self._flush_extra)
         self.student = None
-        if self.mode in ("student", "student_plan", "student_track", "dagger"):
+        if self.mode == "shadow":                            # truth drives ACP; the student runs beside it and both maps are saved
+            self.shadow_dir = os.environ["ACPD_SHADOW"]
+            os.makedirs(self.shadow_dir, exist_ok=True)
+            self.sbuf, self.sep = [], 0
+            atexit.register(self._flush_shadow)
+        if self.mode in ("student", "student_plan", "student_track", "dagger", "shadow"):
             import torch
             self.student = torch.jit.load(os.environ["ACPD_STUDENT"], map_location="cpu").eval()
             self.kind = os.environ.get("ACPD_STUDENT_KIND") or ("fine" if hasattr(self.student, "g_plan") else "grid")
@@ -223,6 +287,9 @@ class ACPDepth(ACPHandover):
             "recorded" if self.mode == "record" else "from the depth student", W, H) if hasattr(self, "observes") else ""
 
     def reset(self, view, rng):
+        self._delay = {}                                 # ACPD_DELAY_STEPS buffers: per episode
+        if getattr(self, "sbuf", None) is not None:
+            self._flush_shadow()
         self._flush()
         self._flush_extra()
         if self.cam is None or self.cam.m is not view.m:
@@ -243,6 +310,15 @@ class ACPDepth(ACPHandover):
         self.patches = [(int(ri(0, H_ - 12)), int(ri(0, W_ - 16)), int(ri(3, 12)), int(ri(3, 16))) for _ in range(int(ri(0, 3)))]
         self.cam_off = (self.cam_c[0] + rng.uniform(-1, 1) * self.cam_s[0], self.cam_c[1] + rng.uniform(-1, 1) * self.cam_s[1])
         self.cam.set_offset(*self.cam_off)
+        if any(self.cam_dr_s):                           # drawn only when asked for: the other switches keep their random stream
+            sp, sr, sf = self.cam_dr_s
+            self.cam_dr = np.concatenate((rng.uniform(-1, 1, 3) * sp * 0.01, rng.uniform(-1, 1, 3) * sr, rng.uniform(-1, 1, 2) * sf)).astype(np.float32)
+            self.cam.set_hidden(self.cam_dr[:3], self.cam_dr[3:6], self.cam_dr[6:8])
+        else:
+            self.cam.set_hidden()
+        lo, hi = self.delay_rng
+        self.delay = lo if hi <= lo else int(lo + int(rng.uniform(0, 1) * (hi - lo + 1) * 0.999999))
+        self.fq = []
         self.k, self.ep = 0, self.ep + 1
         self.buf = dict(depth=[], prop=[], scan_plan=[], scan_track=[], root=[], plan_hist=[], goal=[], targets=[], cam_T=[], fine=[]) if self.mode in ("record", "dagger") else None
         self.est, self.h = None, None
@@ -253,14 +329,23 @@ class ACPDepth(ACPHandover):
         self.root_z = float(p[2])
         cam_step = self.k % 2 == 0                         # 25 Hz camera
         self.prop_now = self._proprio(view)                # ang vel, gravity, q - q0, qd, last action (ACP's own terms)
-        if cam_step and self.mode in ("record", "student", "student_plan", "student_track", "dagger"):     # noback: no camera
+        if cam_step and self.mode in ("record", "student", "student_plan", "student_track", "dagger", "shadow"):     # noback: no camera
             z = z_clean = self.cam.render(view.d)
             if self.depth_noise:
                 z = self._d435(z)                          # the student sees the noisy frame; the recorder keeps the clean one
+            self.fq.append((self.k, z, z_clean))
+        cam_step = False                                   # from here on: "a frame arrived at this step" (ACPD_CAM_DELAY_MS later)
+        if self.fq and self.fq[0][0] + self.delay <= self.k:
+            _, z, z_clean = self.fq.pop(0)
+            cam_step = True
             if self.mode != "record":
-                self._estimate(z, view)
+                self._estimate(z, view)                    # the old frame with the proprioception and cam_T of now
         self.true, self.given = {}, {}
-        if self.hold_fix and cmd.hold and cmd.target_heading is None and cmd.dist < 0.15:
+        # 2026-12-03: with ACP_HOLD_LATCH=1 (default) the shared ACP adapter latches the hold heading for the whole station
+        # (eval/adapters/acp.py); this older copy would clear it whenever the robot drifts over 0.15 m, so it only runs with the latch off.
+        if os.environ.get("ACP_HOLD_LATCH", "1") != "0":      # 1 or 2 (2026-12-04: 2, opt-in, also latches stations with a heading)
+            pass
+        elif self.hold_fix and cmd.hold and cmd.target_heading is None and cmd.dist < 0.15:
             # holding on a waypoint with no heading: the eval adapter turns to the bearing of the point, which swings wildly once
             # the robot stands on it (it span 200-490 deg at the end of the ladder courses, 2026-11-16): keep the arrival heading
             if self.hold_yaw is None:
@@ -269,6 +354,10 @@ class ACPDepth(ACPHandover):
         else:
             self.hold_yaw = None
         a = super().act(_View(view, self), cmd)
+        if self.mode == "shadow" and len(self.true) == 2 and getattr(self, "est", None) is not None:
+            self.sbuf.append(np.concatenate(([float(view.d.time), p[0], p[1], math.atan2(R[1, 0], R[0, 0])],
+                                             self.est[len(PLAN_SCAN)], self.true[len(PLAN_SCAN)],
+                                             self.est[len(SCAN)], self.true[len(SCAN)])).astype(np.float32))
         if self.extra_dir and len(self.given) == 2:        # what ACP was given (student or truth), for eval/overlays.ACPOverlay
             last = getattr(self.contacts, "last", None) or {}
             tg = np.asarray(last.get("targets", np.zeros((9, 3))), float).reshape(-1, 3)
@@ -305,6 +394,12 @@ class ACPDepth(ACPHandover):
             b["targets"].append(np.asarray(last.get("targets", np.zeros((9, 3))), np.float32).reshape(9, 3))
         self.k += 1
         return a
+
+    def _flush_shadow(self):
+        if getattr(self, "sbuf", None):
+            self.sep += 1
+            np.save(os.path.join(self.shadow_dir, "ep%04d.npy" % self.sep), np.stack(self.sbuf))   # t, x, y, yaw, est plan 187, true plan 187, est track 63, true track 63
+        self.sbuf = []
 
     def _estimate(self, z, view):
         import torch
@@ -392,5 +487,6 @@ class ACPDepth(ACPHandover):
         # names collided across courses and 2/3 of data_v1 was overwritten)
         name = os.path.join(self.out, "%d_%d_%04d.npz" % (os.getpid(), int(time.time() * 1e3) % 10 ** 9, self.ep))
         np.savez_compressed(name, **{k: np.stack(v) for k, v in b.items()}, cam=np.array(self.cam_off, np.float32),
+                            cam_dr=self.cam_dr, delay_ms=np.float32(20.0 * self.delay),
                             res=np.array(self.res), meta=json.dumps(dict(t=time.time(), steps=len(b["depth"]))))
         self.buf = dict(depth=[], prop=[], scan_plan=[], scan_track=[], root=[], plan_hist=[], goal=[], targets=[])

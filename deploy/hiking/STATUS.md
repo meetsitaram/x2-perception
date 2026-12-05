@@ -34,6 +34,23 @@ edge to edge; y=0: Hiking types row 2 slope_up, stairs_up, platform_up, gap; y=+
 y=-8: ext single 4x4, wedges, stairs up, our apparatus. Height field in 2 m chunks (one big field cost 80-230 ms per depth
 frame). Also `flat` and any course name (hik_<type>_L<row>, ext_*, apparatus:eval).
 
+### park_all_v2: the eval's apparatus ours_v2 in the park (2026-12-03, not yet live)
+- User (2026-12-03): "the spiky artifacts from height maps at station 3 are not fixed"; also stuck at station 4, and a grey copy of the
+  stair flight beside the wooden treads. Cause: park_all's apparatus is `apparatus:eval` from `models/acp_depth/runs/park_app/eval`
+  (the old CAD-export raster). Its post / bracket / panel tops under 0.5 m became grey concrete riser boxes (eval/solid_course.py),
+  2-16 cm wide and up to 0.43 m tall, 0.5-1.0 m from stations 1-4 (52 thin ones over the apparatus), drawn and colliding beside the
+  CAD meshes; on the stairs 5 such boxes sit 0.19 m over the CAD treads (the grey strip). Height field itself: 0 single-cell spikes.
+- Fix (make_scene.py): every park's apparatus is `PARK_ALL_APP` (default `apparatus:ours_v2`, read from eval/data/apparatus whatever
+  PA_APPARATUS_DIR says); a scene with ours_v2 forces APPARATUS_MODEL=eval (the park_app CAD is the other apparatus); ours_v2's deck
+  pieces and solids are plywood (terrain-park texture), walls cedar. Scene names: park_all_v2 (always ours_v2), park_all_v1 (old).
+  spawn_page.py labels the tile "APPARATUS (ours_v2)". The cached scenes/park_all is untouched (the running sim's files).
+- Checks on scenes/park_all_v2: sim realism scene gate ok; apparatus height field max 0.19 m above the deck (was 1.12), 0 cells > 5 cm
+  above all neighbours, 0 thin concrete boxes (was 52), stair + landing: 0 doubled treads (was 5). Stills, before | after:
+  logs/stills_park_all_v2_20261203/*_before_after.png (st1-st5, stairs_top / from_below / from_landing; st6, st7 after only).
+- Not the same apparatus: ours_v2 is the organisers' CAD (7 station regions, crossing ramps, no valve / button panels of ours).
+- Restart (coordinator, on the user's go): `sed -i 's/--scene park_all /--scene park_all_v2 /; s/scene=park_all /scene=park_all_v2 /'
+  logs/acp_pad_sim.sh && systemctl --user restart acp-pad-sim`; spawn page: run spawn_page.py with `--scene park_all_v2`.
+
 ## Milestones
 - M0 (SONIC under the pad): still no gamepad on this PC. Superseded in practice by our own stack under the pad; needs a pad.
 - M1 DONE: `tests/test_m1_parity.py` passes: obs and action error 0, pelvis gyro 4e-15, gravity 2e-15, depth 0 over 550

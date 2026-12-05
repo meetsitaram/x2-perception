@@ -227,13 +227,34 @@ class DepthOverlay:
                 self.opt.geomgroup[4] = self.opt.geomgroup[5] = 1
         self.ren.update_scene(d, camera=self.cid, scene_option=self.opt)
         self.depth = self.ren.render().copy()
+        # true height (user, 2026-12-04: "the depth view keeps flickering"): each pixel's world height from the simulator's camera pose,
+        # minus the course height under the robot, instead of a floor plane fitted per frame (which jumped between ramp, floor and treads)
+        self.hrel = None
+        if app is not None and os.environ.get("RENDER_DEPTH_TRUE_HEIGHT", "1") != "0":
+            H, W = self.depth.shape
+            ty = np.tan(np.radians(self.FOVY / 2)); tx = ty * W / H
+            u = (np.arange(W) + 0.5 - W / 2) / (W / 2); v = (np.arange(H) + 0.5 - H / 2) / (H / 2)
+            U, V = np.meshgrid(u, v)
+            P = np.stack([U * tx * self.depth, -V * ty * self.depth, -self.depth], -1)
+            zw = (P @ d.cam_xmat[self.cid].reshape(3, 3).T)[..., 2] + d.cam_xpos[self.cid][2]
+            try:
+                zref = float(app.height(float(d.qpos[0]), float(d.qpos[1])))
+            except Exception:
+                zref = 0.0
+            self.hrel = zw - zref
 
     def image(self, im, dr, t, top, bottom, font):
         """Right-hand column, bottom up: the RealSense-style image with its scale bar, above it the policy's input, small."""
         from PIL import Image
         dep = self.depth
         valid = (dep >= self.NEAR) & (dep <= 6.0)
-        rgb = depth_height_rgb(dep, self.NEAR) if os.environ.get("RENDER_DEPTH_STYLE", "height") == "height" else None
+        if os.environ.get("RENDER_DEPTH_STYLE", "height") != "height":
+            rgb = None
+        elif getattr(self, "hrel", None) is not None:              # true height under the robot (see scene)
+            rgb = (_turbo_arr((self.hrel + 0.03) / 0.33) * 255).astype(np.uint8)
+            rgb[(dep < self.NEAR) | (dep > 6.0)] = 0
+        else:
+            rgb = depth_height_rgb(dep, self.NEAR)
         hstyle = rgb is not None                                # height above the floor (Turbo), else the old distance colours
         if not hstyle:
             rgb = _cmap((dep - self.NEAR) / (self.FAR - self.NEAR))
@@ -249,7 +270,7 @@ class DepthOverlay:
         if getattr(self, "minimal", False):                    # RENDER_MINIMAL (render.py): the depth view, a tiny label, the bar
             y0 = bottom - 8 - 22 - sh
             dr.rectangle((x0 - 4, y0 - 18, W - 4, bottom - 4), fill=(15, 18, 24))
-            dr.text((x0, y0 - 17), "depth: height above floor" if hstyle else "depth", fill=(230, 230, 230), font=font)
+            dr.text((x0, y0 - 17), os.environ.get("RENDER_DEPTH_LABEL", "depth: height above floor") if hstyle else "depth", fill=(230, 230, 230), font=font)
             im.paste(big, (x0, y0))
             if hstyle:
                 ramp = (_turbo_arr(np.linspace(0, 1, sw)) * 255).astype(np.uint8)[None].repeat(6, 0)

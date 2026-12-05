@@ -1,0 +1,1 @@
+ft_test ok: ramp 0 -> 1 over ACP_FT_RAMP from ACP_FT_IT0 on new terms only; no-op when unset

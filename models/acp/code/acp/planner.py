@@ -17,6 +17,9 @@ import time
 
 import os
 import numpy as np
+# POOL>
+from acp import pool as POOL                                     # planner pool redesign switches (acp/pool.py; default off)
+# <POOL
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -106,6 +109,30 @@ def label_core(c, pts, root, valid, every=2):
             lab_pos[t // every] = rel * ok.unsqueeze(-1)
             lab_occ[t // every] = ok
     return lab_pos, lab_occ
+# POOL>
+
+
+def label_weights(c, valid, ev, every=2):
+    """ACP_POOL_Q target weights, same onset rule as label_core: (T/every, N, 9) = 0.25 where the next contact onset of the body
+    (the target label_core picks) is flagged near a contact event (ev (T, N) bool), else 1. Only read where occupancy is True."""
+    T, N = valid.shape
+    dev = c.device
+    cf = (c & valid.unsqueeze(-1)).float()
+    cs = torch.cat((torch.zeros(1, N, NB, device=dev), cf.cumsum(0)), 0)
+    run = torch.zeros(T, N, NB, device=dev)
+    run[: T - MIN_SEG + 1] = cs[MIN_SEG:] - cs[: T - MIN_SEG + 1]
+    onset = torch.zeros(T, N, NB, dtype=torch.bool, device=dev)
+    onset[1:] = c[1:] & ~c[:-1] & (run[1:] >= MIN_SEG) & valid[1:].unsqueeze(-1)
+    K = (T + every - 1) // every
+    nxt_ev = torch.zeros(N, NB, dtype=torch.bool, device=dev)
+    lab_w = torch.ones(K, N, NB, device=dev)
+    for t in range(T - 2, -1, -1):
+        on = onset[t + 1]
+        nxt_ev = torch.where(on, ev[t + 1].unsqueeze(-1).expand(-1, NB), nxt_ev)
+        if t % every == 0:
+            lab_w[t // every] = torch.where(nxt_ev, POOL.EV_W, 1.0)
+    return lab_w
+# <POOL
 
 
 class Replay:
@@ -193,9 +220,17 @@ class TileReplay(Replay):
         self.eps = {}                                                         # episode id -> (tile, quality, slots)
         self.next_id = 0
         self.stats = dict(added=0, dropped=0, evicted=0)
+        # PAD>
+        self.pad_cnt, self.eps_pad, self.pad_next = 0, {}, None          # ACP_PAD_ROUTES: samples of pad-driven episodes, capped share
+        self.pad_cap = float(os.environ.get("ACP_PAD_REPLAY_CAP", "0.25"))
+        # <PAD
 
     def _evict(self, eid, freed):
         k, q, sl = self.eps.pop(eid)
+        # PAD>
+        if getattr(self, "eps_pad", None):
+            self.pad_cnt -= len(sl) * int(self.eps_pad.pop(eid, False))
+        # <PAD
         self.tile_eps[k].remove(eid)
         self.tile_cnt[k] -= len(sl)
         self.free[self.nfree:self.nfree + len(sl)] = sl; self.nfree += len(sl)
@@ -209,6 +244,11 @@ class TileReplay(Replay):
             present = int((self.tile_cnt > 0).sum()) + int(self.tile_cnt[k] == 0)
             if mine and self.tile_cnt[k] + n > self.cap / present:
                 worst = max(mine, key=lambda e: self.eps[e][1])
+                # POOL>
+                v_age = self._full_victim_age(mine, q)                        # ACP_POOL_ADMIT=age: a near-tie replaces the oldest
+                if v_age is not None:
+                    self._evict(v_age, freed); continue
+                # <POOL
                 if self.eps[worst][1] <= q:
                     return None                                               # not better than this tile's worst: dropped
                 self._evict(worst, freed)
@@ -222,6 +262,11 @@ class TileReplay(Replay):
         self.eps[eid] = (k, float(q), sl); self.tile_eps.setdefault(k, []).append(eid); self.tile_cnt[k] += n
         return sl
 
+    # POOL>
+    def _full_victim_age(self, mine, q):
+        """The tile is at its share: a kept episode the new one replaces by age (QTileReplay, ACP_POOL_ADMIT=age), or None = the paper rule."""
+        return None
+    # <POOL
     def push_episodes(self, hist, scan, goal, pos, occ, clip, e, q):
         """Samples sorted by episode index e (0..m-1, as Recorder.flush gives them); q (m,) quality per episode (lower = better)."""
         if hist.shape[0] == 0:
@@ -229,12 +274,32 @@ class TileReplay(Replay):
         e_c, clip_c, q_c = e.cpu().numpy(), clip.cpu().numpy(), q.float().cpu().numpy()
         cnt = np.bincount(e_c, minlength=len(q_c)); off = np.concatenate(([0], np.cumsum(cnt)))
         freed, src, dst = [], [], []
+        # PAD>
+        pn_ = getattr(self, "pad_next", None)
+        pn_ = pn_.cpu().numpy() if pn_ is not None else None
+        self.pad_next = None
+        # <PAD
         for j in np.nonzero(cnt)[0]:
             k = int(clip_c[off[j]])
+            # PAD>
+            # the first pad walk always enters (2026-11-30: with the share taken after the add, a pad walk into a buffer under 3x its
+            # length - every fresh run's first flushes - could never enter: 0 pad walks); the cap holds from the second one on
+            if pn_ is not None and bool(pn_[j]) and self.pad_cnt > 0 and self.pad_cnt + int(cnt[j]) > self.pad_cap * (self.cap - self.nfree + int(cnt[j])):
+                self.stats["pad_dropped"] = self.stats.get("pad_dropped", 0) + 1    # pad samples would exceed their share of the buffer
+                continue
+            # <PAD
+            # POOL>
+            self._j = int(j)                                                  # episode index for QTileReplay's Q / age
+            # <POOL
             sl = self._alloc(int(cnt[j]), k, q_c[j], freed)
             if sl is None:
                 self.stats["dropped"] += 1; continue
             src.append(np.arange(off[j], off[j + 1])); dst.append(sl); self.stats["added"] += 1
+            # PAD>
+            if pn_ is not None:
+                self.eps_pad[self.next_id - 1] = bool(pn_[j]); self.pad_cnt += int(cnt[j]) * int(bool(pn_[j]))
+                self.stats["pad_added"] = self.stats.get("pad_added", 0) + int(bool(pn_[j]))
+            # <PAD
         if freed:
             f = torch.from_numpy(np.concatenate(freed)).to(self.used.device)
             self.used[f] = False; self.clip[f] = -1
@@ -242,7 +307,19 @@ class TileReplay(Replay):
             s = torch.from_numpy(np.concatenate(src)).to(hist.device); d = torch.from_numpy(np.concatenate(dst)).to(self.used.device)
             self.hist[d], self.scan[d], self.goal[d], self.pos[d], self.occ[d] = hist[s].half(), scan[s].half(), goal[s], pos[s], occ[s]
             self.clip[d] = clip[s].long(); self.used[d] = True
+            # POOL>
+            self._pool_write(s, d)                                            # no-op here (QTileReplay: target weights)
+            # <POOL
         self.size = self.cap - self.nfree
+        # PAD>
+        if pn_ is not None:
+            self.stats["pad_share"] = round(self.pad_cnt / max(self.size, 1), 4)
+        # <PAD
+    # POOL>
+
+    def _pool_write(self, s, d):
+        pass
+    # <POOL
 
     def push(self, *a, **k):
         raise RuntimeError("TileReplay takes whole episodes (push_episodes)")
@@ -270,16 +347,155 @@ class TileReplay(Replay):
             return None
         h = torch.bincount(self.clip_set[c], minlength=self.n_sets).double()
         return h / h.sum()
+# POOL>
+
+
+class QTileReplay(TileReplay):
+    """ACP_POOL_Q (docs/PLANNER_POOL_DESIGN.md; user 2026-11-30: "whatever metric - it has to be per-route only"): TileReplay with
+    the per-route quality key Q (acp/pool.py walk_quality) instead of work per metre, at most POOL.KEEP walks per route (a new walk
+    of a full route enters only if it beats that route's worst kept walk, which it then evicts), and within a route sampling weight
+    2^-rank normalised per route and spread over the walk's samples (route totals unchanged: types -> routes -> rank -> samples).
+    Per-target weights (0.25 near a contact event) are stored per slot for the affordance loss (take_w)."""
+
+    def __init__(self, cap, hist_dim, dev, clip_type, keep=None):
+        super().__init__(cap, hist_dim, dev, clip_type)
+        self.keep = POOL.KEEP if keep is None else int(keep)
+        self.tw = torch.ones(cap, NB, dtype=torch.half, device=dev)
+        self.rw = torch.zeros(cap, device=dev)                       # within-route weight of the slot: 2^-rank / sum / walk length
+        self.dirty = set()
+        self._tw_in = None
+        self.stats.update(q_drop_route=0)
+        self.eq = {}                                                 # episode id -> dict(Q, born, k1, v2) (ages / Q, 2026-12-01)
+        self.it_now = -1                                             # training iteration (train.py), the walks' age stamp
+        self._qin = None
+        self.q_next = None                                           # (m,) Q and v1 keys of the next push (Recorder.flush)
+
+    def _evict(self, eid, freed):
+        self.dirty.add(self.eps[eid][0])
+        self.eq.pop(eid, None)
+        super()._evict(eid, freed)
+
+    def _victim(self, mine, q, full_rule):
+        """The kept walk the new one (key q) replaces, or None (dropped). Default: the worst, if the new one is better. ACP_POOL_ADMIT=age:
+        within the noise band of the worst (POOL.in_band) the oldest walk other than the route's best goes instead."""
+        worst = max(mine, key=lambda e: self.eps[e][1])
+        if POOL.ADMIT_AGE and self._qin is not None:
+            Qn = self._qin[0][self._j]
+            if POOL.in_band(q, Qn, self.eps[worst][1], self.eq.get(worst, {}).get("Q", POOL.key_to_Q(self.eps[worst][1]))):
+                best = min(mine, key=lambda e: self.eps[e][1])
+                old = min((e for e in mine if e != best), key=lambda e: (self.eq.get(e, {}).get("born", -1), e), default=None)
+                if old is not None:
+                    self.stats["q_admit_age"] = self.stats.get("q_admit_age", 0) + 1
+                    return old
+        if self.eps[worst][1] <= q:
+            return None
+        self.stats["q_admit_better"] = self.stats.get("q_admit_better", 0) + 1
+        return worst
+
+    def _full_victim_age(self, mine, q):
+        """ACP_POOL_ADMIT=age at the tile-share rule: the oldest non-best walk when the new one is in the noise band of the worst."""
+        if not POOL.ADMIT_AGE or self._qin is None:
+            return None
+        worst = max(mine, key=lambda e: self.eps[e][1])
+        if not POOL.in_band(q, self._qin[0][self._j], self.eps[worst][1], self.eq.get(worst, {}).get("Q", POOL.key_to_Q(self.eps[worst][1]))):
+            return None
+        best = min(mine, key=lambda e: self.eps[e][1])
+        old = min((e for e in mine if e != best), key=lambda e: (self.eq.get(e, {}).get("born", -1), e), default=None)
+        if old is not None:
+            self.stats["q_admit_age"] = self.stats.get("q_admit_age", 0) + 1
+        return old
+
+    def _alloc(self, n, k, q, freed):
+        if n > self.cap:
+            return None
+        mine = self.tile_eps.get(k)
+        if mine and len(mine) >= self.keep:                          # the route is full: only a better walk enters
+            if POOL.META_ON:
+                v = self._victim(mine, q, False)
+                if v is None:
+                    self.stats["q_drop_route"] += 1
+                    return None
+                self._evict(v, freed)
+            else:
+                worst = max(mine, key=lambda e: self.eps[e][1])
+                if self.eps[worst][1] <= q:
+                    self.stats["q_drop_route"] += 1
+                    return None
+                self._evict(worst, freed)
+        sl = super()._alloc(n, k, q, freed)
+        if sl is not None:
+            self.dirty.add(k)
+            if POOL.META_ON:
+                Q_, k1_ = (self._qin[0][self._j], self._qin[1][self._j]) if self._qin is not None else (POOL.key_to_Q(q), q)
+                self.eq[self.next_id - 1] = dict(Q=float(Q_), born=int(self.it_now), k1=float(k1_), v2=bool(POOL.QV2_ON))
+        return sl
+
+    def push_episodes(self, hist, scan, goal, pos, occ, clip, e, q, tw=None):
+        if tw is None:
+            tw = getattr(self, "tw_next", None)
+        self.tw_next = None
+        self._tw_in = tw
+        qn, self.q_next = self.q_next, None
+        self._qin = (qn[0].float().cpu().numpy(), qn[1].float().cpu().numpy()) if qn is not None else None
+        super().push_episodes(hist, scan, goal, pos, occ, clip, e, q)
+        self._tw_in = None
+        self._qin = None
+        self._reweight()
+
+    def _pool_write(self, s, d):
+        self.tw[d] = self._tw_in[s].half() if self._tw_in is not None else 1.0
+
+    def _reweight(self):
+        """Within-route rank weights of the routes whose walks changed (CPU bookkeeping, one scatter)."""
+        sl, val = [], []
+        for k in self.dirty:
+            eids = self.tile_eps.get(k) or []
+            if not eids:
+                continue
+            if POOL.WMODE != "rank":
+                w = POOL.walk_weights([self.eps[e][1] for e in eids], [self.eq.get(e, {}).get("Q", POOL.key_to_Q(self.eps[e][1])) for e in eids])
+            else:
+                _, w = POOL.rank_weights([self.eps[e][1] for e in eids])
+            for e, wr in zip(eids, w):
+                s_ = self.eps[e][2]
+                sl.append(s_); val.append(np.full(len(s_), wr / len(s_)))
+        self.dirty = set()
+        if sl:
+            self.rw[torch.from_numpy(np.concatenate(sl)).to(self.rw.device)] = torch.from_numpy(np.concatenate(val)).float().to(self.rw.device)
+
+    def weights(self):
+        u = self.used
+        c = self.clip[u]
+        cnt = torch.bincount(c, minlength=self.clip_set.numel())
+        present = (cnt > 0).nonzero().squeeze(-1)
+        tpt = torch.bincount(self.clip_set[present], minlength=self.n_sets)
+        n_types = int((tpt > 0).sum())
+        w = torch.zeros(self.cap, dtype=torch.double, device=u.device)
+        w[u] = self.rw[u].double() / (n_types * tpt[self.clip_set[c]]).double()
+        return w
+
+    def take_w(self, i):
+        return self.tw[i].float()
+
+
+# <POOL
 
 
 class Recorder:
     """Records the first n environments' episodes during training (state before each control step, at most MAXT steps;
     Table S5: 500) and turns the successful ones into hindsight samples once per PPO iteration."""
-    MAXT = 500
+    # 500 = Table S5 (10 s). ACP_REC_MAXT raises it (2026-11-28, user: "You can[not] ignore a perfectly successful walk just because we
+    # included longer paths"): with episode times from route length (ACP_GOAL_T_FAMS) a successful walk of 20-40 s kept only its
+    # first 10 s for the planner; 2000 steps = 40 s covers 99 % of the routes (about 0.8 kB per env and step: +3.7 GB at 3,000 envs)
+    # "auto" (set by train.py before the recorder is built): the longest goal episode of the data, so no successful walk is cut
+    MAXT = 500 if os.environ.get("ACP_REC_MAXT", "500") == "auto" else int(os.environ.get("ACP_REC_MAXT", "500"))
 
     def __init__(self, n, hist_dim, dev, every=2):
         self.n, self.every, self.dev = n, every, dev
-        K = self.MAXT // every
+        # ceil, not floor (2026-12-01 crash fix, docs/FINDINGS.md "s3_ft1 trainer crashes"): with ACP_REC_MAXT=auto MAXT is the longest goal
+        # episode (3371 steps on v5u, odd), and a recorded episode reaching step MAXT - 1 (even, so a history slot) wrote slot
+        # (MAXT - 1) // every = MAXT // every: one past the end -> CUDA device-side assert (index out of bounds) hours into the run
+        K = self.K = -(-self.MAXT // every)
         self.hist = torch.zeros(n, K, hist_dim, dtype=torch.half, device=dev)
         self.scan = torch.zeros(n, K, NP, dtype=torch.half, device=dev)
         self.goal = torch.zeros(n, K, 3, device=dev)
@@ -296,6 +512,17 @@ class Recorder:
         self.work = torch.zeros(n, device=dev)
         self.d0 = torch.zeros(n, device=dev)
         self.cut = torch.full((n,), -1, dtype=torch.long, device=dev)
+        # POOL>
+        self.pq = POOL.Q_ON                                            # per-walk contact score, events, roll / pitch / rate, footholds
+        if self.pq:
+            self.pc = torch.zeros(n, device=dev); self.pfh = torch.zeros(n, device=dev); self.ppoor = torch.zeros(n, device=dev)
+            self.pev = torch.zeros(n, self.MAXT, dtype=torch.bool, device=dev)
+            self.pst = torch.zeros(n, self.MAXT, 3, dtype=torch.half, device=dev)
+            self.plog = torch.zeros(4, device=dev)                     # walks, sum Q, sum C, sum S (pushed walks)
+            if POOL.QV2_ON:                                            # 2026-12-01: per-walk parts of the v2 score (POOL.PQ_PARTS)
+                self.p2 = torch.zeros(n, len(POOL.PQ_PARTS), device=dev)
+                self.p2log = {}                                        # name -> sum over pushed walks; "n" = walks
+        # <POOL
 
     def start(self, ids, clip=None, d0=None):
         m = ids < self.n
@@ -306,7 +533,32 @@ class Recorder:
         self.clip[ids] = clip.long() if clip is not None else -1
         self.work[ids], self.cut[ids] = 0.0, -1
         self.d0[ids] = d0 if d0 is not None else 0.0
+        # POOL>
+        if getattr(self, "pq", False):
+            self.pc[ids], self.pfh[ids], self.ppoor[ids] = 0.0, 0.0, 0.0
+            self.pev[ids] = False
+            if getattr(self, "p2", None) is not None:
+                self.p2[ids] = 0.0
+        # <POOL
+    # POOL>
 
+    def pool_step(self, score, hit, rpr, fh, poor):
+        """ACP_POOL_Q, once per control step after observe(): (n,) contact score, (n,) event flag, (n, 3) roll / pitch / rate,
+        (n,) foot touchdowns, (n,) touchdowns next to an edge, for the episodes being recorded (step index len - 1)."""
+        rec = (self.state == 1).float()
+        self.pc += score * rec; self.pfh += fh * rec; self.ppoor += poor * rec
+        on = (self.state == 1) & (self.len > 0)
+        i = self.ar[on]
+        if len(i):
+            t = (self.len[i] - 1).clamp(max=self.MAXT - 1)
+            self.pev[i, t] = hit[i]; self.pst[i, t] = rpr[i].half()
+    # <POOL
+
+    # POOL>
+    def pool_step2(self, p):
+        """ACP_POOL_QV2: (n, len(PQ_PARTS)) per-step parts (pool.step_events -> env.pool_p2) added to the episodes being recorded."""
+        self.p2 += p * (self.state == 1).float().unsqueeze(-1)
+    # <POOL
     def add_work(self, w):
         """w: (n,) positive mechanical work of this control step; added to the episodes being recorded."""
         self.work += w * (self.state == 1).float()
@@ -326,7 +578,7 @@ class Recorder:
         self.c[i, t] = env.c_prev[:n][i]
         self.pts[i, t] = env.data.body_points(tuple(x[:n][i] for x in S))[0]
         self.root[i, t] = torch.cat((p, torch.atan2(R[:, 1, 0], R[:, 0, 0]).unsqueeze(-1)), -1)
-        ev = (t % self.every) == 0
+        ev = ((t % self.every) == 0) & (t // self.every < self.K)        # guard: never a slot past the end (see __init__)
         j, k = i[ev], t[ev] // self.every
         self.hist[j, k] = env.hist[:n][j].flatten(1).half()
         self.scan[j, k], self.goal[j, k] = scan17[:n][j].half(), goal[:n][j]
@@ -346,6 +598,11 @@ class Recorder:
                 self.fam_ep, self.fam_succ = torch.zeros(nf, dtype=torch.long, device=self.dev), torch.zeros(nf, dtype=torch.long, device=self.dev)
             self.fam_ep += torch.bincount(f[ok], minlength=nf)[:nf]
             self.fam_succ += torch.bincount(f[ok & s], minlength=nf)[:nf]
+        # PAD>
+        pm = getattr(self, "pad", None)
+        if pm is not None:                                                  # pad-driven recorded episodes and their successes
+            self.pad_ep = getattr(self, "pad_ep", 0) + int((d & pm).sum()); self.pad_succ = getattr(self, "pad_succ", 0) + int((d & pm & s).sum())
+        # <PAD
         self.state = torch.where(d, torch.where(s, 2, 0), self.state)
 
     def flush(self, replay):
@@ -362,6 +619,11 @@ class Recorder:
             return 0
         tt = torch.arange(T, device=self.dev)
         valid = (tt[:, None] < ln[None, :])
+        # POOL>
+        pool_q = getattr(self, "pq", False) and isinstance(replay, QTileReplay)
+        if pool_q:
+            lw = label_weights(self.c[i, :T].transpose(0, 1), valid, POOL.near_events(self.pev[i, :T], ln), self.every)
+        # <POOL
         pos, occ = label_core(self.c[i, :T].transpose(0, 1), self.pts[i, :T].transpose(0, 1), self.root[i, :T].transpose(0, 1), valid, self.every)
         K = pos.shape[0]
         keep = valid[:: self.every][:K].transpose(0, 1)                       # (n_i, K)
@@ -370,6 +632,36 @@ class Recorder:
                 self.clip[i][e])
         if getattr(replay, "episodic", False):
             q = self.work[i] / self.d0[i].clamp(min=0.5)                      # positive work per metre of initial goal distance
+            # PAD>
+            if getattr(self, "pad", None) is not None:                       # ACP_PAD_ROUTES: which episodes were pad-driven
+                replay.pad_next = self.pad[i]
+            # <PAD
+            # POOL>
+            if pool_q:                                                       # per-route quality key (lower = better), target weights
+                wpm_ = q
+                q, Q, S = POOL.walk_quality(self.pc[i], self.pst[i, :T], self.root[i, :T], ln, self.pfh[i], self.ppoor[i], q)
+                self.plog += torch.stack((torch.tensor(float(len(i)), device=self.dev), Q.sum(), self.pc[i].sum(), S.sum()))
+                k1 = q
+                if getattr(self, "p2", None) is not None:                    # ACP_POOL_QV2: reward-aligned key replaces the v1 key
+                    Tf = int(self.len[i].max())
+                    giant, med, nst = POOL.step_lengths(self.c[i, :T], self.pts[i, :T], self.root[i, :T], ln)
+                    stand = POOL.stand_unstable(self.pst[i, :Tf], self.root[i, :Tf], torch.where(self.cut[i] >= 0, self.cut[i], -1), self.len[i])
+                    q2, Q2, parts = POOL.walk_quality_v2(self.p2[i], S, giant, stand, wpm_)
+                    if POOL.QV2_RANK:
+                        q, Q = q2, Q2
+                    lg = self.p2log
+                    lg["n"] = lg.get("n", 0) + len(i)
+                    for nm, v in parts.items():
+                        lg["q_" + nm] = lg.get("q_" + nm, 0.0) + float(v.sum())
+                    for j_, nm in enumerate(POOL.PQ_PARTS):
+                        lg["n_" + nm] = lg.get("n_" + nm, 0.0) + float(self.p2[i, j_].sum())
+                    POOL.walk_log(self, i, Q, k1, Q2, q2, giant, stand, wpm_, ln, replay)
+                    lg["q2"] = lg.get("q2", 0.0) + float(Q2.sum()); lg["n_giant"] = lg.get("n_giant", 0.0) + float(giant.sum())
+                    lg["step_median"] = lg.get("step_median", 0.0) + float(med.sum())
+                if POOL.META_ON:
+                    replay.q_next = (Q, k1)
+                replay.tw_next = lw.transpose(0, 1)[e, k]                     # read by QTileReplay.push_episodes (as pad_next)
+            # <POOL
             replay.push_episodes(*args, e, q)
         else:
             replay.push(*args)
@@ -473,6 +765,22 @@ def planner_loss(net, hist, goal, scan, pos, occ):
     l_aff = -(of * (tgt * logp).sum(-1)).sum() / of.sum().clamp(min=1.0)
     l_occ = F.binary_cross_entropy_with_logits(o, of)
     return l_aff + l_occ, l_aff, l_occ
+# POOL>
+
+
+def planner_loss_w(net, hist, goal, scan, pos, occ, w):
+    """planner_loss with a per-target weight w (B, 9) on the affordance term (ACP_POOL_Q: 0.25 near a contact event): weighted
+    mean over the occupied targets; w = 1 gives planner_loss."""
+    logp, o = net(hist, goal, scan)
+    pts = net.points(scan)
+    d2 = ((pts.unsqueeze(1) - pos.unsqueeze(2)) ** 2).sum(-1)
+    tgt = torch.softmax(-d2 / (2 * SIGMA_A**2), -1)
+    of = occ.float()
+    ow = of * w
+    l_aff = -(ow * (tgt * logp).sum(-1)).sum() / ow.sum().clamp(min=1e-6)
+    l_occ = F.binary_cross_entropy_with_logits(o, of)
+    return l_aff + l_occ, l_aff, l_occ
+# <POOL
 
 
 def build(arch, hist_dim):

@@ -12,7 +12,8 @@ import numpy as np, trimesh, mujoco
 import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle, Circle
 
-HERE = os.path.dirname(os.path.abspath(__file__)); A = os.environ.get("X2_ASSETS", os.path.expanduser("~/Projects/gwbc-x2/gear_sonic/data/assets/robot_description"))
+HERE = os.path.dirname(os.path.abspath(__file__)); A = os.environ.get("X2_ASSETS") or next(p for p in (os.path.join(HERE, "..", "..", "..", "third_party", "x2_robot_description"),   # config/x2p_paths.py order
+     os.path.expanduser("~/Projects/gwbc-x2/gear_sonic/data/assets/robot_description")) if os.path.exists(os.path.join(p, "mjcf", "x2_ultra.xml")) or "gwbc-x2" in p)
 S = json.load(open(os.path.join(HERE, "waist_mount_summary.json"))); C = S["clamp_screw"]; yb = S["flank_y_mm"]
 OLD = dict(finger_z=(31.3, 40.0), pilot=(64.9, 25.5, 2.5, 6.5), clear_d=3.4)
 BODY_C, JAW_C, INS_C, SCR_C = [0.93, 0.55, 0.18, 1], [0.22, 0.52, 0.88, 1], [0.80, 0.62, 0.20, 1], [0.12, 0.12, 0.14, 1]

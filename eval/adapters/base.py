@@ -41,6 +41,9 @@ class Command:
     total: int                     # number of waypoints
     path_ahead: np.ndarray         # (k, 2) the next waypoints after the current one, world (m); may be empty
     station: bool = False          # the current waypoint is a station (the robot has to stop and stand there)
+    pad: str | None = None         # gamepad-driven trial (APP_PAD, eval/route_v2.py): "walk" (target_xy = the target ~1 m ahead) or
+    #                                "turn" (in-place turn at a button), "back" (back-up stick); None otherwise. Adapters that do not know it use target_xy as usual.
+    face: bool = False             # a back-up waypoint (route kind "backup"): move to target_xy keeping target_heading (station rules)
 
 
 class View:

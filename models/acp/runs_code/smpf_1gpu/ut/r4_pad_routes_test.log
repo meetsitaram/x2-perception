@@ -1,0 +1,29 @@
+curve: target on the route polyline (max distance to it)                 FAIL 1.22e+00 m
+curve: target 0.75-1.25 m ahead while walking (straight-line distance)   PASS min 0.78 max 1.11 m (L 1.11)
+curve: robot stays near the route (pure-pursuit cut bounded)             PASS max 0.135 m
+curve: the walk reaches the end state (success = route end)              PASS 948 steps
+curve: walk goal = PadGoal (|(gx, gy)| = 1, dpsi = bearing within 1 rad) PASS goal [1.    0.009 0.009]
+tight bend: target on the route, 0.3-1.25 m ahead, robot within 0.2 m of the route PASS lead 0.50-1.11 m, max off-route 0.116 m
+corner: target never past the 90 deg vertex before the release point     PASS max y 0.0000
+corner: robot cuts the corner by <= 0.25 m                               PASS max 0.095 m
+phases: stop and turn phases both occur over 40 episodes, <= 2 each      PASS stop in 32, turn in 30, max 6
+phases: route time extended by exactly the stop / turn steps             PASS 
+turn phase: goal (0, 0, b) constant although the yaw changes (re-anchored) PASS b 0.43, yaw moved 3.04 rad
+stop phase: goal (0, 0, held-heading error)                              PASS 
+stop phase: standing 40 /s, stepping in place <= 10 /s                   PASS stand 40.0 /s, step 0.0 /s
+stop phase: a slow shuffle (a lift every 1 s) <= 10 /s                   PASS 0.0 /s
+stop phase: walking off the anchor pays nothing                          PASS 0.00 /s
+stop phase: the stand reward stops after 2 s of stable stand             PASS 2 s 120.0, 3 s 120.0
+    band at [0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 2.0, -0.6] -> [0.  0.5 1.  1.  1.  0.5 0.  0.  0. ]
+turn band: 1 on 0.4-0.8 rad/s                                            PASS 
+turn band: 0 at 0, 1.2, 2.0 rad/s and turning the wrong way              PASS 
+turn band: partial at 0.2 and 1.0 rad/s                                  PASS 0.50 0.50
+turn band: right turns paid the same; nothing when the phase is not a turn PASS 
+    turn phase, stand still     move2goal 40.0 + pad_turn   0.0 =  40.0 /s
+    turn phase, turn 0.6 rad/s  move2goal 40.0 + pad_turn  15.0 =  55.0 /s
+    turn phase, spin 1.5 rad/s  move2goal 40.0 + pad_turn   0.0 =  40.0 /s
+replay: pad samples <= 25 % of the buffer (75 % of the offered episodes were pad) PASS share 0.242, buffer 2763, pad dropped 180
+off: env.py without its PAD blocks == the file before the change         FAIL 3619797b7ba4
+off: planner.py without its PAD blocks == the file before the change     PASS 8d309f3fcb7b
+off: next_terms.py only appended (turn_rate_band)                        PASS 
+22 / 24 passed

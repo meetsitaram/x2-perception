@@ -1,0 +1,18 @@
+# x2-perception's own gamepad autopair + start-ritual service (standalone; replaces SONIC's x2-pad-autopair.service).
+# Same programs as SONIC's (third_party/sonic/pc2: x2_pad_autopair.py and pc2_pad_daemon.py, unmodified), run from this repo
+# and our venv. Install: deploy/acp/robot/STANDALONE_SWITCH.md (keeps SONIC's unit as the backup / rollback).
+[Unit]
+Description=X2 gamepad autopair + x2-perception ritual daemon (standalone)
+After=bluetooth.target network.target
+Wants=bluetooth.target
+
+[Service]
+User=run
+ExecStart=/home/run/x2p_venv/bin/python /home/run/x2-perception/third_party/sonic/pc2/x2_pad_autopair.py --python /home/run/x2p_venv/bin/python --pad-daemon /home/run/x2-perception/third_party/sonic/pc2/pc2_pad_daemon.py --start-cmd /home/run/x2-perception/deploy/acp/robot/ritual_start_x2perception.sh
+Restart=always
+RestartSec=5
+StandardOutput=append:/home/run/x2-perception/log/pad_autopair.log
+StandardError=append:/home/run/x2-perception/log/pad_autopair.log
+
+[Install]
+WantedBy=multi-user.target

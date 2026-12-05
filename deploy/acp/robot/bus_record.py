@@ -20,6 +20,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seconds", type=float, default=60.0)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--groups", default="leg,waist", help="joint groups to record (leg, waist, arm, head)")
+    ap.add_argument("--no-cmd", action="store_true", help="states only (no command topics)")
     a = ap.parse_args()
     rclpy.init()
     n = Node("x2p_bus_record")
@@ -34,8 +36,11 @@ def main():
         names.setdefault("cmd_" + g, [j.name for j in m.joints])
         rec["cmd"].append((time.monotonic(), g, [(j.position, j.velocity, j.effort, j.stiffness, j.damping) for j in m.joints]))
 
-    for g in ("leg", "waist"):
+    groups = [g for g in a.groups.split(",") if g]
+    for g in groups:
         n.create_subscription(JointStateArray, "/aima/hal/joint/%s/state" % g, lambda m, g=g: on_state(g, m), qos_profile_sensor_data)
+        if a.no_cmd:
+            continue
         n.create_subscription(JointCommandArray, "/aima/hal/joint/%s/command" % g, lambda m, g=g: on_cmd(g, m), qos_profile_sensor_data)
     n.create_subscription(Imu, "/aima/hal/imu/torso/state", lambda m: rec["imu"].append(
         (time.monotonic(), m.orientation.w, m.orientation.x, m.orientation.y, m.orientation.z,
@@ -46,7 +51,7 @@ def main():
     rclpy.try_shutdown()
     out = {"imu": np.array(rec["imu"]), "names": np.array([names], dtype=object)}
     for kind in ("state", "cmd"):
-        for g in ("leg", "waist"):
+        for g in groups:
             rows = [(t, *np.ravel(v)) for t, gg, v in rec[kind] if gg == g]
             out["%s_%s" % (kind, g)] = np.array(rows)
     np.savez(a.out, **out)

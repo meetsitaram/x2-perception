@@ -26,6 +26,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import rclpy
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from rclpy.clock import Clock, ClockType
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
@@ -34,10 +35,25 @@ from std_msgs.msg import String
 
 from aimdk_msgs.msg import JointCommand, JointCommandArray, JointStateArray
 
+try:                                                     # the power board (48 V bus and battery current); absent in old message sets
+    from aimdk_msgs.msg import PmuState
+except ImportError:
+    PmuState = None
+
 from . import core
 from .blackbox import BlackBox
 
 GROUPS = ("leg", "waist", "arm", "head")
+# Motor health log (user, 2026-12-04: "in the recordings - add temperatures to them", "and currents as well"). LOGGING ONLY: nothing
+# here changes a command or stops the robot. The bus carries per joint JointState.coil_temp / motor_temp (uint8, deg C) and
+# motor_vol (uint8, V) on /aima/hal/joint/<group>/state, and NO per-joint current in any message set we have; the only currents
+# are the power board's (/aima/hal/pmu/state, PmuState, A). Sampled at HEALTH_HZ on the state-callback thread (not the 50 Hz step).
+HEALTH_HZ, HEALTH_REPORT_S = 10.0, 10.0
+HEALTH_JOINT = (("joint_temp_coil", "coil_temp"), ("joint_temp_motor", "motor_temp"), ("joint_volt", "motor_vol"))
+PMU_TOPIC = "/aima/hal/pmu/state"
+PMU_FIELDS = ("bus_48v_current", "output_48v_current", "battery_current", "output_12v_current", "head_power_current",
+              "bus_48v_voltage", "battery_voltage", "battery_output_power", "battery_temperature", "pmu_bool_status", "bms_status_bits")
+NAN = float("nan")
 PREFIX = "/aima/hal/joint/"
 DT = 0.02
 STALE_STATE_S, STALE_DEPTH_S, STALE_PAD_S = 0.1, 0.2, 0.25
@@ -47,6 +63,7 @@ STALE_STATE_S, STALE_DEPTH_S, STALE_PAD_S = 0.1, 0.2, 0.25
 # stand pose at full gains, blended in from the last policy targets over HOLD_BLEND_S (user, 2026-11-19: a guard must not make
 # the robot limp while it stands; limp only on the operator's e-stop, a tilt past the limit or stale joint / IMU data)
 SLOW_STEP_S, SLOW_GAP_S, SLOW_STEPS, HOLD_BLEND_S = 0.025, 0.040, 5, 1.0
+STALL_LIMP_S = 0.15                   # a gap between control steps over this = the relay (limp after 0.2 s) has or will let go: stay limp
 TILT_GZ = -0.5                       # projected gravity z in the pelvis frame above this (tilt > 60 deg) -> SAFE
 DAMP_KD = 3.0
 # Pure damping (kp 0) fitted from the vendor MC's own damping mode (gwbc-x2 safety.cpp kVendorDampKd), by joint name.
@@ -64,6 +81,7 @@ VENDOR_DAMP_KD = dict(zip(
 UPRIGHT_GZ, QUIET_W, QUIET_QD, QUIET_S = -0.95, 0.5, 1.0, 2.0     # gate: torso upright and still for 2 s (or Y)
 ASSIST_MIN, ASSIST_RAMP_S, ASSIST_FULL_S = 0.05, 3.0, 4.0          # stiffness share: >= 5 %; never faster than 3 s to
                                                                   # full; full by 4 s even with no help (as SONIC RECOVER)
+ASSIST_TILTED_MAX = 0.5                                          # stiffness share cap while tilted past 60 deg (being lifted)
 ASSIST_DONE_RAD, ASSIST_DONE_S = 0.08, 0.5                        # full stiffness, upright, and every joint within
                                                                   # 0.08 rad or all joints still, for 0.5 s
 
@@ -146,7 +164,15 @@ class HikingNode(Node):
         self.slow_n, self.t_last_step, self.hold_from = 0, None, None
         self.slow_step_s, self.slow_steps = a.slow_step_ms / 1e3, SLOW_STEPS
         self.bb_policy = None                            # the policy's black-box channels for this step (policy_fields order)
-        self.bb = BlackBox(a.blackbox, self.jo, self.policy_fields()) if a.blackbox else None
+        self.health_on = not a.no_health_log
+        self.last_state, self.pmu, self.t_pmu = {}, None, 0.0   # group -> the newest JointStateArray (a reference: the callback stays O(1))
+        self.hmax, self.t_hrep = {}, time.monotonic()    # 10 s maxima for the deploy.log line: key -> (value, joint)
+        extra = None
+        if self.health_on:
+            extra = {k: "t," + ",".join(self.jo) for k, _ in HEALTH_JOINT}
+            extra["joint_status"] = "t," + ",".join("%s_%s" % (g, x) for g in GROUPS for x in ("error_state", "age_ms"))
+            extra["power"] = "t,pmu_age_ms," + ",".join(PMU_FIELDS)
+        self.bb = BlackBox(a.blackbox, self.jo, self.policy_fields(), extra) if a.blackbox else None
         if self.bb:
             self.get_logger().info("black box: %s" % self.bb.dir)
         if self.damped_start:
@@ -158,6 +184,8 @@ class HikingNode(Node):
                                      qos_profile_sensor_data, callback_group=st)
         self.create_subscription(Imu, "/aima/hal/imu/torso/state", self.on_imu, qos_profile_sensor_data, callback_group=st)
         self.create_subscription(Image, a.depth_topic, self.on_depth, qos_profile_sensor_data, callback_group=st)
+        if self.health_on and PmuState is not None:
+            self.create_subscription(PmuState, PMU_TOPIC, self.on_pmu, qos_profile_sensor_data, callback_group=st)
         # --relay-prefix: the C++ relay (deploy/acp/robot/cmd_relay) owns the bus at a steady 500 Hz; this node hands it each
         # step's commands once (Python's own writer reached 208 Hz with 21 ms gaps on PC2: FINDINGS X9, X10)
         self.relay = a.relay_prefix
@@ -166,12 +194,19 @@ class HikingNode(Node):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(("127.0.0.1", a.pad_port))
         self.sock.setblocking(False)
-        self.create_timer(DT, self.step, callback_group=MutuallyExclusiveCallbackGroup())
+        # Every timer runs on the STEADY clock (docs/TROUBLESHOOTING_ROBOT.md 1, 2026-11-29): rclpy's create_timer defaults to the
+        # node's clock = the system time of day, which time services step. On PC2 it was stepped back 0.5-2.4 s every 64 s; each
+        # step delayed the next control tick by as much, the relay went limp and the node snapped back. SONIC's C++ deploy uses
+        # create_wall_timer (steady) and is immune. Never time control off the wall clock.
+        steady = Clock(clock_type=ClockType.STEADY_TIME)
+        self.create_timer(DT, self.step, callback_group=MutuallyExclusiveCallbackGroup(), clock=steady)
         if not self.relay:
-            self.create_timer(1.0 / a.writer_hz, self.write, callback_group=MutuallyExclusiveCallbackGroup())
-        self.create_timer(1.0, self.report, callback_group=st)
+            self.create_timer(1.0 / a.writer_hz, self.write, callback_group=MutuallyExclusiveCallbackGroup(), clock=steady)
+        self.create_timer(1.0, self.report, callback_group=st, clock=steady)
+        if self.health_on:                               # on the state callbacks' group: never runs inside the 50 Hz step
+            self.create_timer(1.0 / HEALTH_HZ, self.health, callback_group=st, clock=steady)
         self.status_pub = self.create_publisher(String, "/x2_hiking/status", 10)
-        self.create_timer(0.05, self.publish_status, callback_group=st)   # 20 Hz: the viewer's camera follows the right stick
+        self.create_timer(0.05, self.publish_status, callback_group=st, clock=steady)   # 20 Hz: the viewer's camera follows the right stick
         self.get_logger().info("%s: writer %d Hz, pad udp :%d, depth %s, IMU on the %s" % (label, a.writer_hz, a.pad_port, a.depth_topic,
                                                                                          "pelvis" if a.imu_on_pelvis else "torso (waist FK)"))
 
@@ -246,6 +281,58 @@ class HikingNode(Node):
             for j in m.joints:
                 self.q[j.name], self.qd[j.name], self.tau[j.name] = j.position, j.velocity, j.effort
             self.t_state[g] = now
+            self.last_state[g] = m
+
+    def on_pmu(self, m):
+        self.pmu, self.t_pmu = m, time.monotonic()
+
+    def health(self):
+        """10 Hz, state-callback thread: motor temperatures, driver voltage, group error state and the power board's currents into
+        the black box, and one line per 10 s in the log. A field the bus does not carry (sim, old message set) is NaN. Logging only."""
+        try:
+            now = time.monotonic()
+            with self.lock:
+                msgs, t_state = dict(self.last_state), dict(self.t_state)
+            by = {}
+            for m in msgs.values():
+                for j in m.joints:               # all three 0 = not filled in (the sim bridge sends 0; no live motor reads 0 C and 0 V)
+                    if getattr(j, "coil_temp", 0) or getattr(j, "motor_temp", 0) or getattr(j, "motor_vol", 0):
+                        by[j.name] = j
+            rows = {}
+            for stream, field in HEALTH_JOINT:
+                vals = [float(getattr(by[n], field, NAN)) if n in by else NAN for n in self.jo]
+                rows[stream] = (now, *vals)
+                self.health_max(stream, vals, self.jo)
+            self.health_max("effort", [abs(float(self.tau.get(n, NAN))) for n in self.jo], self.jo)
+            st = []
+            for g in GROUPS:
+                e = getattr(getattr(msgs.get(g), "state", None), "value", None)
+                st += [float(e) if e is not None else NAN, 1e3 * (now - t_state[g]) if g in t_state else NAN]
+            rows["joint_status"] = (now, *st)
+            pmu = self.pmu
+            pv = [float(getattr(pmu, f, NAN)) if pmu is not None else NAN for f in PMU_FIELDS]
+            rows["power"] = (now, 1e3 * (now - self.t_pmu) if pmu is not None else NAN, *pv)
+            self.health_max("bus_48v_current", [abs(pv[0])], ("bus",))
+            self.health_max("battery_current", [abs(pv[2])], ("battery",))
+            if self.bb:
+                self.bb.log(rows)
+            if now - self.t_hrep >= HEALTH_REPORT_S:
+                h, self.hmax, self.t_hrep = self.hmax, {}, now
+                f = lambda k, u: ("%.0f %s (%s)" % (h[k][0], u, h[k][1].replace("_joint", ""))) if k in h else "n/a"
+                self.get_logger().info(
+                    "health 10 s: coil max %s, motor max %s, |torque| max %s; per-joint current: not on the bus; 48 V bus max %s, battery max %s"
+                    % (f("joint_temp_coil", "C"), f("joint_temp_motor", "C"), f("effort", "N m"),
+                       ("%.1f A" % h["bus_48v_current"][0]) if "bus_48v_current" in h else "n/a",
+                       ("%.1f A" % h["battery_current"][0]) if "battery_current" in h else "n/a"))
+        except Exception as e:                           # a logging fault must never reach the control node
+            if not getattr(self, "health_err", False):
+                self.health_err = True
+                self.get_logger().warning("health log: %r (logged once; control is not affected)" % (e,))
+
+    def health_max(self, key, vals, names):
+        for v, n in zip(vals, names):
+            if v == v and (key not in self.hmax or v > self.hmax[key][0]):
+                self.hmax[key] = (v, n)
 
     def on_imu(self, m):
         o, w = m.orientation, m.angular_velocity
@@ -316,6 +403,8 @@ class HikingNode(Node):
             self.cmd_msgs = None                         # stop commanding first, then ask the bridge (bridge_run.py)
             self.band_released = False                   # the bridge hangs the robot up again: release the band once the policy holds it
             self.reset_at = time.monotonic() + 0.3
+            if self.assist_on_start:                     # sim, started with --assist-on-start: after a reset the robot stands up
+                self.assist_started = False              # and the policy starts again by itself (user, 2026-11-28; the reset exists only in sim)
             self.enter("INIT" if self.damped_start else "WAIT", "(reset)")
         if self.reset_at and time.monotonic() >= self.reset_at:
             self.reset_at = 0.0
@@ -324,6 +413,14 @@ class HikingNode(Node):
         if not have:
             return
         now = time.monotonic()
+        # Once limp, stay limp (user, 2026-11-29: "once limp, we shouldn't do this"): if this loop lost more time than the relay
+        # waits before it goes limp (0.2 s), the robot is limp now. Do not send stiff targets again: DAMP until the operator's
+        # start sequence, which comes back through the soft assist. (assist_started stays set, so nothing restarts by itself.)
+        if self.t_last_step is not None and now - self.t_last_step > STALL_LIMP_S and self.state in ("ASSIST", "RAMP", "IDLE", "STAND", "WALK"):
+            self.get_logger().error("control loop lost %.2f s in %s: the relay has gone limp; staying limp until a new start sequence"
+                                    % (now - self.t_last_step, self.state))
+            self.assist_started = True
+            self.enter("DAMP", "(stall: limp until a new start sequence)")
         stale = now - min(t_state, imu[2]) > STALE_STATE_S
         if self.state == "INIT":                         # first data: limp (damped start), nothing stiff until the assist
             self.enter("DAMP", "(damped start)")
@@ -347,13 +444,19 @@ class HikingNode(Node):
                 self.state, gz, float(np.abs(imu[1]).max()), abs(qd[jq]), jq, abs(self.q0[je] - q[je]), je, self.assist_share))
         # the start sequence (L1+L2+R1+R2 3 s, then Y) starts the assist; standing, the policy follows by itself (user,
         # 2026-11-19: "the sequence has to happen after we press the start sequence" - the operator's hands are on the robot)
-        if self.state == "DAMP" and self.assist_on_start and not self.assist_started:
+        # sim only (sim_reset_port): after a reset the bridge needs a moment to hang the robot upright; an assist started at once
+        # met a tilted robot and gave up ("tilt during the assist"), and nothing started it again (user, 2026-11-28: "sometimes
+        # robot doesn't enable model, i have to press a second time"). So in sim the automatic start waits 1.5 s in DAMP, and an
+        # assist that ends in a tilt is tried again. On the robot (no sim_reset_port) nothing changes.
+        if self.state == "DAMP" and self.assist_on_start and not self.assist_started and (
+                not self.sim_reset_port or now - self.t_enter > 1.5):
             self.assist_started = True                   # the robot ritual (SONIC's pad daemon) was the start sequence
             fired.add("y")
         if self.state == "DAMP" and "y" in fired:
             self.assist_e0 = max(max(abs(self.q0[n] - q[n]) for n in self.jo), 1e-3)
             self.done_t = 0.0
-            self.enter("ASSIST", "(start sequence: leaky assist to the stand pose, then the policy)")
+            self.assist_upright = False
+            self.enter("ASSIST", "(start sequence: leaky assist to the stand pose, then the policy; any start angle)")
             fired.discard("y")
         if "y" in fired:
             if self.state == "IDLE" or (not self.damped_start and (self.state in ("WAIT", "DAMP")
@@ -383,8 +486,22 @@ class HikingNode(Node):
             targets = dict(self.q0)
             gains = ({n: a * self.kp[n] for n in self.jo},
                      {n: (1 - a) * VENDOR_DAMP_KD.get(n, DAMP_KD) + a * self.kd[n] for n in self.jo})
+            # from any start angle (user, 2026-12-04: "no matter what position it is, it should try moving to the idle stand pose as
+            # i assist, but only activate when close to upright"): no abort while the operator lifts a sitting / lying robot; the
+            # stiffness stays at most ASSIST_TILTED_MAX while tilted past 60 deg, and the policy starts only upright (below).
+            # A tilt past 60 deg AFTER it was upright (a fall out of the assist) still goes limp.
+            if gz < UPRIGHT_GZ:
+                self.assist_upright = True
             if gz > TILT_GZ:
-                self.enter("DAMP", "(tilt during the assist)")
+                a = min(a, ASSIST_TILTED_MAX)
+                gains = ({n: a * self.kp[n] for n in self.jo},
+                         {n: (1 - a) * VENDOR_DAMP_KD.get(n, DAMP_KD) + a * self.kd[n] for n in self.jo})
+            if gz > TILT_GZ and getattr(self, "assist_upright", False):
+                self.enter("DAMP", "(tilt during the assist, after it was upright)")
+                if self.sim_reset_port and self.assist_on_start:
+                    self.assist_started = False          # sim: try again once it has hung still for 1.5 s
+            elif gz > TILT_GZ:
+                self.done_t = 0.0
             elif a > 0.99 and gz < UPRIGHT_GZ and (err < ASSIST_DONE_RAD or max(abs(qd[n]) for n in self.jo) < 0.05):
                 # at the pose, or as close as stiffness alone gets it (gravity sag, e.g. the waist) and settled
                 self.done_t = self.done_t or now
@@ -562,6 +679,8 @@ def main(node_cls=None, add_args=None):
                     help="policy step compute over which the slow-step guard counts (5 in a row -> hold the stand pose)")
     ap.add_argument("--blackbox", default="",
                     help="black-box folder (a run_<time>/ of CSVs per start, fsync'd every second; '' = off)")
+    ap.add_argument("--no-health-log", action="store_true",
+                    help="switch off the 10 Hz motor health log (temperatures, driver voltage, power-board currents; logging only)")
     ap.add_argument("--no-publish", action="store_true",
                     help="observe only: run the whole pipeline (IMU, joints, depth, pad, policy, states) but never send a "
                          "joint command (MC must keep the robot; never combine with stopping MC)")

@@ -1,0 +1,5 @@
+A switch off, bit-identical: {'norm': True, 'adv': True, 'layout': True, 'split': True}
+B stage 1: ranks identical (max |diff|) tracker 0.0e+00 planner 0.0e+00; 2 ranks vs 1 process (relative): tracker gradient 5.1e-07, tracker update after 3 it x 40 minibatches 5.8e-06, advantages max|diff| 6.0e-07, obs-norm mean 6.0e-08 var 0.0e+00, count 4608 vs 4608, lr 1.00e-05 vs 1.00e-05; planner gradient 1.2e-02, planner update 4.2e-02
+B stage 3: ranks identical (max |diff|) tracker 0.0e+00 planner 0.0e+00; 2 ranks vs 1 process (relative): tracker gradient 4.0e-07, tracker update after 3 it x 40 minibatches 8.6e-06, advantages max|diff| 7.7e-07, obs-norm mean 6.0e-08 var 0.0e+00, count 4608 vs 4608, lr 1.00e-05 vs 1.00e-05; planner gradient 5.4e-03, planner update 4.5e-02
+C 2-rank checkpoint in the 1-GPU path: {'load': True, 'sync': True, 'shapes': True, 'layout': True, 'levels': True, 'shard': True}
+PASS

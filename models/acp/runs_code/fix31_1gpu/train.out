@@ -1,0 +1,109 @@
+[realism] foot ring: r 2.0 cm, 2.0 cm beyond the foot outline, centre 3.0 cm above the sole (TRAINING PAD, eval keeps the true ring); strike perturbation OFF, release OFF
+[realism] config /mnt/filesystem-g4/tracks/acp/runs/fix31_1gpu/code/config/sim_realism.yaml sha256 3786f22ce65e: settings ok; solid audit {'stairs_up': 0, 'stairs_down': 0, 'ext_single_beams': 0, 'ext_beam_fields': 0, 'ext_stairs': 0, 'ext_nosed_stairs': 0, 'ext_real_stairs': 0, 'riser_reach: risers': 13234, 'riser_reach: past_3cm': 0, 'objects: stage1 dropped harvest_release_props_quat.json': 0, 'objects: stage3 dropped': 0, 'seen: routes off': 0, 'seen: clips off': 0, 'seen: seen_footmax': 0}
+[ft] target_kl 0.02 ent 0.003 clip 0.2 lr_max 0.0001 std_cap True anchor_w 0.0 plr0 0.0001 ramp 1000 from it 23000
+[data] x2_loco_flat_train_hold.pkl: 208 of 351 clips left out by the quality filters
+[data] x2_loco_blocks_train_hold.pkl: 208 of 351 clips left out by the quality filters
+[data] x2_chains_far_hs.pkl: 55 of 96 clips left out by the quality filters
+[data] tp_stairs_x10_sh2_hs.pkl: 22 of 88 clips left out by the quality filters
+[data] gst_v1_hs.pkl: 27 of 113 clips left out by the quality filters
+[data] tp_t4x4u_y20_hs.pkl: 2 of 56 clips left out by the quality filters
+[data] pico_2026-10-29_2x2_train_hold.pkl: 1 of 10 clips left out by the quality filters
+[data] tp_t4x4u_y20_mir_hs.pkl: 2 of 56 clips left out by the quality filters
+[data] goal tiles: 5683 from /mnt/filesystem-g4/tracks/acp/data/goals/goal_tiles_v5z.json
+[data] props_as_walls: 6820 clips take their route's storage (wall slots: most 526; route boxes: most 26)
+[data] ground_stance: 108 of 667 clips lifted (largest 4.3 cm)
+[data] armfix: /mnt/filesystem-g4/tracks/acp/code/cfg/armfix_stage2h_sets.pt applied (484202 of 3552422 frames changed, largest 0.60 rad)
+[data] route_seen_maps: 5683 route patches, 6820 props_as_walls clips on their route's patch, 192.9 M cells, 735.7 MB (torch.float32), built in 79.8 s
+[data] clips 14778 frames 3552422 (1184.1 min) prop slots 131 contact frac per body [0.692, 0.683, 0.001, 0.001, 0.0, 0.0, 0.0, 0.0, 0.0] occ [0.828, 0.831, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+Warp 1.18.0 initialized:
+   CUDA Toolkit 13.4, Driver 13.0
+   Devices:
+     "cpu"      : "x86_64"
+     "cuda:0"   : "NVIDIA RTX PRO 6000 Blackwell Server Edition" (95 GiB, sm_120, mempool enabled)
+   Kernel cache:
+     /home/NODE_USER/.cache/warp/1.18.0
+[resume] /mnt/filesystem-g4/tracks/acp/runs/fix31_1gpu/latest.pt at iteration 31000, lr 2.50e-05, mean phase 0.002
+[env] envs 12000 actor 588 critic 393 actions 31
+[recorder] MAXT 3371 steps (67 s)
+[pool] ACP_POOL_Q on: per-route Q = contacts + 0.2 x instability, keep 5 walks per route, sampling 2^-rank within a route, targets near contact events x0.25
+[pool] planner feedback: admit age (band 0.1 / same bucket), newest slot 1, rebalance 1, score v2 {'contact': 1.0, 'strike': 0.5, 'trip': 1.0, 'desc': 0.5, 'cross': 0.5, 'giant': 0.25, 'stab': 0.2, 'stand': 0.5, 'retry': 0.25}, weights adv (beta 2.0, clip 1.5)
+[pool] ACP_POOL_ARCHIVE on: best 2 walks per route, rank-local, 0 walks loaded (0 samples), archive share of planner samples 0.2
+[stage 3] paper rules on: TileReplay over 72 types (19 goal families), capacity 1000000
+[schedule] FIXED: eta_obs = min(1, 1.0 + (it - 19218) / 6000), eta_rew = min(1, 1.0 + (it - 19218) / 6000); replay sampling none
+[stage 2] planner attn (802353 parameters), stage-2 start iteration 5500, u_obs 200 u_rew 1700 N_ann 6000, recorder envs 1500
+[stage 3] goal families or env count changed (19 -> 19 families, 96000 -> 12000 envs): levels carried by name, new start at 0
+[stage 3] goal envs 6000 of 12000, families ['stairs_up', 'stairs_down', 'logs', 'corridor', 'blocks', 'flat_turns', 'ext_single_beams', 'ext_beam_fields', 'ext_blocks', 'ext_wedges', 'ext_tight_spots', 'ext_log_corridors', 'ext_homes', 'ext_street_front', 'ext_stairs', 'ext_nosed_stairs', 'ext_wedge_field', 'ext_real_stairs', 'ext_slopes'], stage-3 start iteration 19218, warm-up 500, V_fs input 322
+Module reset_data__locals__reset_xfrc_applied_352ea78a 352ea78 load on device 'cuda:0' took 0.58 ms  (cached)
+Module reset_data__locals__reset_M_eec0f906 eec0f90 load on device 'cuda:0' took 0.45 ms  (cached)
+Module reset_data__locals__reset_mocap_fc232d6e fc232d6 load on device 'cuda:0' took 0.50 ms  (cached)
+Module reset_data__locals__reset_contact_d6a2627b d6a2627 load on device 'cuda:0' took 0.74 ms  (cached)
+Module reset_data__locals__reset_sleep_992f6739 992f673 load on device 'cuda:0' took 0.47 ms  (cached)
+Module reset_data__locals__reset_nworld_dc537fa5 dc537fa load on device 'cuda:0' took 0.58 ms  (cached)
+[stage 2] probe envs 90 (planner contacts always); gate signal probe
+[schedule] eta_hold 4561 carried from the checkpoint
+[zone] stage 0 (SX 0.0, SZ 0.0, W 0.0); stages [(0.0, 0.0, 0.0, 0.0), (0.01, 0.005, -4.0, 1.0), (0.02, 0.01, -4.0, 2.0), (0.03, 0.015, -4.0, 3.0), (0.04, 0.02, -4.0, 4.0), (0.06, 0.03, -4.0, 4.0), (0.08, 0.04, -4.0, 4.0)]; auto False
+[pool] ACP_POOL_BATCH on: rotate every 250 its, ~15 envs per route, 0.3 of goal resets on random routes
+[ft] anchor (start weights): std 0.3543
+Module mujoco_warp._src.smooth 11fd811 load on device 'cuda:0' took 1.71 ms  (cached)
+Module _subtree_com_acc__locals__kernel_edcab3a5 edcab3a load on device 'cuda:0' took 0.53 ms  (cached)
+Module _crb_accumulate__locals__kernel_c473801d c473801 load on device 'cuda:0' took 0.62 ms  (cached)
+Module _nxn_broadphase__locals__kernel_4b8b6453 4b8b645 load on device 'cuda:0' took 0.61 ms  (cached)
+Module _nxn_broadphase__locals__kernel_4b8b6453 6f1f46f load on device 'cuda:0' took 0.62 ms  (cached)
+Module ccd_hfield_kernel_builder__locals__ccd_hfield_kernel_81b96c7c 81b96c7 load on device 'cuda:0' took 1.17 ms  (cached)
+Module ccd_hfield_kernel_builder__locals__ccd_hfield_kernel_8828d151 8828d15 load on device 'cuda:0' took 0.90 ms  (cached)
+Module ccd_hfield_kernel_builder__locals__ccd_hfield_kernel_0b0767fb 0b0767f load on device 'cuda:0' took 1.11 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_c0182599 c018259 load on device 'cuda:0' took 1.23 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_bcdac240 bcdac24 load on device 'cuda:0' took 0.99 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_c1a8314f c1a8314 load on device 'cuda:0' took 1.36 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_204d003d 204d003 load on device 'cuda:0' took 1.44 ms  (cached)
+Module ccd_kernel_builder__locals__ccd_kernel_a6f32ed6 a6f32ed load on device 'cuda:0' took 1.60 ms  (cached)
+Module _primitive_narrowphase__locals__primitive_narrowphase_6a18e575 6a18e57 load on device 'cuda:0' took 0.96 ms  (cached)
+Module mujoco_warp._src.constraint 8d4d513 load on device 'cuda:0' took 0.58 ms  (cached)
+Module _friction_dof__locals__kernel_83c940b4 83c940b load on device 'cuda:0' took 0.61 ms  (cached)
+Module _limit_slide_hinge__locals__kernel_3767ad80 3767ad8 load on device 'cuda:0' took 0.64 ms  (cached)
+Module _efc_contact_init__locals__kernel_94447ec2 94447ec load on device 'cuda:0' took 0.59 ms  (cached)
+Module _efc_contact_jac_sparse__locals__kernel_63d39725 63d3972 load on device 'cuda:0' took 0.64 ms  (cached)
+Module _efc_contact_update__locals__kernel_efb3ac6e efb3ac6 load on device 'cuda:0' took 0.63 ms  (cached)
+Module _transmission__locals__kernel_1bdbf482 1bdbf48 load on device 'cuda:0' took 0.78 ms  (cached)
+Module mujoco_warp._src.sensor 58d1d42 load on device 'cuda:0' took 1.42 ms  (cached)
+Module mujoco_warp._src.forward 827bf97 load on device 'cuda:0' took 1.21 ms  (cached)
+Module mujoco_warp._src.passive 051fd2b load on device 'cuda:0' took 0.80 ms  (cached)
+Module _gravity_force__locals__kernel_0a335ab0 0a335ab load on device 'cuda:0' took 0.54 ms  (cached)
+Module _qfrc_passive_kernel__locals__kernel_976399dd 976399d load on device 'cuda:0' took 0.48 ms  (cached)
+Module _cfrc_backward__locals__kernel_2b55454e 2b55454 load on device 'cuda:0' took 0.50 ms  (cached)
+Module _qfrc_actuator__locals__kernel_5704235d 5704235 load on device 'cuda:0' took 0.49 ms  (cached)
+Module _qfrc_smooth__locals__kernel_8b823980 8b82398 load on device 'cuda:0' took 0.47 ms  (cached)
+Module mujoco_warp._src.support 970ef9a load on device 'cuda:0' took 0.52 ms  (cached)
+Module _tile_cholesky_factorize_solve_block__locals__kernel_4e665fd1 985690b load on device 'cuda:0' took 36.61 ms  (cached)
+Module _solve_init_dof__locals__kernel_7cb1664a 7cb1664 load on device 'cuda:0' took 0.71 ms  (cached)
+Module mujoco_warp._src.solver 38fd86c load on device 'cuda:0' took 1.17 ms  (cached)
+Module _solve_init_jaref_kernel__locals__kernel_ad7e9f46 ad7e9f4 load on device 'cuda:0' took 0.56 ms  (cached)
+Module mul_m_kernel__locals___mul_m_f3de1cc7 f3de1cc load on device 'cuda:0' took 0.68 ms  (cached)
+Module _update_constraint_efc__locals__kernel_867d7711 867d771 load on device 'cuda:0' took 0.60 ms  (cached)
+Module _update_constraint_init_qfrc_constraint_sparse__locals__kernel_f3e8944e f3e8944 load on device 'cuda:0' took 0.66 ms  (cached)
+Module _update_gradient_zero_grad_dot__locals__kernel_b20934d7 b20934d load on device 'cuda:0' took 0.63 ms  (cached)
+Module _update_gradient_grad__locals__kernel_b7028268 b702826 load on device 'cuda:0' took 0.61 ms  (cached)
+Module _update_gradient_init_h_sparse__locals__kernel_e5b2383e e5b2383 load on device 'cuda:0' took 0.59 ms  (cached)
+Module _JTDACJ_sparse__locals__kernel_78c842fc 78c842f load on device 'cuda:0' took 0.60 ms  (cached)
+Module _update_gradient_cholesky_blocked__locals__kernel_48b3b449 1d8cbd0 load on device 'cuda:0' took 77.05 ms  (cached)
+Module _linesearch_jv_fused_kernel__locals__kernel_dfae6f8f dfae6f8 load on device 'cuda:0' took 0.61 ms  (cached)
+Module _linesearch_iterative_kernel__locals__kernel_99a66ca2 0392292 load on device 'cuda:0' took 0.74 ms  (cached)
+Module _update_constraint_efc__locals__kernel_ed0ab50a ed0ab50 load on device 'cuda:0' took 0.64 ms  (cached)
+Module _update_gradient_zero_grad_dot__locals__kernel_e9f8c963 e9f8c96 load on device 'cuda:0' took 0.55 ms  (cached)
+Module _update_gradient_grad__locals__kernel_a0aed6fb a0aed6f load on device 'cuda:0' took 0.57 ms  (cached)
+Module _update_gradient_h_incremental_sparse__locals__kernel_2d9d8eb4 2d9d8eb load on device 'cuda:0' took 0.61 ms  (cached)
+Module _update_gradient_cholesky_blocked_skip_unchanged__locals__kernel_deeb3347 7295160 load on device 'cuda:0' took 87.58 ms  (cached)
+Module _solve_done__locals__kernel_5c8f0d18 5c8f0d1 load on device 'cuda:0' took 0.62 ms  (cached)
+Module _cfrc_ext_contact__locals__kernel_acfe6771 acfe677 load on device 'cuda:0' took 0.65 ms  (cached)
+Module mujoco_warp._src.derivative b739a14 load on device 'cuda:0' took 1.23 ms  (cached)
+Module _qderiv_actuator_passive_actuation_sparse__locals__kernel_78ba6323 78ba632 load on device 'cuda:0' took 0.61 ms  (cached)
+Module _next_time_builder__locals___next_time_bc454e15 bc454e1 load on device 'cuda:0' took 0.72 ms  (cached)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+nefc overflow - please increase njmax beyond 450
+To disable the print warning: m.opt.warn_overflow &= ~mjw.OverflowType.NEFC (or = 0 for all)
+/mnt/filesystem-g4/tracks/acp/runs/fix31_1gpu/code/acp/train.py:806: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:836.)
+  "ppo/policy_loss": round(float(torch.stack(pls).mean()), 5), "ppo/action_std": round(float(ac.log_std.exp().mean()), 4),
+it 31010 fps 38165 rew 0.2604 e_pos 0.489 e_joint 0.142 contact_match 0.920 term 0.811 finish 0.085 csi 0.002 kl 0.0228 lr 1.0e-04 std 0.223
+it 31020 fps 34870 rew 0.1240 e_pos 1.159 e_joint 0.151 contact_match 0.916 term 0.414 finish 0.554 csi 0.002 kl 0.0232 lr 1.0e-04 std 0.225

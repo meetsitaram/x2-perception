@@ -1,0 +1,14 @@
+ok   onsets found (foot 0 at 10/40/70, foot 1 at 25/55)
+ok   bad: landing 70, pre-crossing 40 (foot 0) and stance 55 (foot 1) get W_BAD
+ok   bad: other onsets stay 1
+ok   clean: same footholds get W_GOOD
+ok   metrics event: pre-crossing onset index 40 for both envs  [40, 40]
+ok   ow=None gives the pqv2 weights (all 1 without events)
+ok   planner targets of the pre-crossing foothold weighted (steps 30-38)  [0.10000000149011612, 0.10000000149011612, 0.10000000149011612, 0.10000000149011612, 0.10000000149011612, 0.10000000149011612, 0.10000000149011612]
+ok   targets of the foothold at 10 untouched (steps 0-8)
+ok   near-event factor multiplies (0.25 x W_BAD)
+ok   weight by bin: 0-2 cm bin = W_BAD, 10-15 cm bin = W_GOOD  {'pq3/cross_graded': 2, 'pq3/cross_bad_share': 0.5, 'pq3/w_bin_0_2': 0.1, 'pq3/n_bin_0_2': 1, 'pq3/bad_bin_0_2': 1.0, 'pq3/w0_bin_0_2': 0.0, 'pq3/w_bin_10_15': 2.0, 'pq3/n_bin_10_15': 1, 'pq3/bad_bin_10_15': 0.0, 'pq3/w0_bin_10_15': 0.0}
+ok   gap bins  [0, 0, 0, 1, 2, 3, 4, 5, 6]
+ok   clear value saturates (0 at <= 0, 0.5 at 2 cm, 1 at >= 4 cm)
+ok   stairs down: 91 % support clean, 77 % clean, 55 % bad (SUP_DOWN 0.75), heel 2 cm bad, nosing contact bad  [False, False, True, True, True]
+pq3_test: 0 failed

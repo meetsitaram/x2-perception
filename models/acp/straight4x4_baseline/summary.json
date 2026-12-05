@@ -1,0 +1,212 @@
+{
+ "iteration": 23000,
+ "label": "release s3_v2 23,000 (baseline)",
+ "walks": {
+  "walk1": {
+   "good": 1,
+   "mixed": 2,
+   "bad": 7,
+   "beams": 10,
+   "clean_share": 0.1,
+   "approach_mps": 0.61,
+   "top_touches_per_beam": 0.6,
+   "face_before_lift_lead": 0.4,
+   "face_any_lead": 0.7,
+   "land_short_lead": 0.1,
+   "stance_gap_lead_med": 5.75,
+   "stance_gap_lead_p10": 0.0,
+   "liftoff_gap_lead_med": 5.75,
+   "clearance_lead_med": 2.65,
+   "face_before_lift_trail": 0.7,
+   "face_any_trail": 0.8,
+   "land_short_trail": 0.3,
+   "stance_gap_trail_med": 1.8,
+   "stance_gap_trail_p10": 0.79,
+   "liftoff_gap_trail_med": 1.9,
+   "clearance_trail_med": 2.75,
+   "strikes": 15,
+   "holds": 8,
+   "approach_score_per_beam": -33.60354231100716
+  },
+  "walk2": {
+   "good": 2,
+   "mixed": 1,
+   "bad": 7,
+   "beams": 10,
+   "clean_share": 0.2,
+   "approach_mps": 0.635,
+   "top_touches_per_beam": 0.0,
+   "face_before_lift_lead": 0.2,
+   "face_any_lead": 0.4,
+   "land_short_lead": 0.0,
+   "stance_gap_lead_med": 17.0,
+   "stance_gap_lead_p10": 0.0,
+   "liftoff_gap_lead_med": 16.9,
+   "clearance_lead_med": 3.8,
+   "face_before_lift_trail": 0.7,
+   "face_any_trail": 0.7,
+   "land_short_trail": 0.0,
+   "stance_gap_trail_med": 1.65,
+   "stance_gap_trail_p10": 0.58,
+   "liftoff_gap_trail_med": 1.75,
+   "clearance_trail_med": 7.1,
+   "strikes": 11,
+   "holds": 4,
+   "approach_score_per_beam": -30.088047603558312
+  },
+  "walk3": {
+   "good": 1,
+   "mixed": 1,
+   "bad": 8,
+   "beams": 10,
+   "clean_share": 0.2,
+   "approach_mps": 0.625,
+   "top_touches_per_beam": 0.1,
+   "face_before_lift_lead": 0.4,
+   "face_any_lead": 0.5,
+   "land_short_lead": 0.0,
+   "stance_gap_lead_med": 8.5,
+   "stance_gap_lead_p10": 0.0,
+   "liftoff_gap_lead_med": 8.45,
+   "clearance_lead_med": 1.15,
+   "face_before_lift_trail": 0.8,
+   "face_any_trail": 0.8,
+   "land_short_trail": 0.2,
+   "stance_gap_trail_med": 1.2,
+   "stance_gap_trail_p10": 0.5599999999999999,
+   "liftoff_gap_trail_med": 1.25,
+   "clearance_trail_med": 3.6,
+   "strikes": 16,
+   "holds": 6,
+   "approach_score_per_beam": -36.95602333484462
+  }
+ },
+ "agg": {
+  "approach_mps": {
+   "mean": 0.6233333333333334,
+   "min": 0.61,
+   "max": 0.635
+  },
+  "approach_score_per_beam": {
+   "mean": -33.549204416470026,
+   "min": -36.95602333484462,
+   "max": -30.088047603558312
+  },
+  "bad": {
+   "mean": 7.333333333333333,
+   "min": 7.0,
+   "max": 8.0
+  },
+  "beams": {
+   "mean": 10.0,
+   "min": 10.0,
+   "max": 10.0
+  },
+  "clean_share": {
+   "mean": 0.16666666666666666,
+   "min": 0.1,
+   "max": 0.2
+  },
+  "clearance_lead_med": {
+   "mean": 2.533333333333333,
+   "min": 1.15,
+   "max": 3.8
+  },
+  "clearance_trail_med": {
+   "mean": 4.483333333333333,
+   "min": 2.75,
+   "max": 7.1
+  },
+  "face_any_lead": {
+   "mean": 0.5333333333333333,
+   "min": 0.4,
+   "max": 0.7
+  },
+  "face_any_trail": {
+   "mean": 0.7666666666666666,
+   "min": 0.7,
+   "max": 0.8
+  },
+  "face_before_lift_lead": {
+   "mean": 0.3333333333333333,
+   "min": 0.2,
+   "max": 0.4
+  },
+  "face_before_lift_trail": {
+   "mean": 0.7333333333333334,
+   "min": 0.7,
+   "max": 0.8
+  },
+  "good": {
+   "mean": 1.3333333333333333,
+   "min": 1.0,
+   "max": 2.0
+  },
+  "holds": {
+   "mean": 6.0,
+   "min": 4.0,
+   "max": 8.0
+  },
+  "land_short_lead": {
+   "mean": 0.03333333333333333,
+   "min": 0.0,
+   "max": 0.1
+  },
+  "land_short_trail": {
+   "mean": 0.16666666666666666,
+   "min": 0.0,
+   "max": 0.3
+  },
+  "liftoff_gap_lead_med": {
+   "mean": 10.366666666666665,
+   "min": 5.75,
+   "max": 16.9
+  },
+  "liftoff_gap_trail_med": {
+   "mean": 1.6333333333333335,
+   "min": 1.25,
+   "max": 1.9
+  },
+  "mixed": {
+   "mean": 1.3333333333333333,
+   "min": 1.0,
+   "max": 2.0
+  },
+  "stance_gap_lead_med": {
+   "mean": 10.416666666666666,
+   "min": 5.75,
+   "max": 17.0
+  },
+  "stance_gap_lead_p10": {
+   "mean": 0.0,
+   "min": 0.0,
+   "max": 0.0
+  },
+  "stance_gap_trail_med": {
+   "mean": 1.55,
+   "min": 1.2,
+   "max": 1.8
+  },
+  "stance_gap_trail_p10": {
+   "mean": 0.6433333333333334,
+   "min": 0.5599999999999999,
+   "max": 0.79
+  },
+  "strikes": {
+   "mean": 14.0,
+   "min": 11.0,
+   "max": 16.0
+  },
+  "top_touches_per_beam": {
+   "mean": 0.2333333333333333,
+   "min": 0.0,
+   "max": 0.6
+  }
+ },
+ "totals": {
+  "good": 4,
+  "mixed": 4,
+  "bad": 22,
+  "beams": 30
+ }
+}
