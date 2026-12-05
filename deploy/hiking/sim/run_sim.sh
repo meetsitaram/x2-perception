@@ -121,6 +121,12 @@ if (( VIEWER )) && [[ -n "${DISPLAY:-}" ]]; then
   X11=(-e DISPLAY -e QT_X11_NO_MITSHM=1 -v /tmp/.X11-unix:/tmp/.X11-unix:rw)
   [[ -n "${XAUTHORITY:-}" ]] && X11+=(-e XAUTHORITY -v "$XAUTHORITY:$XAUTHORITY:ro")
 fi
+# BRIDGE_SPAWN may be a spawn name of the scene (scene.json 'spawns', e.g. garage_wall_foot: the captured stairs, 2026-12-05)
+if [[ -n "${BRIDGE_SPAWN:-}" && ! "$BRIDGE_SPAWN" =~ ^[-0-9.]+, ]]; then
+  BRIDGE_SPAWN=$(python3 -c "import json,sys;s=[p for p in json.load(open(sys.argv[1])).get('spawns',[]) if p['name']==sys.argv[2]];print('%g,%g,%g'%(s[0]['x'],s[0]['y'],s[0]['yaw_deg']) if s else '')" "$SC/scene.json" "$BRIDGE_SPAWN")
+  [[ -z "$BRIDGE_SPAWN" ]] && { echo "unknown spawn name (scene.json spawns of $SCENE)" >&2; exit 2; }
+  export BRIDGE_SPAWN; echo "      spawn $BRIDGE_SPAWN"
+fi
 echo "[2/3] container: bridge + depth + deploy (logs $S)"
 ROSENV=(-e ROS_DOMAIN_ID=73 -e ROS_LOCALHOST_ONLY=1 -e ROS_LOG_DIR="$S/ros" -e PYTHONUNBUFFERED=1 -e PYTHONPATH="$DEP:$REPO/deploy/acp:$PYDEPS")
 # each process logs its exit code to exits.log (on 2026-11-15 a viewer crash took the whole stack down twice, unexplained)

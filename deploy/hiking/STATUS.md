@@ -34,6 +34,37 @@ edge to edge; y=0: Hiking types row 2 slope_up, stairs_up, platform_up, gap; y=+
 y=-8: ext single 4x4, wedges, stairs up, our apparatus. Height field in 2 m chunks (one big field cost 80-230 ms per depth
 frame). Also `flat` and any course name (hik_<type>_L<row>, ext_*, apparatus:eval).
 
+### park_all: captured garage and home stairs lane (2026-12-05)
+- User (2026-12-05 ~12:10 am PT): "add the captured garage and home stairs to the gamepad sim map" (to drive the main run's newest
+  checkpoint there before the real stairs). make_scene.py takes tiles from terrain-park `extended_v5_train` with the course
+  prefix `tp_train:<type>:<level>:<kind>` (dir: `PA_TERRAIN_V5_TRAIN`, else `extended_v5_train` beside `PA_TERRAIN_V4K`).
+- New lane y = 56 m (tiles y 52..60), x from 4 m, 8 m tiles: garage real_size_wall x 4..12, garage real_size_rails_only x 12..20,
+  home real_size_wall x 20..28, home real_size_rails_only x 28..36. Garage: rise 0.18 / run 0.31, 9 risers a flight, landing
+  1.62 m, top 3.24 m; home: rise 0.18 / run 0.27, 7 risers, landing 1.26 m, top 2.52 m; both U-turn left, first flight +x.
+  The other lanes keep their places (canvas grows in +y only; x0 / y0 unchanged).
+- Named spawns (scene.json `spawns`, at the tile's own start = the foot of the first flight, facing +x): `garage_wall_foot`
+  (5.75, 55.30), `garage_rails_foot` (13.75, 55.30), `home_wall_foot` (22.18, 55.40), `home_rails_foot` (30.18, 55.40).
+  spawn_page.py: "Named spot..." list + green dots on the map; run_sim.sh: `BRIDGE_SPAWN=garage_wall_foot` (a name is looked up).
+- Geometry and looks as the tiles: every box solid as in the training (stairs, nosing strips, walls, posts, rails, guard panels);
+  handrails / bars with box_shape 1 are MuJoCo cylinders along the box's own x (half length half[0], radius half[1], as
+  eval/x2.py since 2026-12-05; the old disc-box path about z was wrong but no extended_v5 tile had fixed cylinders);
+  `appearance_only_labels` (garage pickets, home bars) drawn only, their `collision_surface_label` panel collides (faint, as the
+  tiles say); the `floor:*` slab is the floor raster's material. Materials from extended_v5_train/materials.json (`tpt_*`):
+  worn concrete with ochre nosing strips, sage-green steel, block wall (garage); oak treads / risers, white body and wall, black
+  bars (home). Walls / stair bodies / risers use a cube texture tiled to scale (a 2D texture streaks on vertical box faces).
+- Scene build (scenes/park_all; old scene kept as scenes/park_all_prev_20261205; built as the old one: PARK_ALL_APP=apparatus:eval,
+  APPARATUS_MODEL=cad, PA_APPARATUS_DIR=models/acp_depth/runs/park_app): sim realism gate ok, 0 uncovered height-field steps,
+  2027 source objects all with collision geoms and rotation (garage 298, home 173), 40 colliding handrail cylinders in the lane,
+  0 last-resort cells in the lane; test_scene_gate.py 6 passed.
+- Scripted pad walks (deploy sim stack in its own network namespace, M_main_036000 teacher + --truth-scans, route_pad.py from
+  each named spawn up the first flight to the landing, turn, back down past the spawn): garage wall 4/4 in 26 s, garage rails
+  4/4 in 25 s, home wall 4/4 in 21 s, home rails 4/4 in 21 s, no falls (pelvis up to 2.30 m garage, 1.93 m home).
+  Logs and tools: deploy/hiking/logs/captured_stairs_20261205/ (walk.sh, all.sh, routes.py, lane_map.py, stills.py).
+  Stills: deploy/hiking/sim/renders/captured_stairs_20261205/.
+- Not done: the nosed_stairs training variant with side supports (12 guarded + 12 walled tiles of extended_v5_train
+  nosed_stairs, `support` field) as two more lanes (`tp_train:nosed_stairs:<level>:<kind>` works; adds ~24 tiles to the scene);
+  park_all_v1 / park_all_v2 get the lane on their next rebuild.
+
 ### park_all_v2: the eval's apparatus ours_v2 in the park (2026-12-03, not yet live)
 - User (2026-12-03): "the spiky artifacts from height maps at station 3 are not fixed"; also stuck at station 4, and a grey copy of the
   stair flight beside the wooden treads. Cause: park_all's apparatus is `apparatus:eval` from `models/acp_depth/runs/park_app/eval`
