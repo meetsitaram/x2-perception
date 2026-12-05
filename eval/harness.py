@@ -132,6 +132,7 @@ class Trial:
     def __init__(self, x: X.X2, app: Apparatus | None, adapter: Adapter, nominal_mass, nominal_inertia):
         self.x, self.m, self.app, self.adapter = x, x.model, app, adapter
         solid_gate(self.m, app)                         # refuses a course with a height-field obstacle (user 2026-11-30)
+        seen_gate(self.m, app)                          # refuses a course whose height scan is not what its physics stands on (2026-12-01)
         self.d = mujoco.MjData(self.m)
         self.view = View(x, self.d, app)
         self.pelvis = self.m.body("pelvis").id
@@ -209,8 +210,29 @@ class Trial:
         self._jl = (np.array([m.jnt_qposadr[j] for j in lim], int), m.jnt_range[lim, 0].copy(), m.jnt_range[lim, 1].copy())
         self._ar = np.array([k for k, j in enumerate(lim) if "ankle_roll" in (mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_JOINT, j) or "")], int)
         self.rec = {k: [] for k in ("t", "qpos", "wp", "cmd", "load", "h", "hold")}
+        self._route_trial(seed)
         self.adapter.reset(self.view, rng)
         return r
+
+    def _route_trial(self, seed):
+        """Route v2 options (eval/route_v2.py, docs/EVAL.md "Route v2 of our apparatus"), both opt-in and off by default:
+        APP_VARY=1 and a route with a "vary" block: this trial's waypoints are the seeded draw route_v2.vary(seed);
+        APP_PAD=1: trials whose seed % APP_PAD_EVERY (default 5) == 0 are gamepad-driven (route_v2.PadDriver)."""
+        self.vary_on, self.pad = False, None
+        if self.app is None:
+            return
+        self.wps = self.app.waypoints
+        if os.environ.get("APP_VARY", "0") == "1" and self.app.route.get("vary"):
+            import route_v2 as RV
+            if getattr(self, "_vary_C", None) is None:
+                self._vary_C = RV.clearance(self.app)[0]
+            self.wps = RV.vary(self.app, self.app.waypoints, seed, self._vary_C)
+            self.vary_on = True
+        self.path = np.array([self.app.spawn[:2]] + [[w["x"], w["y"]] for w in self.wps], float)
+        if os.environ.get("APP_PAD", "0") == "1" and seed % int(os.environ.get("APP_PAD_EVERY", "5")) == 0:
+            import route_v2 as RV
+            self.pad = RV.PadDriver(self.app.spawn[:2], self.wps, seed)
+        self.pad_steps = 0
 
     def ground(self, x, y):
         return float(self.app.height(x, y)) if self.app is not None else 0.0
@@ -271,6 +293,24 @@ class Trial:
         dist = float(np.linalg.norm(vec))
         th = math.radians(w["heading_deg"]) if w["hold_s"] > 0 and w["heading_deg"] is not None else None
         holding = w["hold_s"] > 0 and dist < RADIUS
+        if self.pad is not None:
+            carrot, cs = self.pad.update(pos[:2])
+            if w.get("kind") == "backup":                      # back-up with the heading held: PadGoal back stick (-1, 0, held error)
+                fh = math.radians(w["face_deg"])
+                return Command(tgt, self.ground(*tgt), fh, False, np.array([-0.15, 0.0, 0.0]), dist, float(X.wrap(fh - yaw)), self.wp,
+                               len(self.wps), np.zeros((0, 2)), False, pad="back", face=True)
+            if w["hold_s"] > 0 and w.get("kind") == "turn" and holding:      # in-place turn: PadGoal's turning goal (0, 0, b)
+                err = X.wrap(th - yaw)
+                vel = np.array([0.0, 0.0, float(np.clip(1.5 * err, -a.wmax, a.wmax))])
+                return Command(tgt, self.ground(*tgt), th, True, vel, dist, float(err), self.wp, len(self.wps), np.zeros((0, 2)), True, pad="turn")
+            if not (w["hold_s"] > 0 and cs >= self.pad.wp_arc(self.wp) - 1e-6):   # walking: the stick toward the target ~1 m ahead
+                self.pad_steps += 1
+                pv = carrot - pos[:2]
+                err = X.wrap(math.atan2(pv[1], pv[0]) - yaw)
+                vel = np.array([0.0 if abs(err) > math.radians(60) else float(a.vmax * math.cos(err)), 0.0, float(np.clip(1.5 * err, -a.wmax, a.wmax))])
+                return Command(np.asarray(carrot, float), self.ground(*carrot), None, False, vel, float(np.linalg.norm(pv)), float(err), self.wp,
+                               len(self.wps), np.zeros((0, 2)), False, pad="walk")
+            # the target has reached the current station: the station is the target, normal station rules (pad_routes "end" rule)
         if w.get("face_deg") is not None and not holding:   # keep this heading while moving there (backward / sideways)
             th = math.radians(w["face_deg"])
             err = X.wrap(th - yaw)
@@ -286,7 +326,8 @@ class Trial:
             vx = 0.0 if abs(err) > math.radians(60) else float(np.clip(1.0 * dist, 0.15, a.vmax) * math.cos(err))
             vel = np.array([vx, 0.0, wz])
         ahead = np.array([[v["x"], v["y"]] for v in self.wps[self.wp + 1:self.wp + 4]]).reshape(-1, 2)
-        return Command(tgt, self.ground(*tgt), th, holding, vel, dist, float(err), self.wp, len(self.wps), ahead, bool(w["hold_s"] > 0))
+        return Command(tgt, self.ground(*tgt), th, holding, vel, dist, float(err), self.wp, len(self.wps), ahead, bool(w["hold_s"] > 0),
+                       face=bool(w.get("kind") == "backup" and not holding))
 
     def _beams(self):
         """The pelvis path of this control step against each 4x4's centre line, within the beam's length: going round
@@ -304,16 +345,19 @@ class Trial:
         w = self.wps[self.wp]
         inside = (math.hypot(w["x"] - d.qpos[0], w["y"] - d.qpos[1]) < RADIUS
                   and abs(d.qpos[2] - self.ground(w["x"], w["y"]) - self.h0) < Z_TOL)
+        if (not inside and self.pad is not None and w["hold_s"] <= 0 and self.pad.carrot is not None
+                and float(self.pad.s[0]) >= self.pad.wp_arc(self.wp) - 1e-6):
+            inside = True                                      # gamepad run: a pass-through waypoint counts once the robot's projection passes it
         if inside and w.get("heading_tol_deg") is not None:      # a turn test: the station counts only when faced
             inside = abs(X.wrap(math.radians(w["heading_deg"]) - X.yaw_of(d.qpos[3:7]))) < math.radians(w["heading_tol_deg"])
         smp = self._stand_sample()
-        if inside and STAND_RULE == "strict" and w["hold_s"] > 0 and (smp[0] < STRICT_LOAD or smp[1] >= STRICT_SPEED):
+        if inside and STAND_RULE == "strict" and w["hold_s"] > 0 and w.get("kind") != "turn" and (smp[0] < STRICT_LOAD or smp[1] >= STRICT_SPEED):
             inside = False                                     # strict rule: the 1 s counts only while standing
         self.hold_t = self.hold_t + dt if inside else 0.0
         self.win = self.win + [smp] if inside else []
         if inside and self.hold_t >= w["hold_s"]:
             self.reach_t.append(round(float(d.time), 2))
-            if w["hold_s"] > 0:                                # strict stand over the hold window that made the station count
+            if w["hold_s"] > 0 and w.get("kind") != "turn":    # strict stand over the hold window that made the station count (not a turn)
                 k = max(1, int(round(w["hold_s"] / dt)))
                 bad = self._stand_bad(self.win[-k:])
                 if bad and self.strict_fail is None:
@@ -743,6 +787,8 @@ class Trial:
             sim_time=round(float(d.time), 2), waypoints=self.wp, of=n, reach_t=self.reach_t,
             stopped_heading_to=(self.wps[self.wp]["name"] if self.wp < n else None), stopped_section=(sec_of[self.wp] if self.wp < n else None),
             sections=sections, waypoint_sections=sec_of, random=rand, beams_crossed=self.beam_cross,
+            route_varied=bool(getattr(self, "vary_on", False)), pad_driven=getattr(self, "pad", None) is not None, pad_steps=int(getattr(self, "pad_steps", 0)),
+            route_xy=[[round(w["x"], 3), round(w["y"], 3)] for w in self.wps] if getattr(self, "vary_on", False) else None,
             contacts=dict(feet_checked=True, physics_steps_checked=self.contact_steps, steps=len(steps), edge_landings=sum(s["edge"] for s in steps),
                           foot_side_contacts=len(stubs), foot_side_in_swing=sum(e["swing"] for e in stubs),
                           shin=kinds.get("shin", 0), knee=kinds.get("knee", 0), thigh=kinds.get("thigh", 0), arm=kinds.get("arm", 0),
@@ -1018,8 +1064,62 @@ def solid_gate(m, app, record=None):
             raise SR.RealismError("sim realism refused: " + msg + ". Override: " + SR.SOLID_OVERRIDE_HINT)
         SR._red("SIM REALISM OVERRIDE: " + msg)
     n = SR.check_mjcf_scene(m, record=record, label="eval course %s" % (getattr(app, "name", None) or "flat"))
+    # riser boxes past their source cells (2026-12-01, phantom risers): static box geoms of the world body, sim_realism.riser_reach
+    wb = [g for g in range(m.ngeom) if int(m.geom_type[g]) == 6 and int(m.geom_bodyid[g]) == 0]
+    SR.require_riser_reach(((0, list(m.geom_pos[g]) + list(m.geom_size[g]) + list(m.geom_quat[g])) for g in wb),
+                           "eval course %s" % (getattr(app, "name", None) or "flat"), record=record)
+    # 2026-12-04 slope gate (docs/EVAL.md "2026-12-04 Course version ours_v3"): on sloped walkable cells the physics (height field +
+    # solid tops) must be within 2 cm of the course's raster, except an edge share of 1 %. The old apparatus builds fail it (ours_v2:
+    # flat-topped risers up to 3.7 cm out of the 15 deg ramp faces). COURSE_SLOPE_GATE: strict (default since 2026-12-04 02:10 UTC, when
+    # the watchers and the acp2 kit moved to ours_v3) = refuse (exit 3); warn = red warning, recorded in realism.txt and summary.json; off
+    # (old-course comparisons only).
+    if app is not None and getattr(app, "dir", None) is not None and getattr(app, "waypoints", None) is not None and hasattr(app, "course_version"):
+        import solid_course
+        ok, r = solid_course.slope_gate(app)
+        mode = os.environ.get("COURSE_SLOPE_GATE", "strict")
+        SR.write_record(record, dict(entry="eval_slope", course=app.name, version=app.course_version, cells=r["cells"], over_2cm=r["over"],
+                                     share=round(r["share"], 5), max_over_m=round(r["max_over"], 4), passed=bool(ok), mode=mode))
+        app.slope_gate = dict(r, passed=bool(ok))
+        if not ok:
+            msg = ("eval course %s: %d of %d sloped walkable cells (%.1f %%) are more than 2 cm from the raster (max %.1f cm above): riser "
+                   "tops do not follow the slope. Use the fixed course (ours_v3 for ours_v2, ours_s for ours)" % (
+                       app.name, r["over"], r["cells"], 100 * r["share"], 100 * r["max_over"]))
+            if mode == "strict":
+                raise SR.RealismError("sim realism refused: " + msg + ". Override (old-course comparisons only): COURSE_SLOPE_GATE=off")
+            if mode != "off":
+                SR._red("COURSE SLOPE GATE FAILED (not refused, COURSE_SLOPE_GATE=%s): %s" % (mode, msg))
     _SOLID_OK[key] = n
     return n
+
+
+_SEEN_OK = {}
+
+
+def seen_gate(m, app, record=None):
+    """the policy's perfect-map height scan must be what the compiled model stands on (eval/seen_map.py audit: rays into the model vs
+    app.scan_height along the route; user 2026-12-01: "make sure such discrepancies don't creep up into training or evals"). Raises
+    sim_realism.RealismError (main exits 3) on any point off by more than 3 cm; the only way past is the printed
+    EVAL_ALLOW_SEEN_MISMATCH=1, recorded."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config"))
+    import sim_realism as SR
+    if app is None:
+        return None
+    key = (id(m), getattr(app, "name", None))
+    if key in _SEEN_OK:
+        return _SEEN_OK[key]
+    import seen_map
+    r = seen_map.audit(m, app)
+    allow = os.environ.get("EVAL_ALLOW_SEEN_MISMATCH", "") == "1"
+    SR.write_record(record, dict(entry="eval_seen", course=r["course"], points=r["n"], off=r["off"], worst_m=r["worst"],
+                                 passed=r["off"] == 0, overridden=bool(r["off"] and allow)))
+    if r["off"]:
+        msg = ("eval course %s: the height scan differs from the physics by more than 3 cm at %d of %d route points (worst %.2f m; %s)"
+               % (r["course"], r["off"], r["n"], r["worst"], r["examples"][:3]))
+        if not allow:
+            raise SR.RealismError("sim realism refused: " + msg + ". Override: EVAL_ALLOW_SEEN_MISMATCH=1")
+        SR._red("SEEN-MAP OVERRIDE (EVAL_ALLOW_SEEN_MISMATCH=1): " + msg)
+    _SEEN_OK[key] = r
+    return r
 
 
 def _sim_realism(out):
@@ -1063,6 +1163,7 @@ def main():
     import sim_realism as SR
     try:
         solid_gate(x.model, app, record=os.path.join(a.out, "realism.txt"))
+        seen_gate(x.model, app, record=os.path.join(a.out, "realism.txt"))
     except SR.RealismError as e:
         print("\033[1;31m%s\033[0m" % e, flush=True); sys.exit(3)
     trial = Trial(x, app, adapter, x.model.body_mass.copy(), x.model.body_inertia.copy())
@@ -1101,7 +1202,9 @@ def main():
     if part.exists():
         os.remove(part)
     rgf = out / "regression.json"
-    meta = dict(regression=(json.load(open(rgf)) if rgf.exists() else "not run"), label=a.label, apparatus=a.apparatus, route=(app.route["name"] if app else None), simulator="MuJoCo %s (CPU), dt %.4f s%s" % (mujoco.__version__, X.SIM_DT, X.model_note()), policy_trained_on=getattr(adapter, "trained_model", None),
+    meta = dict(regression=(json.load(open(rgf)) if rgf.exists() else "not run"), label=a.label, apparatus=a.apparatus, course_version=getattr(app, "course_version", None), slope_gate=getattr(app, "slope_gate", None),
+                hold_latch=os.environ.get("ACP_HOLD_LATCH", "1"), route=(app.route["name"] if app else None), route_file=getattr(app, "route_file", None),
+                route_vary=os.environ.get("APP_VARY", "0") == "1", route_pad=(os.environ.get("APP_PAD", "0") == "1" and "seed %% %s == 0" % os.environ.get("APP_PAD_EVERY", "5")), simulator="MuJoCo %s (CPU), dt %.4f s%s" % (mujoco.__version__, X.SIM_DT, X.model_note()), policy_trained_on=getattr(adapter, "trained_model", None),
                 adapter=adapter.name, checkpoint=str(adapter.checkpoint), observes=adapter.observes, control_dt=adapter.control_dt,
                 plant=adapter.plant_name or "harness default vendor_20260823 (test fixture)",
                 protocol=a.protocol if not a.stand else "standing check (zero command)", seeds=[a.seed0, a.seed0 + a.trials - 1],

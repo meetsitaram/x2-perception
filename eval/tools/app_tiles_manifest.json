@@ -1,0 +1,14 @@
+{
+ "note": "Apparatus goal tiles 2026-12-03 (eval/tools/build_app_tiles.py). Hashes only: the files live on the shared FS (data/goals, data/clips); ext_app_nist is derived from the organisers' CAD and is not redistributable.",
+ "inputs": {
+  "goal_tiles_v5zb.json": "8042ea59da42badef1d819a3f642fb3f058f7625a6443c2b80d15e75a9310c59",
+  "hmap_ext_v5zb_40mm.npz": "2a32be46b641e4bc6f3373ee900c17ba9830a56c96e8c36c7297743fd715ab48",
+  "hmap_ext_v5zb_phys_40mm.npz": "afc543c4d24e3d45b29411c704f797800c244df54f0ce3557f4d91006a69f23e"
+ },
+ "outputs": {
+  "goal_tiles_v5zb_app.json": "4f34ea53dae8e89a4595ab4303fd0ac631a439e6c6e5604acf42c8f856e88659",
+  "hmap_ext_v5zb_app_40mm.npz": "93633c2b2338f88b872c8e2bbb7e19cf59f106446d17d6d69e694140bfc1a123",
+  "hmap_ext_v5zb_app_phys_40mm.npz": "c9ac1378c33c24ce812c7f33606f0e6558250f35623c8ca5371ca3375abb71a5"
+ },
+ "rebuilt": "2026-12-03 b: 4x4 crossing pairs at wall clearance 0.20 m on the waypoints, gamepad routes >= 4 m, wall-slot route filter | 2026-12-03 c: \"boxes\": [] on every apparatus tile (seen_phys KeyError); goal sha 36bafe87 -> 4f34ea53, first kept as *.prev_20261203b | 2026-12-04: scan raster only (build_app_tiles.py --maps-only): exact box tops on the wedge ramps; 883c7741 -> 93633c2b, old kept as *.prev_20261204; goal and physics raster unchanged"
+}

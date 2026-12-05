@@ -64,3 +64,13 @@ Transcripts are JSONL files under `~/.claude/projects/<project>/<session>.jsonl`
 Sum `message.usage` over assistant messages (one per message id): `cache_read_input_tokens` is the context re-read each turn.
 A cost-weighted total uses input 1, cache write 1.25, cache read 0.1, output 5. The coordinator measures this when the user
 asks where tokens went, and after any day of heavy use.
+
+## One phase per agent (user, 2026-12-03: "i keep getting this warning a lot. can you check how to minimize those??")
+Agents grew past 150,000-300,000 tokens because one agent was given a whole chain (build, test, wait, launch, repoint evals, report)
+and then received scope changes mid-run. Rules from now on:
+- A brief covers ONE phase: design, build+test, launch, or analysis. The agent ends its turn when the phase is done, with its state
+  file's HOW TO RESUME current; the next phase is a fresh agent started from that state file.
+- Hard stop: an agent that reaches about 100 tool calls or 150,000 tokens writes its state and ends, phase done or not.
+- Waiting on tests or training is never done inside an agent: tests write DONE markers; the coordinator's hourly refresh reads them
+  and starts the next phase.
+- The coordinator batches scope changes: decide first, then brief; a changed plan goes to a fresh agent, not as messages to a busy one.

@@ -97,3 +97,30 @@ def test_harness_main_exits_3(tmp_path):
                         "--out", str(tmp_path / "o")], env=env, capture_output=True, text=True, timeout=600)
     assert r.returncode == 3, (r.returncode, r.stdout[-600:], r.stderr[-600:])
     assert "solid_obstacles=off" in r.stdout + r.stderr
+
+
+def _ramp_course(slope_tops):
+    """a 15 deg ramp up along x with tall side faces and a tall end face, raster only: the 2026-12-04 slope gate's case. (One ramp:
+    an up-and-down pair along one straight edge gets a single low riser from solid_prims, its sides are then 8 cm narrow.)"""
+    res, n = 0.02, 300
+    g = np.zeros((n, n))
+    xs = -3.0 + res * np.arange(n)
+    X, Y = np.meshgrid(xs, xs, indexing="ij")
+    on = (np.abs(X) <= 1.2) & (np.abs(Y) <= 0.4)
+    g[on] = (0.02 + np.tan(math.radians(15)) * (X + 1.2))[on]
+    c = Course("test:ramps", g, -3.0, -3.0, res, [], [-2.5, 0.0, 0.0], [wp(2.0, 0.0)], "test", {}, pad=False)
+    c.phys_grid = None; c.slope_tops = slope_tops
+    return c
+
+
+def test_slope_gate_refuses_flat_topped_risers():
+    """flat-topped riser boxes stand out of a ramp face (ours_v2 until 2026-12-04: 9.2 % of the sloped cells over 2 cm); with
+    slope_tops the riser tops follow the slope and the solid audit still passes"""
+    S.CACHE = pathlib.Path(os.environ.get("TMPDIR", "/tmp")) / "solid_cache_test"
+    old, new = _ramp_course(False), _ramp_course(True)
+    ok_old, r_old = S.slope_gate(old)
+    ok_new, r_new = S.slope_gate(new)
+    assert not ok_old and r_old["above"] > 20 * max(r_new["above"], 1), (r_old, r_new)
+    assert ok_new and r_new["max_over"] < 0.03, r_new
+    assert S.course_report(new)[0] == 0                    # no height-field step outside a box
+    assert new.solid_stats.get("risers rebuilt to follow a slope", 0) > 0

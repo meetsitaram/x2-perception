@@ -300,6 +300,37 @@ Status words: **settled** (acted on and confirmed), **acted** (changed, result p
 - The running stage-2 log has 5,228 'height field collision overflow' lines on the existing ramp raster: contacts beyond 50 per
   pair are dropped in training today. Effect on the ramp clips unknown.
 
+### D-metrics. 2026-12-03 misleading overlift metrics (and the 2.24 m stride) - acted (evals now), queued (training)
+- **What misled.** Training `overlift/excess_mean` (fix31ol / gait2, acp/overlift.py ol_stats col 2 / col 1) is averaged only over
+  the swings above 10 cm, so it rises when the penalty brings mild overlifts under the limit. Seen the other way in the route eval too:
+  fix31 32,000 -> 32,500 the over-limit-only excess fell 11.9 -> 10.3 cm while the crossing overlift share rose 0.51 -> 0.57.
+  Training `overlift/share` counts every goal-env swing (4.4 % at 31,000); the route eval counts graded swings (crossings + level /
+  stair swings: 138 / 1158 = 11.9 % at 31,000, the "12 %"), and crossings alone are 22.0 % (296 swings). Three different sets.
+  `overlift/cost_per_swing` is the raw cost, without W = 3.
+- **Done (evals, 2026-12-03 ~04:45 UTC; no restart).** eval/strict_clean.py: per checkpoint over crossings: n, overlift share
+  (crossings), peak clearance p50 / p90 / p99, share > 10 / 15 / 20 cm, excess per swing (all crossings, 0 under 10 cm), "excess |
+  over-limit only", then the graded share labelled "graded: crossings + level"; per-swing list saved as overlift_swings.json; a run
+  where every route fails no longer overwrites a good strict_summary.json. Takes effect at the next A / B checkpoint (the watchers call
+  strict_clean.py fresh). Recomputed for 31,000 and fix31 31,500-33,000: eval/out/metrics_v2_recompute.txt (31,000 crossings p50 / p90 /
+  p99 5.6 / 12.8 / 20.6 cm, excess / swing 0.91 cm). ab_fixedlevel (5090): code_abfix rebuilt with the metrics_v2 patch (rollout
+  identical) and per-env crossing / histogram columns; analyze.py adds crossings share (strict_clean definition), peak quantiles, share
+  over 10 / 15 / 20 cm, excess per swing and over-limit-only, stride p50 and share > 1 m, from the next checkpoint (31,000 baseline
+  has no per-swing data: re-run needed for its columns).
+- **Queued (training).** `$T/dev/metrics_v2/patch_metrics_v2.py`: overlift/share_all, share_cross, share_evalgraded,
+  excess_per_swing_all_m, excess_over_only_m, peak p50/p90/p99, share over 10/15/20 cm, cost_per_swing_raw / _weighted; gait stride
+  histogram. Rollout hash identical with / without (CPU, 60 steps, gait2 flags + overlift W 3); unit test ALL PASS (mild overlifts
+  come down: share_cross 0.60 -> 0.20, excess / swing 1.63 -> 1.36 cm, excess_over_only 5.97 -> 14.96 cm). Not on any live run.
+- **Stride 2.24 m.** **The training bookkeeping is affected, not just the eval.** The per-touchdown strides are right, but rare jumps of the robot get
+  counted as strides. In B's code on CPU from 31,000 (64 envs x 1500 steps) the 160 level strides have mean 0.277 m, p50 0.27, p99
+  0.72, max 0.76. Over all 4,144 completed strides, one is 156.6 m: the pelvis moved 156.8 m in the 21 steps of that swing with no
+  episode reset (no Gait.reset) in between. B's training log (279 iterations) has a median of 2.0 m per level touchdown (max 9.6)
+  while about half the strides are under SHORT_M, so about 1 % of level touchdowns are ~150 m outliers that set the mean. The
+  ab_fixedlevel 2.24 m is the same effect. Reward: each outlier puts stride_score at 1 for that env for its next 2 strides (about
+  0.1 % of goal envs at a time). The logged mean and the 0.28 m stride gate are unusable. Fix queued:
+  `$T/dev/metrics_v2/patch_stride_smax.py` (ACP_GAIT_SMAX, suggested 1.0 m; strides above it are dropped; default off = hash
+  identical; stride_smax_test ALL PASS). Open: what moves the robot ~150 m mid-swing without a reset or a fault. A 512-env CPU probe
+  that logs the one-step pelvis jump and ep_step is in `$HOME/acp_local_fs/stride_probe/` (unit stride-probe4, probe.log, DONE).
+
 ### D-depth1. ACP on a depth camera: a fine-map student under the unchanged ACP matches perfect height scans on our apparatus with D435-like noise in the loop (2026-11-17) - acted, real-camera check next
 - **Found:** a student that predicts ACP's own 10 cm scans (planner 17 x 11, tracker 9 x 7) from chest depth + proprioception
   reached the perfect-map score on clean depth (d1, one DAgger round: 85/100 vs 85/100 paired on fresh seeds) but flattened the
@@ -1611,3 +1642,442 @@ DIAGNOSIS (desktop CPU, 2026-12-02, raw qpos + forward kinematics on the saved t
 
 ## 2026-12-02 Strict eval counts per checkpoint and the reason for the fix31 design
 On the 156 4x4 + stair eval routes (strict check, true foot): steps landing on a 4x4 top 297 (31,000) -> 270 (34,500) -> 328 / 367 / 375 / 407 (35,000 / 35,500 / 36,000 / 36,500); steps half off a tread 343 -> 324 -> 518 / 501 / 431 / 385; strictly clean routes 14 -> 15 -> 14 / 12 / 15 / 14; no strictly clean route that crosses a 4x4 at any checkpoint. Cause: the 15 cm near-face terms (entry above) push feet away from faces; the loosened limits let the tracker obey them by landing on tops and hanging heels off treads. Next run fix31 (from 31,000): those terms off, a training-only padded foot ring (2 cm beyond the outline) with the existing contact / strike penalties as the only proximity rule, up-only tread support, strike perturbation off, r10 limits with a std ceiling; judged by the strict counts. Full table and reasons: docs/EXPERIMENTS_4X4_LIFT.md, section of the same date.
+
+## 2026-12-02/03 Strict eval: "overlift" replaces step length as the giant-step mark; fix31 lifts its feet more each checkpoint
+User (2026-12-02): a 15 cm beam justifies a long step; "giant" should mean raising the feet far more than the obstacle needs (about 10 cm above it). eval/strict_clean.py now marks **overlift**: the swing's clearance > 0.10 m, measured on the true sole (no padding) per 50 Hz frame and maximised over the swing. Crossing a 4x4 / log / block the foot neither leaves from nor lands on: the sole's gap to the solid surface under it while any sole point is over that box. Stair step or other level change > 5 cm: the sole's lowest point above the higher of the lift-off and landing surfaces. Flat steps are not graded. The old rule (ankles > 0.55 m apart) is kept as `long_step`. `strictly_clean` is unchanged; `strictly_clean_v2` swaps long_step for overlift.
+- 156 4x4 + stair routes, overlift / graded swings: ft1 31,000 138 / 1158 (12 %); fix31 31,500 223 / 1175 (19 %); fix31 32,000 363 / 1249 (29 %). long_step 4 / 2 / 12.
+- Not concentrated on big beams. At 32,000, overlift share of 4x4 crossings by cross-section: <= 6 cm 33 / 63, 6-10 cm 92 / 174, 10-15 cm 20 / 40, > 15 cm 21 / 46 (all about 50 %). Stairs: up 146 / 378, down 0 / 318. Median clearance at 32,000: single_beams 8.3 cm, beam_fields 7.4 cm (p90 25-28 cm), stairs 2-4 cm.
+- Checked by hand on legs renders (fix31 32,000): 3 overlifts (0.17 m over a 7.2 cm beam, 0.30 m over a 5.5 cm beam, 0.15 m on a 13 cm stair up) show the knee near hip height; 2 crossings at 4.5-4.8 cm show the foot low over the beam. This was judged by eye; heights were not measured in the pixels.
+- Open (ACP owner): fix31's padded foot ring may be pushing the feet higher every checkpoint. Overlift is now on the fix31 watcher line. Detail: eval/out/overlift_20261202/ (per-run txt, overlift_swings tables, renders/montage_mid.jpg).
+
+## 2026-12-03 Flat-floor baby steps and backward arms come from the loosened fine-tune limits with no gait or arm-swing objective (helper agent, analysis only)
+**Evidence** (docs/findings/ARMS_FLAT_STEPS_20261203.md, tools in docs/findings/arms_flat_steps_20261203/): flat-floor stride / cadence
+from the eval trajectories: 31,000 0.315 m at 2.6 steps/s; fix31 31,500 0.166 m at 4.2/s; 32,500 0.138 m at 5.6/s (speed 0.35 -> 0.40 m/s,
+in the band either way). smpf (no padded ring, same 7 families) kept 0.31 m for 3,000 its under the tight limits, then went to 0.15 m at
+4.2/s within 500 its of r9 (std 0.22 -> 0.47). So the ring is not the trigger. The trigger is the loosened limits / higher action std
+(fix31 0.22 -> 0.35, pinned at 1.6x). The reason the drift goes this way: nothing pays stride (speed band, stall / in-place only catch
+< 0.10 m in 2 s). The planner followed: planned stride 0.30 -> 0.17-0.20 m (training probes). Pico flat walks: 0.65-0.82 m at 1.4-1.7/s.
+The harvested release references: 0.28-0.30 m, no arm swing.
+Arms: shoulder pitch 0.22 -> 0.81 rad backward (Pico 0.05), roll out 0.085 -> 0.16; raw arm_pose 0.027 -> 0.203, arm_style 0.231 -> 0.068.
+The three arm terms are < 1 % of move2goal (the 2026-12-01 "raise the arm weights" decision did not reach fix31: still 1 / 0.5 / 0.5). The style
+term scores still arms at the Pico mean 0.887 vs real Pico swing 0.743 (pitch weight 0.1), so it can never ask for a swing. The actor has
+no arm target (reference-free, planner gives feet only on flat).
+**Proposed (not built; default-off flags):** std ceiling 1.0x (arms at least) + entropy 0.001; ACP_GAIT_STRIDE level-ground stride
+term (8 / s x speed band, full from 0.40 m, off within 1 m of a face); ACP_PQ_SHORT planner clause; ACP_ARM_SWING reward (shoulder
+pitch follows 0.31 x opposite hip, Pico fit) + the 3 / 3 / 2 arm weights; flat families in the big run. Reward-hacking tables in the doc.
+**Open (owner coordinator):** the overlift restart from >= 32,500 would inherit the shuffle and the backward arms. Decide the start
+point (31,000 recommended) and the std ceiling before it.
+
+## 2026-12-03: fix31's training-success "plateau" was the curriculum working, not a stall
+- Evidence (run fix31_1gpu, metrics.jsonl + f31w_win_*.json): window success 0.575 / 0.623 / 0.623 / 0.621 (31,500-33,000) while goal/level_mean rose 5.31 -> 6.07 -> 6.93 -> 7.23 -> 7.36 -> 7.51 (31,001-33,001). Per family: stairs_up 1.5 -> 7.5, ext_nosed_stairs 0.6 -> 4.8, stairs_down 5.8 -> 8.3, ext_stairs 7.6 -> 8.5; beams already near 8.8 from the start. Failures are almost all falls (about 0.30) at the current level; in-place 0.05.
+- Consequence: the stop rule "three 500-iteration windows without +1 point of training success" would have stopped a run that was still climbing (count reached 2 of 3 at 33,000). The fixed desktop eval (routes /156: 133 / 141 / 142 / 137) is the level-independent measure.
+- Done: new run's window watcher counts a plateau only if success is flat AND the mean level rises under +0.1 per window. Open: the user to confirm the stop rule change (USER_TODO).
+
+## 2026-12-03: what SSR and Hiking in the Wild do about overlift, short steps and arms (docs/findings/SSR_HIKING_GAIT_TERMS_20261203.md)
+- Overlift: neither paper caps swing height. Their clearance terms (and our ports') are lower bounds only. Our ACP overlift penalty (upper bound above a 10 cm margin) has no counterpart in either paper.
+- Short steps: Hiking pays +0.5 x min(stance time, swing time) in single support; SSR penalises air time over 0.4 s and pays single support. Neither has a cadence term, and AMP style did not stop fast stepping in either port (Hiking 2.9 steps/s, SSR 3.5-5.8 steps/s).
+- Arms: Hiking freezes them (L1 to default); SSR relies on its discriminator, with no arm term. Neither gives a swing objective.
+- Transferable to ACP: Hiking's single-stance min(stance, swing) term as an alternative or complement to the planned stride reward on acp2. SSR's tables were taken from a fetched summary (they match our 2026-11-13 port audit).
+
+## 2026-12-03: B's training stride counter counts a mid-episode jump of the robot (~150 m) as a stride (interim)
+- Evidence (metrics agent, CPU run of B's code from 31,000, 64 envs x 1,500 steps): 160 level strides, mean 0.277 m, p50 0.266, p99 0.72, max 0.76 (physical). Of 4,144 strides, one was 156.6 m: the pelvis moved 156.8 m in the same 21 steps with no env reset, so Gait.reset never fired. B's training log (279 its): stride per level touchdown has median 2.0 m and max 9.6 m, while about 49 % of strides are under 0.20 m. About 1 % of level touchdowns (about 5 envs per iteration) are such outliers, and they decide the mean.
+- Effect: the logged mean stride (dbg_gait_stride / dbg_gait_td, readable gait/stride_per_touchdown_m) and the 5090 eval's 2.24 m are meaningless. The reward is barely affected: an outlier saturates stride_score for that env's next 2 strides, about 0.1 % of goal envs at any time.
+- Done: fix queued, not live: $T/dev/metrics_v2/patch_stride_smax.py (ACP_GAIT_SMAX, 1.0 m; longer strides are dropped; test passes). The stride gate uses the eval trajectories (flat_gait.py) until then.
+- Open: the root cause of the mid-episode jump (a teleport without reset). It may affect other per-swing counters in every run. A 512-env CPU probe is running.
+
+## 2026-12-03: A/B at 31,500: the shuffle is not caused by action std; fix31's update size is twice stage 3's; overlift penalty trims only the tail
+- B (stride + arm rewards, std held near 0.22) shuffles like A and fix31: 0.152 m at 4.55 /s vs 0.315 m at 2.63 /s at 31,000. Its
+  stride reward acts on only about 4.5 % of goal-env steps (level walking) on the 7 families. The std-growth explanation (ARMS_FLAT_STEPS B3)
+  is ruled out.
+- The from-scratch stage 3 (release, good walk) ran target KL 0.01 and entropy 0.002, with an adaptive LR that settled at 5-7.6e-5,
+  KL 0.012-0.015 and std 0.22 without a ceiling. fix31 / A / B use KL 0.02 (twice that), with the LR pinned at a 1e-4 cap. Run C
+  (acp3) uses stage 3's settings on all families except stepping stones / loose debris / gauntlet (user, 2026-12-03).
+- Overlift on crossings (the corrected baseline is 22.0 %, not 12 %): A 39.7 % vs fix31 39.3 % at 31,500, so the share is unchanged.
+  The tail is trimmed: > 20 cm 4.5 vs 7.0 %, p99 26.4 vs 31.9 cm. Face contacts fall in all runs. A is about 20 % above fix31 in
+  31,500-31,750 (0.0046 vs 0.0038 strikes per crossing), with nosed stairs highest. Face contacts rank above overlift (user rule).
+- B lands on 4x4 tops 13-28 % more per crossing than A. Stairs are equal per landing. The cause is not attributed (five changes).
+  The reference-set measurement is in progress.
+- Detail and tables: docs/findings/ARMS_FLAT_STEPS_20261203.md section G (and the correction note at the top of B3).
+
+## 2026-12-03: B's extra 4x4 top landings are not taught by its 4x4 references (docs/findings/ARMS_FLAT_STEPS_20261203.md section F)
+- Evidence (measured, kinematic replay of 6,195 v5z reference clips with strict_clean geometry):
+  - The 4x4 / 2x2 references B keeps (tp_t4x4u + mir, pico1128 turns_4x4 / 2x2, pico 2x2) land on top in 2 of 452 crossings, with a
+    peak clearance of 14-24 cm.
+  - The harvested beam crossings A has land on the 4x4 top in 35 % (ext_single_beams, ext_beam_fields) and 46 % (logs) of crossings,
+    with 4-6 cm median clearance.
+  - Share-weighted 4x4 top share of the reference mix: A 8.1 %, B 0.9 %.
+- B does shift toward stepping-stone landings on wide blocks, not 4x4 geometry: the stones sets go from 12.5 % to 19.7 % of planner
+  samples (inferred from config weights) and land on top 67-88 %. All-obstacle top share: A 47 %, B 63 %.
+- Reference clips feed no goal family; each set is its own replay type (train.py clip_set).
+- Open: whether the stones carry over to beams, or whether B's halved 4x4 crossing rate leaves beams under-taught. Untested; a stones-at-A-share
+  A/B would settle it. Side finding: x2_loco_blocks shows 0 obstacle events (props may be misaligned), unchecked.
+- Owner: ACP track.
+
+## 2026-12-03: reward review, s3_v2 21,000 vs runs A / B / C: 51 differences, ranked per habit (docs/findings/REWARD_REVIEW_20261203.md)
+- Baseline: s3_v2 21,000 = release 23,000 setup. The only change inside s3_v2 (goal tiles v2c) went live at 20,332, and no restart
+  followed until after 23,000. The node's s3_v2 `code_snapshot/` was overwritten on 2026-11-27..29, so git 7a1bdbc was used for the
+  release code. Release goal reward = paper terms only, with 36,000 envs.
+- 51 differences since then: 30 tracker terms or modifiers, 9 planner / hindsight rules, 6 command / route rules, 5 physics / DR /
+  data changes, plus learning settings and env count. Active: 34 in A, 37 in B, 38 in C. 12 rules were on after 23,000 and are off
+  now; those on in s3_ft1 (stance_near_face, planned_near_face, liftoff_distance, strike perturbation) shaped the 31,000 weights.
+- Top suspects (common to A, B and C):
+  - shuffle: STABLE_MULT (pays up to half of move2goal for low sideways pelvis speed), the planner walk score / PQ3 weight 0
+    (stab, giant), update size and envs (36,000 -> 12,000 per update: new, untested);
+  - high swings: face_contact 88 / s x lambda with the padded ring, and PQ3 weight 0 for swing contacts;
+  - top landings: the giant-step rule plus short strides, and no top-landing cost left anywhere;
+  - arms: ARM_STYLE scores still arms above swinging ones, and ARM_POSE leaves the arms free far back.
+- Proposed, not started: E0 CPU per-term scoring of the 31,000 gait vs the shuffle; then one-change 500-iteration runs from 31,000
+  on the 5090 with C's settings: E1 STABLE_MULT=0, E2 planner hindsight back to the release rule (POOL_QV2=0, PQ3_FHW=0),
+  E3 face_contact weight 0, E4 DR2=0, and optionally E5 more envs per update.
+- Owner: coordinator / ACP track to choose. Nothing changed in any run.
+
+## 2026-12-03 (~04:30 PT): clean steps improve in all runs; gait and arm swing do not; run A stopped
+- Tread overhang per landing 0.32 -> 0.14-0.23; face strikes per crossing about halved; C's crossing overlift back to the baseline's
+  22 % at 33,000 (> 20 cm 0.9 %). Flat stride stays 0.12-0.16 m at 4.2-5.6 steps/s in all runs; shoulder swing 0.03-0.07 rad
+  (Pico 0.29). B and C bring the shoulders forward (pitch 0.53 -> 0.30-0.33). Run A stopped at 34,000 by the stop rule.
+- Detail: docs/findings/ARMS_FLAT_STEPS_20261203.md G7. Culprit experiments running (REWARD_REVIEW_20261203.md, exp_culprit.md).
+
+## 2026-12-03: C 33,000 turn-station stalls are learned (station advances in training without a heading check); homes falls come from the adapter's end-station heading goal (docs/findings/C_TURNS_STANDING_33000.md)
+- Evidence: in all 8 stalls the robot turns 14-149 deg in 2-5 s, then stands 20-38 deg short of the target (eval tolerance 20 deg);
+  passing stations stop at 10-18 deg (median 12). Every run settles 10-35 deg short (B, A, baseline 31,000 alike: 34/46 baseline vs
+  34/45 C). 5 of 8 stalls are on flat ground where rotating the feet changes nothing; 7 of 8 stations pass in another run or checkpoint.
+  Re-simulated planner targets are frozen: 3 stalls plan no turn, 5 plan a rotated / offset foothold the tracker never steps to.
+- Cause: training `env.py` 1229-1232 advances a station after 1 s in the 0.2 m disc with no heading condition, while turns need
+  116-138 deg (median) at ~0.7 rad/s; "finish the last 0.4 rad standing" is never trained. The stall / in-place penalties are not
+  involved (eligible only outside the disc with the waypoint ahead, zones.py 832).
+- Standing falls: homes L6_v1 / L6_v2 end point is 4-6 cm from a 9-18 cm block edge, wall 0.25-0.35 m away; the ACP adapter
+  (`eval/adapters/acp.py` 277-282, 313) clears the held heading whenever the distance re-crosses 0.15 m and then asks the robot to
+  face the end point (120-160 deg behind it), so it spins 100 deg+ with zero speed and steps onto the edge. 3 turn-station falls:
+  turning while straddling a 4x4 / tread nose / wedge, heels 13-21 cm over the edge, CoM 0.10-0.15 m outside the stance foot.
+- Proposed: (training, ours) station advance requires |heading error| < 15 deg with a time-out, and move2goal's at-goal pay at a
+  turn station only with the heading right (reward-hacking table first); turn stations beside edges in the goal tiles. (Eval /
+  deploy adapter) latch the end-station heading for the whole final station, never a bearing inside the disc - coordinator decision,
+  it changes all ACP scores.
+- Open: owners ACP track (training fix), eval monitor + coordinator (adapter latch). Tools in eval/out/c_turns_33000/tools/.
+
+## 2026-12-03: eval overlift v2 - the reference is the highest of obstacle top, lift-off and landing surface (user "Yes")
+- Defect: `eval/strict_clean.py` `_overlift` measured a crossing swing's clearance only above the obstacle passed over, so a foot that
+  lifted off a beam top / stack and stepped down over a 4x4 was charged the drop height. Evidence: C 33,000 single_beams L7_v2 r4
+  s5150 left foot, lift-off 21.5 cm above the landing, graded "21.0 cm overlift"; the user watched it and found the motion fine.
+  The training penalty (acp/overlift.py) already used the higher of lift-off foothold, terrain and lookahead.
+- Fix (eval overlift v2 from 2026-12-03): per sole point, clearance above max(solid top under it, z_lift, z_land); level swings
+  unchanged; swing sets and kinds as v1, so v1 -> v2 compare the same swings. v1 kept as clear_m_v1 / overlift_v1 /
+  share_v1 / p50-p99_m_v1 / strictly_clean_v2_ol_v1. Unit tests `eval/test_overlift_v2.py` (4 pass): the real swing 21.0 -> 1.2 cm;
+  floor-to-floor 4x4 crossing unchanged (13.0 cm both); step up onto a 15 cm beam measured above the landing top.
+- Recomputed from saved trajectories for ft1 31,000, fix31, A (fix31ol), B (gait2), C (gaitall) - `eval/out/overlift_v2_recompute.txt`.
+  Crossings overlift share v1 -> v2: baseline 31,000 0.220 -> 0.152; A 34,000 0.392 -> 0.310; B 34,000 0.302 -> 0.243;
+  C 31,500 0.220 -> 0.135, 32,000 0.364 -> 0.265, 32,500 0.311 -> 0.235, 33,000 0.216 -> 0.161, 33,500 0.324 -> 0.245.
+  Ranking between runs is unchanged; strictly clean v2 counts unchanged except C 31,500 (16 -> 17 of 156).
+- Open: the training penalty and the eval now share the reference, but the eval still uses the true sole and the training sim the
+  collider; the two shares are not comparable (see the A/B entry above).
+
+## 2026-12-03: eval outcome depends on the numpy / onnxruntime versions (acp2 venv)
+- C 33,000 seed 2000 stalled at waypoint 4/32 on acp2 (numpy 2.5, onnxruntime 1.31) but succeeded on the desktop (numpy 1.26.4, onnxruntime 1.23.2). With the desktop versions overlaid, acp2 matches the desktop exactly; all acp2 eval jobs now use the overlay.
+- Open: node acp's student venvs also have numpy 2.5, so the s3_ft1 student data of 2026-12-01 was collected under the same mismatch; impact unknown (one seed tested).
+- Apparatus (ours_v2, perfect maps, full route) for C so far: 32,000 fixed 30/50, vary 33/50; 32,500 fixed 40/48, vary 37/50; 33,000 fixed 33/43, vary 29/50; 33,500 fixed 19/33, vary 22/31 (partial). Desktop reference ft1_026750: fixed 46/50. Detail: agentic/state/acp2.md Phase C.
+
+- 2026-12-03 (eval monitor): C 33,000 turn-station stalls are not a route bug (headings, units, wrap, placement as specified); the policy stops 20-44 deg short of any target heading (heading +-15 deg: 2-3 / 8 pass), while moving the station 0.15 m or a 0.3 m walking turn lets it finish (4-6 / 8, every route passes under some variant). Fix in training (station rule), not the generator. docs/findings/C_STALL_ROUTE_PROBE.md
+- 2026-12-03 (eval monitor): Hill slip in the gamepad sim (C 32,500 + c_a, rolling_hills L8). The robot stalled 16 s on a 28-31 deg face at cmd 0.5 m/s (0.2 m net progress, stance slides of 2.5-3.7 cm, right foot worst), then fell. Not reproduced on the extended_v5 ridge: C perfect, C + c_a, release 23,000, the 31,000 baseline and release + y3_last all crossed 20/20 with 0 falls. C shuffles (0.14 m stride, 4.55 steps/s, against 0.28-0.31 m and 2.3-2.5/s) but slips less there. Next: a pad-driven test on the same sustained face. docs/findings/HILL_SLIP_20261203.md
+
+## 2026-12-03: culprit experiments: STABLE_MULT is the main reward lever; the speed band keeps the robot moving; the face penalty is not the cause
+- E1 (STABLE_MULT off) flat stride 0.227 m at 3.33/s vs the control 0.157 / 4.17; E7 (plus the release speed rule) 0.145 m at 0.28 m/s: slower, not longer; E3 (face penalties 0) as the control. STABLE_MULT stays off (user). Speed band back on (0.3 floor, no 0.5 cap) at the next restart, together with the style reward and the planner gait ranking. Detail: ARMS_FLAT_STEPS_20261203.md G8.
+
+## 2026-12-03 AMP final tests: two harness bugs; the planner style ranking is weaker than designed
+- pq_rank_test: KeyError because disc.json holds pol34000 as _train/_held_out; fixed to fall back to _held_out. With C_amp's weights (PQ_STYLE 0.3, STRIKE 1.0, SHORT 0.5) the recorded 21k-like walk ranks only 1 bucket above the shuffle (2 required); clean short-step ranks above long+strike (ok).
+- family_smoke: gaitall_family_smoke.py dropped all dbg_* keys, so the guard check could never pass; fixed to keep dbg_guard_*.
+- Open: next restart, try ACP_PQ_SHORT_W 1.0 (hand calculation meets both; rerun pq_rank_test first). C_amp not stopped: guard and ranking are live (metrics pool/q_style_mean, raw/goal/dbg_guard_*).
+
+## 2026-12-03 C_amp stopped (route drop), restarted as C_amp2 at a quarter of the AMP weight
+- C_amp (AMP_W 26, ramped to ~13 by 35,500): route eval 35,500 93/156 (C_tg 144-148), extra 95/144 (~138); stalls 22 vs 2, falls 15 vs 9. Gait moved (stride 0.16 -> 0.22 m, cadence 3.65 -> 3.24/s), but giant steps x2-3, tilt95 14 -> 19, exec err 0.69 -> 1.17, pool_hi 0.90 -> 0.36, policy style score 0.27 -> 0.07. Stopped 20:19 UTC by the stop rule.
+- C_amp2 (user: "We need to fix the shuffle"): from C_tg 35,250, AMP_W 6.5, PQ_SHORT_W 1.0 (pq_rank_test now passes: 21k-like bucket 2 vs shuffle 4). Launched 20:42 UTC on acp3.
+- Bookkeeping defect: C_amp's ACP_POOL_WALKLOG / PROBE_DIR pointed at gaitall_tg_1gpu, so C_amp appended its walks to C_tg's walks.jsonl (rows after 18:57 UTC are C_amp's). C_amp2 writes to its own folder.
+
+## 2026-12-03 Why the AMP style reward had no effect (detail: docs/findings/AMP_WHY_NO_EFFECT_20261203.md)
+- Root cause: the discriminator scores every policy walk the same. Good walks (21,000 / 23,000) 0.08-0.31, shuffles 0.06-0.29; gap +0.03 on average with sign flips. The design assumed a gap of 0.52, an artefact of a smoke discriminator trained against one walk (retrained against all five: gap 0.09, AUC 0.48).
+- Why: the BONES-SEED reference differs from every policy walk in posture constants and amplitude (shoulder yaw 0.83 vs ~0.3 rad, elbow, hip yaw, ankle pitch offsets; knee range 1.20 vs 0.45 rad). Any single feature group separates with AUC >= 0.996; speed is not the cause (0.55 vs 0.57 m/s).
+- Reward path has no bug, but the gate fires on 4 % (C) / 10 % (ST) of goal steps: even style 1.0 is 2.2 % of the goal reward at W 26. Logging bug: amp/pay_per_s_goal is 50x too large (amp.py Amp.update).
+- Pool style (pool.py line 285) adds a flat +0.28 to any walk with level walking (style known for 7-16 % of walks): it does not rank and it taxes level walking.
+- Fixes tested offline: all raw-window variants fail (AUC 0.34-0.69). Works: discriminator on 12 gait summaries (net 64-64, noise 0.3 sd): gap 0.26, AUC 0.85; or a fixed distance-to-reference score on 9 summaries: gap 0.24, AUC 0.85.
+- Open: the tilt / giant-step degradation (occurs with AMP weight 0 and pool style weight 0) is not diagnosed; C_app (C_tg code) is the control. Owner: coordinator, next refresh.
+
+## 2026-12-03 The drift in every AMP run = stride reward x5 + speed band (not AMP, not the code)
+- Evidence: flags diff ST_amp vs C_tg shows ACP_GAIT_STRIDE_W 40 (C_tg 8.0) and ACP_SPEED_BAND 1 / VHI 0.3 (C_tg 0) in C_amp, C_amp2, ST_amp, ST_pq. Control C_app (C_tg flags) at 35,500: stride 0.131 m, cadence 3.73/s, unchanged. ST_amp at 35,950: stride 0.273 m, cadence 3.30/s, tilt95 29.7 deg (14.5), giant steps 4.0 per 100 (0.19).
+- Meaning: the existing stride reward does lengthen the stride when weighted 5x, but pays for giant, tilted steps (it has no upper bound that bites: stride95 0.53 m; the user's limit is the relaxed-walk step size). The coordinator's earlier statements "the cause is the new code or the restart" were wrong: I had not diffed the flags.
+- Open (owner coordinator, today): bounded variant - stride reward with a cap near the Pico / 23,000 stride and a tilt / roll guard cost, at a weight between 8 and 40; fold into the gait-score build (GAIT_STYLE_SCORE_20261203.md).
+
+## 2026-12-04 Apparatus scorers on acp2 were blocked all day by stale RUNNING markers
+- Evidence: eval/apparatus_C had 8 RUNNING files of gaitall_032000-033500 from 12:36 UTC with no process; score_Ctg / score_Camp / score_Capp wait while RUNNING count >= MAXP (6-8), so C_tg, C_amp and C_app pairs were never scored (tables empty, load 1 on 24 cores). The coordinator read "scorers waiting" at four refreshes without checking why.
+- Done: markers renamed RUNNING.stale_20261204 (note in apparatus_C/NOTES.txt); appCamp stopped (C_amp abandoned). appCtg and appCapp now score.
+- Open: make the scorers ignore RUNNING markers older than their process (owner: eval, next scorer edit).
+
+## 2026-12-04 Tight time limits on flat routes did not lengthen the stride (ST_time)
+- 800 iterations from C_tg 35,250, single tiles, ACP_GOAL_FLAT_T=1 (leg distance / 0.45 m/s + 1.5 s): flat-budget timeouts 46-48 % throughout, corridor success 0.28-0.37 (C_tg 0.83 with the old limits), stride p50 0.122 -> 0.118 m, p90 0.26 m. The curriculum demoted corridor from level 8.7 to 4.9 instead.
+- Why: NOT established (user: "I wouldn't completely buy that argument"). Hypothesis: a timeout is a truncation with no reward cost. Other candidates: the budget was mild (needs ~0.34 m/s, the shuffle does 0.33-0.39), the curriculum demotion relieved the pressure, 800 iterations too short. Detail: docs/findings/ARMS_FLAT_STEPS_20261203.md G9.
+- Open (not scheduled): a variant where time costs reward (early-finish bonus or per-step time cost on flat legs).
+
+## 2026-12-04 Render review of C_app 35,500 (user's three observations; detail docs/findings/RENDER_REVIEW_C_APP_20261203.md)
+- 2026-12-03 Turns too fast (C line). Station turns at C_app 35,500 / 36,000 average 1.1-1.4 rad/s (peak 3.0-3.4, 36-59 % of turn
+- 2026-12-03 Eval adapter: station with a heading loses its heading when the robot leaves the 0.20 m disc; the command jumps
+- 2026-12-03 Ramps: riser boxes stick out of the sloped faces in the eval physics of ours_v2 (10.5 % of sloped cells > 2 cm, max
+- 2026-12-03 Right arm asymmetry (C line): right shoulder pitch range 2.3-4.4x the left on flat, hand raised on stairs; 1.1-1.3x
+- Done: C_app paused (training on the mismatched apparatus map). Open: owners eval monitor (course + tiles + slope gate), ACP track (yaw-rate cap at stations, arm symmetry), today.
+
+## 2026-12-04 Apparatus training tiles: slab cause confirmed and fixed (detail docs/findings/APPARATUS_TILES_20261203.md)
+- Cause: eval/tools/build_app_tiles.py wrote each tilted box's highest corner over its whole footprint into the planner's scan raster, so wedge ramps became flat slabs in the map only (not the eval's 16 cm risers, as first suspected).
+- Fixed: map takes the exact box top per cell. Sloped cells > 3 cm, map vs physics: nist 198 -> 0, ours 45 -> 0; map vs design: nist 217 -> 23 (lips in the physics itself, inherited from the eval's solid build), ours 46 -> 1. New slope check in the audit stamp and the realism gate (refuses yesterday's build). Gate PASSED 01:58 UTC.
+- Regular families (not changed): map vs physics > 3 cm in 0.12 % (ext_wedges), 0.54 % (ext_wedge_field), 0.33 % (ext_slopes) of sloped cells: one-cell seam grooves 3-7 cm, no slabs; isolated 0.5-1.0 m cells not traced. Open, owner ACP track, 2026-12-04: trace the isolated cells and decide on the seams.
+- C_app2 (fresh from C_tg 35,250 on the fixed tiles) is prepared, not launched (user paused the apparatus run for the main run).
+
+## 2026-12-04 Eval course ours_v3: ramp slabs removed, slope gate added
+- Evidence: ours_v2 had 1,120 of 12,164 sloped cells over 2 cm (9.21 %, max 11.5 cm); ours_v3 has 20 (0.16 %). Done: `slope_tops` in eval/solid_course.py, `Apparatus("ours_v3")`, slope gate in audit, test and harness; nine cells re-scored (docs/EVAL.md): C_tg 34,500 42/42/39, C_app 35,500 44/41/41, C_app 36,000 46/42/38 of 50 (fixed / vary / pad; ours_v2: 34/37/35, 39/45/42, 42/42/40). Open: watchers and acp2 kit still on the old course (repoint, owner eval monitor, today); park_all_v2 has the slabs; harness gate is warn, not strict.
+
+## 2026-12-04 Hold latch v2 (stations with a heading) costs successes; not adopted
+- Evidence: C_app 35,500 vary x 50 on ours_v2: 45 -> 30 successes, flips 209 -> 122; 7 stalls and 1 fall at waypoint 13 (asked to walk back up the ramp with the heading held). Done: opt-in `ACP_HOLD_LATCH=2`, default 1. Open: a latch that does not ask for backward walking on a ramp (station rule, needs the user).
+
+## 2026-12-04 Old apparatus 'ours': ramp side strips up to 13 cm below the raster
+- Evidence: 502 of 13,415 sloped cells, six edges, both builds. Open: owner eval monitor.
+
+## 2026-12-04 Eval-monitor errors this phase
+- The first slope fix (median lowering) dug 8-10 cm holes, caught by the gate's below count. The latch default was 2 in the live tree from 01:10 to 01:47 UTC; no watcher result was written in that window.
+
+## 2026-12-04 Turn-rate cap and arm symmetry terms built (docs/findings/TURN_CAP_ARM_SYM_20261204.md)
+- ACP_TURN_RATE_CAP: cost on low-passed yaw rate above 0.8 rad/s at station waypoints; in turns 31,000 costs 0.003-0.015, C_app 35,500 1.4-1.85. The turn gate still fits (165 deg at 0.8 rad/s + 1 s hold = 4.6 s of 8 s). Gamepad turn phases away from stations not covered (open).
+- ACP_ARM_SYM + forward excess: on stairs 31,000 costs 0.002 / 0.000, C_app 35,500 1.2 / 0.5. Share of goal reward: 0.33 % at 31,000, 4.7 % at C_app 35,500.
+- Mirrored-clip coverage: on stairs only ~21 % of the sampling weight is mirror-paired; x2_chains_far (96 clips, 36 % of the stair weight) and tp_stairs_x10 have no mirrors; tp_t4x4u's mirror is at half weight. Likely cause of the right-arm asymmetry. Open, owner ACP track: add the missing mirrors (data change, needs the usual gates).
+
+## 2026-12-04 Gamepad sim: the C 32,500 + student c_a set walks with a normal stride when driven fast
+- Evidence (deploy/hiking/logs/trail_gait.py on the recorder's trails; steps counted from the hip-pitch difference, no foot contacts recorded, so approximate): 3 trails this evening, steady forward walking: speed 0.66-0.72 m/s, 2.0-2.5 steps/s, step length 0.27-0.33 m. The route evals of the same teacher line walk 0.33-0.36 m/s at 4-5 steps/s with 0.14-0.16 m strides.
+- Reading (hypothesis, to test): the "shuffle" is tied to the slow pace of waypoint following (carrot distance / goal speed about 0.35 m/s), not a lost ability; at stick speed the stride is normal. User, 2026-12-03: "the robot stride seem fine in the terrain map - monitor it".
+- Open, owner coordinator, 2026-12-04: measure stride against commanded speed in the eval (same checkpoint at 0.3 / 0.5 / 0.7 m/s) and in training (stride by speed bin); if confirmed, the fix is the pace the routes ask for (speed band / carrot), and the stride targets must be speed-scaled.
+
+## 2026-12-04 The shuffle switches on among obstacles, at an unchanged stick command (gamepad sim, user: "now its stride went back to small steps again")
+- Evidence (trail 20261203_190004.npz, C 32,500 + student c_a, 5 s windows, stick forward 0.45-0.50 throughout): open flat t 60-95 s: 0.61-0.77 m/s, 2.2-2.6 steps/s, step 0.24-0.35 m, hip-pitch amplitude 0.64-0.73 rad; on single_beams / beam_fields / blocks tiles t 95-125 s: 0.37-0.41 m/s, 3.4-4.3 steps/s, step 0.09-0.11 m, hip amplitude 0.16 rad.
+- Reading: a mode near obstacles, not a lost ability and not only pace. Corrects the earlier entry "tied to the slow pace of waypoint following". Likely why M_gait lost stride on the full mix while single flat tiles held it.
+- Open (owner: the M_gait diagnosis agent, today): stride by distance to the nearest obstacle; which term switches it on (pace_near_obstacle, face ring, strike / overlift, planner's planned stride); does it switch back after the obstacles.
+- PC2 audit correction (robot copy agent, read-only): PC2 holds pair s3all8_027000 and student fine_y3_last (student_waist.onnx, active), node.py of commit 06b1420 - not s3_v2 23,000 + fine_w3 as the 2026-11-29 audit entry says. The gamepad daemon runs a fixed start script with hardcoded model paths, so a test needs an in-place swap (with backup), which needs the user's word.
+
+## 2026-12-04 The shuffle looks like a latched gait mode: starts at a turn, persists under a forward command, clears after a stand (user: "its back to normal again")
+- Evidence (same trail 20261203_190004.npz): normal at t 90 (step 0.32 m, 2.2 steps/s); the user turns while walking at t 95-100 (turn command up to 0.42) -> step 0.11 m, 3.4-4.3 steps/s, hip amplitude 0.16 until t 121 under a nearly pure forward command; stick released t 126-131 (stand); from t 136 normal again (step 0.23-0.39 m) in the same area (x 19-26, y 2-4.7). One instance: hypothesis.
+- Corrects the entry above ("switches on among obstacles"): position does not explain it; the same area is walked normally after a stand.
+- Would explain: routes (every route has station turns) shuffle, single straight tiles do not; flat stride measured in route evals is mostly after turns.
+- Open (owner M_gait diagnosis agent, today): scripted walk-turn-walk replays on flat for C 32,500 / 31,000 / M_gait; flat stride before vs after the first station turn in route evals; find where the state latches (planner recurrent state / contact schedule, adapter hold-heading latch, PadGoal).
+
+## 2026-12-04 M_gait lost stride while the gait score rose: cause and fix (docs/findings/M_GAIT_STRIDE_DROP_20261204.md)
+- Cause: the gait score's step target scaled with the window's own speed and nothing in the route reward pays pace above 0.1 m/s. A 0.20 m/s window with a 0.29 m foot spread scored 0.874 vs 0.886 for a normal walk at 0.40 m/s; on level steps the old score paid M_gait's shuffle 15.4 /s and the 31,000 walk 14.9 /s. pace_near_obstacle paid ~1.1 /s per goal step for slowing.
+- Evidence: level stride 0.257 m (31,000) -> 0.192 m (M_gait), in all 18 families; level steps at >= 0.35 m/s 45 % -> 21 %; stride at equal speed -13..15 % below 0.45 m/s, unchanged above; stride 0.170 m in the first 1.2 s of level walking after a non-level stretch vs 0.234 m after 6 s (31,000: 0.25-0.27 m regardless). Turn latch not seen in training rollouts (shortest strides before any station turn).
+- Fix (M_gait2): ACP_GAIT_STYLE_VREF 0.35, SMULT 1, V1 0.50, W 200; the fixed score pays the 31,000 walk 18.5 /s and the shuffle 11.8 /s. Tests green. NOT yet verified in training (stopped at 31,050 for the move to 8 GPUs). Pass check: stride at 31,200 not under 0.22 m; if it still falls, stop tuning the score (section 5 of the doc).
+- Open: deploy-path walk-turn-walk test (the gamepad trail's turn-then-shuffle, cleared by a stand) - owner coordinator, 2026-12-04.
+
+## 2026-12-04 Live robot test (c_a set, 2026-12-03 evening): joint torque against the limits (user: "did any of the motors go beyond their rated torques")
+- Source: black box run_20261204_113259 joint_effort.csv (50 Hz, robot-reported effort), WALK + STAND samples; limits = URDF effort limits (models/hiking/x2_port/robot/x2_ultra_pelvis_root.urdf: hips / knees / waist yaw 120, ankle pitch 36, ankle roll and waist pitch / roll 24 N m). These are the peak limits in the model; the motors' continuous ratings are not in the repo.
+- Over the limit: right ankle pitch max 51.7 N m (144 %), 2.1 % of walking time, longest 0.30 s; left ankle pitch 42.8 (119 %), 1.1 %, 0.26 s; waist roll 55.4 (231 %), 1.3 %, 0.26 s; waist pitch 47.2 (197 %), 0.9 %, 0.18 s; left ankle roll 26.9 (112 %), one sample.
+- At the limit: both knees max exactly 120.0 (reading saturates or the drive clamps). Hips max 114-117 (95-98 %).
+- RMS while walking: hips 20-21 (17 %), knees 12-14, ankle pitch 11-13 (31-35 %), waist roll 9.1 (38 %), waist pitch 7.9 (33 %).
+- Open (owner coordinator, with the robot analysis agent): when the peaks happen (bumps into the 4x4 / curb, the ramp, the e-stop transient excluded?), whether the reported effort is measured or commanded, motor temperatures (not logged), and the vendor's continuous ratings.
+
+## 2026-12-04 Real-robot test of the c_a set, 2026-12-03 evening (detail docs/findings/ROBOT_LIVE_C_A_20261203.md)
+- X17 (2026-12-03, live C 32,500 + C_c_a, perception): the student's map is right outdoors at night on wet asphalt. Curb seen 0.15 m at the edge (raw depth 0.12-0.15), 4x4s 0.096-0.118 m (real 0.089), agreement with raw depth 1-2 cm; valid depth 84 % (lower half 72 %, mostly own legs). The curb was first seen about 1 s / under 0.5 m before contact because it entered the 0.8 m x +-0.5 m map from the side in a turn. The face screen's plane fit cannot show this. Detail: docs/findings/ROBOT_LIVE_C_A_20261203.md. Open: face screen should show the planner map (deploy).
+- X18 (2026-12-03, ramp stall): on the driveway ramp (about 6 deg) the pair stood 15 s under a full walk goal; torques far below limits, command path fine. Planner replay (exact parity): ramp map shortens the planned contacts by a third, a standing body shortens them again (0.098 m against 0.315 m walking). Climbed at 0.22 m/s from a walking start. Open: sim repro from rest on 6-8 deg, starts from rest on slopes in training (ACP).
+- X19 (2026-12-03, zero-goal stand on a slope): STAND is the policy with a zero goal, no position hold; 16 of 72 stands kept stepping, the worst 13 steps and 1.2 m backward at the ramp foot. At the curb the robot stood still 39 s; the curb contact was a commanded walk. Open: sim stand test on slopes, stand phases on slopes (ACP).
+- X20 (2026-12-03, 4x4 bumps against the clean house step): both seen from 0.7-0.9 m at the right height. At the step the planner holds a raised target on top during the approach; at a 4x4 the targets sit on the floor 0.2 m ahead, against the beam face, and the raised target comes only at the crossing in 9 of 15; toe estimate under 7 cm at the face in 5 of 14. Same defect as the solid-4x4 strikes (ACP).
+- X21 (2026-12-03, gait): real walk 0.29-0.43 m/s (best 0.60) with 0.10-0.27 m steps at 1.4-2.3 steps/s against 0.92 m/s and 0.3 m steps in the sim dry run; walking tilt p95 8.9 deg, roll / pitch sd 3.4 / 3.2 deg. `|a|max 20` is head pitch only (99.4 % of steps at the clip); "clipped 0" is a counter the ACP node never updates. Open: sim IMU / joint log in the dry run (eval), explain the speed gap (ACP).
+- X22 (2026-12-03, torque): robot-reported effort follows our PD torque (slope 0.82-0.90, r over 0.9); knees clamp at exactly 120, ankle pitch and waist do not clamp at the model's 36 / 24 N m (max 51.7 / 55.4 / 47.2) while training clamps them there; over-limit 1-2 % of walking time, worst at obstacles for the ankles (5.7 %), not at start or stop. Open: sim share at the limit, lower trained limit and limit randomisation for ankles and waist (ACP).
+- X23 (2026-12-03, timing): PC2 step p50 11.8 ms = node overhead 3.7 + planner 4.5 + tracker 1.9 + rest; 7.1 % of steps over 20 ms from CPU contention, the same in WALK, STAND and with the recorder idle; no link to tilt spikes. Open: core pinning and priority (deploy).
+
+## 2026-12-04 M_gait2 (fixed gait score, 8 GPUs) loses stride like M_gait; the approach multipliers double in the same window
+- Evidence: gs100 31,100 0.221 m -> 31,200 0.202 m (M_gait 0.221 -> 0.203); gait score 0.092 -> 0.081 (now falls with the stride: the score is right but outweighed). metrics.jsonl 50-iteration means 31,050 -> 31,250: approach/lambda_face_before_lift 1.25 -> 2.0 (cap), lambda_stance_gap 1.12 -> 2.0, lambda_desc_short 1.63 -> 2.0; pace_speed_near_face 0.373 -> 0.327 m/s. The baseline had lambda_face_before_lift 0.9 (diagnosis doc 1.3).
+- Hypothesis: the multipliers' ramp after a restart from 31,000 shortens the steps (also in C's control, which halved its stride by 31,500). Not proven.
+- Done: diagnostic run L_gait (acp2, same flags, multipliers held at the 31,000 values, to 31,750). Open: verdict at 31,200-31,300 of L_gait; any change to the face-contact terms in a real run needs the user (face-contact priority).
+
+## 2026-12-04 4x4 bumps: the deploy sim reproduces them with the robot's stack; planner foothold placement, not sim-to-real (docs/findings/BEAM_BUMP_SIM_VS_REAL_20261204.md)
+- X21 (2026-12-04, 4x4 bumps, deploy sim vs robot): the bump is reproduced in the deploy sim with the robot's bundle (C 32,500 + C_c_a, bundle node args, relay, 80 ms depth delay, solid 4x4s) and no added lag: near-face foot contact in 30 of 30 crossings at 0.7 m/s and 43 of 43 at 0.25-0.34 m/s; contact before lift-off 22 of 30 and 41 of 43; nearest stance toe 1.4 cm (fast) and 0.1-0.3 cm (slow) from the face; 39-60 % of the planner's last-second targets are floor targets at or inside the face; raised target in 4 of 82. Cause: planner foothold placement. Not a sim-to-real gap. Detail `docs/findings/BEAM_BUMP_SIM_VS_REAL_20261204.md`, data `eval/out/beam_bump_20261204/`.
+- X22 (2026-12-04): depth delay 0 vs 80 ms, 7 % late control steps and 20-40 ms command delay do not change the bump rate (10 of 10 each). A pure 60 or 100 ms command delay makes the first bumped 4x4 a fall (3 of 3 drives); the robot did not fall, so X6's 60-112 ms is not a pure transport delay on top of the sim's joint response.
+- X23 (2026-12-04, teacher path, single_beams, perfect maps): any face contact per foot crossing 67 % (31,000) -> 61 % (C 32,500) -> 34 % (C_tg 34,500), all of the gain in swing strikes (49 -> 44 -> 19); stance contacts 22 -> 20 -> 18, toe to face at lift-off 2.3 / 0.8 / 1.4 cm, side hits per trial 3.8-5.9 unchanged since 21,000. The reward work improved the swing, not the foothold. strict_clean could not grade the 21,000 / 23,000 trajectories (open, eval monitor).
+- X24 (2026-12-04): the pair does not walk at goal length 0.7 or less in the deploy sim (stands in WALK); 0.80 gives 0.25 m/s, 0.85 gives 0.34, 1.0 gives 0.7. The robot's 0.29-0.43 m/s at goal length 1.0 is unexplained (open, owner deploy). Sim foot collider 24.4 x 16.0 cm against a 22.0 x 12.9 cm visual mesh; real rubber foot not measured (open, user / deploy).
+- Process: the 2026-12-03 dry run crossed one 4x4 and did not score contacts; a contact-scored beams10 drive is now the pre-robot gate (owner eval monitor). New sim-only switches SIM_ACT_LAG_MS / SIM_LATE_STEP_P in bridge_run.py, default off, uncommitted.
+
+## 2026-12-04 Correction: the 31,000 baseline already had the approach multipliers at their caps; restarts from 31,000 start them LOW and ramp back
+- Evidence (M_GAIT_STRIDE_DROP_20261204.md section 6; runs/s3_ft1/metrics.jsonl 30,400-31,100): face_before_lift 2.0, stance_gap 2.0, desc_far 1.5, desc_short 2.0, desc_nose 0.5. Launchers for C, M_gait, M_gait2 copy only ckpt_031000.pt, no approach_state.json, so the multipliers restart at 0.5-1.0 and climb to the caps in ~150 iterations. The diagnosis doc's "0.9 at the baseline" (1.3) was the restart value, not the baseline's.
+- So my "the multipliers double and shorten the steps" was half wrong: their end state equals the baseline's. What differs is a 150-iteration transient with weaker face / descent penalties.
+- Test running: L_gait (acp2), multipliers frozen at the baseline values from the first iteration (ACP_APPROACH_FREEZE=1; this is stricter on face contact than the restarts, not weaker). If its stride holds, the transient is the cause and the fix is to carry approach_state.json at every restart. Readings due ~05:07 (31,100) and ~05:22 UTC (31,200).
+
+## 2026-12-04 Freezing the approach multipliers at the baseline's values does not hold the stride (L_gait)
+- Evidence: L_gait (M_gait2 flags, multipliers frozen at 2.0 / 2.0 / 1.5 / 2.0 / 0.5 from iteration 0) 0.225 m (31,100) -> 0.209 m (31,200); M_gait2 0.221 -> 0.202; M_gait 0.221 -> 0.203. A small difference, same direction.
+- U_gait (same flags from the shuffling C_tg 35,250, full mix): 0.132 -> 0.138 m in 400 iterations: the fixed gait score does not unlearn the shuffle on the full mix.
+- Next (running): T_lim (learning limits of the run that produced 31,000) and T_pace (pace_near_obstacle off, diagnostic) from 31,000.
+
+## 2026-12-04 Two single-change tests from 31,000 both hold the stride to 31,300 (T_lim, T_pace)
+- Evidence (gs100 level stride, m, 31,100 / 31,200 / 31,300): T_lim (s3_ft1's learning limits) 0.237 / 0.233 / 0.233; T_pace (pace_near_obstacle off) 0.234 / 0.230 / 0.230; failed restarts M_gait2 0.221 / 0.202 / 0.191, M_gait 0.221 / 0.203 / 0.190, L_gait 0.225 / 0.209 / -. Cadence 2.83-2.89 in both. Approach multipliers at 2.0 in both (as L_gait).
+- Reading: T_pace differs from L_gait only in pace_near_obstacle off vs the multiplier freeze (which is a no-op when they sit at the cap), so the slow-near-obstacles term is a real contributor. T_lim holds partly because the policy barely moves (KL 0.003 vs 0.014): it slows any drift, good or bad; its in-training success still rose 0.43 -> 0.63.
+- Not yet: whether either holds to 31,600 (runs end ~07:00 UTC); face-contact price of T_pace; the exact-s3_ft1 control (C_ft1) and the anchor alone (T_anchor) start after them. Pace term stays on in any real run unless the user decides otherwise (face-contact priority).
+- Face-contact price of T_pace (pace_near_obstacle off): face contact before lift-off per crossing 0.074 / 0.068 / 0.066 / 0.069 (31,100-31,400) vs L_gait 0.078 / 0.077 / 0.073 and T_lim 0.075 / 0.077 / 0.080 / 0.084. No increase over 400 iterations: in this window the pace term buys no fewer face contacts. Short window; the eval's strict-clean counts on exported pairs will confirm or not.
+
+## 2026-12-04 The real robot did take short steps on 2026-12-03, at half the eval's step rate (diagnosis only)
+- Evidence (black-box joint data, forward kinematics, no odometry; `eval/out/stride_robot_20261204/`): 1,041 steps with the walk goal on, median 0.130 m at 2.6 steps/s; 59 % under 0.15 m, 10 % of 0.25 m or more. Straight on flat 0.163 m; obstacle within 0.5 m 0.09 m; ramp up 0.115 m; turning (60 % of the steps) 0.128 m; first 1.5 s of a bout 0.118 m. 28 of 42 bouts with six or more steps have a median under 0.15 m; one bout strides (1,057 s: 0.28 m, 0.60 m/s).
+- Distance scale checked against five obstacle approaches in the depth map (2.33 m): leg odometry x 1.03, sum of step lengths x 1.15. The 0.3 m/s was real.
+- Same pair in the gamepad-stack sim on an open flat floor: 0.39-0.40 m at 2.2 /s, 0.87 m/s (3 of 3 drives); route eval 0.14 m at 4.5 /s. Goal length is 1.0 in both, so the goal is not the difference.
+- Planner re-run on the robot's inputs (parity 0.0000 m): the planned step follows the body's recent motion, not the map. C 32,500 plans 0.19-0.20 m for the garage-walk body with either map and 0.40-0.44 m for the fast-bout body with either map; 31,000 plans 0.26 and 0.36 m. C has a slow and a fast mode further apart than 31,000.
+- Open (owner eval monitor, no date set by the user): why the real robot stays in the slow mode on flat ground when the sim does not; why the route eval steps at 4.5 /s when the open-floor sim steps at 2.2 /s. Detail: `docs/findings/STRIDE_ROBOT_AND_RAMP_20261204.md`, figure `docs/findings/STRIDE_ROBOT_20261204.png`.
+
+## 2026-12-04 Ramp standing start: not reproduced in sim for C 32,500; the stand on a slope broke at the restarts from 31,000 (diagnosis only)
+- Test: gamepad-stack deploy sim, plain 6 deg and 12 deg ramps (make_scene's beams10_up without the 4x4s), walk on, stick released 7 s, full stick; 77 drives, `eval/out/ramp_start_20261204/table.md`.
+- Standing start, 6 deg, 2 m in: 23,000 6.0 s; 28,000 5.7-5.8 s (3); 31,000 5.8 s (2); C 32,500 6.2-6.4 s with perfect maps (3) and 6.5-7.0 s with student c_a (3); C_tg 34,500 8.9-9.2 s (2); C_app 36,000 13.8 / 6.9 s; B gait2 33,500 13.1 / 10.6 / not in 15 s. 12 deg: all start, no fall. The robot's 15 s stall is not reproduced for its pair (0 of 6).
+- Stand with the stick released on the ramp, drift in 6 s (6 deg / 12 deg): 23,000-31,000 0.03 m or less (8 drives); fix31 31,500 -0.14 / -1.40 m; C 31,500 -0.74 / -1.30; C 32,500 -0.10 to -0.35 / -0.65 to -1.37; C_tg 34,500 -0.98 / -2.03; A 34,000 -0.76 / -1.34; B 33,500 -0.45 to -0.67 / -1.57; E1, E2, E3, E6, E7 at 31,500 all drift (-0.14 to -1.18). smpf: 34,500 -0.22 m at 12 deg, 36,000 -1.49, 37,000 -0.67 (limits loosened at 34,620, LEDGER row 54). The robot stepped 1.2 m back at the ramp foot 7 s before its stall (X19).
+- Planner on the robot's logged stall inputs (open loop): 23,000 0.217 m; 28,000 0.141; 31,000 0.139; C 31,500 0.118; C 32,000 0.099; C 32,500 0.093; C_app 36,000 0.067.
+- Reading: after 31,000 the pair still climbs in sim (0.14 m steps at 0.30 m/s against 0.17 m at 0.35 m/s), but it no longer holds a zero-goal stand on a slope and plans a third shorter from rest. Loosened learning limits with the anchor removed is the one change common to both lines where the drift appears; five single switches of C (E1, E2, E3, E6, E7) do not remove it. Correlation, not a test.
+- What went wrong in the study: one analysis pass ran before its drives finished; five drives in parallel made the sim fall behind the clock and cut ten recordings (re-run three at a time, positive-drift drives excluded).
+- Open (owner ACP track for the training side, eval monitor for the sim): the T_lim pair (31,000 with the old limits) and an anchor-only pair through the same ramp test when they exist; a ramp with the driveway's lip and a start straight after a 1 m backward drift; whether training has zero-goal stands on slopes. Detail and figure: `docs/findings/STRIDE_ROBOT_AND_RAMP_20261204.md`, `docs/findings/RAMP_START_20261204.png`.
+- Final readings to 31,600: T_lim 0.227 / 0.230 / 0.231 m (31,400-31,600), T_pace 0.234 / 0.242 / 0.239 m. Both held for the full 600 iterations; T_pace even lengthened slightly. The failed restarts were at 0.19 m by 31,300 (C's control halved by 31,500).
+
+## 2026-12-04 Anchor alone (T_anchor) and the exact s3_ft1 replay (C_ft1), first readings
+- T_anchor (M_gait2 flags + anchor 0.1 to 23,000 only; KL 0.013-0.014 like the failed runs): gs100 0.233 (31,100) / 0.229 m (31,200); failed restarts 0.221 / 0.202. Holding so far; 31,300 due ~07:47-08:00 UTC.
+- C_ft1 (s3_ft1's code_pqv2 + flags_pqv2 + 16 families from 31,000; KL 0.0028): pair 31,250 exported 07:4x UTC, desktop route eval + flat_gait pending. Its baseline through the same eval: s3_ft1 31,000 flat stride median 0.318 m at 2.50 steps/s, routes 138/156.
+- Launcher check (section 9 of M_GAIT_STRIDE_DROP_20261204.md): no launcher difference explains the split (same checkpoint, seed 0, cfg, empty pool, LR0 1e-4 start in T_pace / T_anchor too). But only L_gait is a like-for-like failed run (M_gait had multipliers reset low and an older tree; M_gait2's readings are from 96,000 envs). The held T runs sit 0.008-0.012 m above L_gait at 31,100 and 0.020-0.024 m at 31,200, so the effect may be within run-to-run spread. T_ctrl (T launcher, no change) decides: >= 0.22 m at 31,200 / 31,300 means the three holds are not evidence; ~0.21 / 0.19 means they are real. Readings ~08:52 / 09:06 / 09:20 UTC.
+- 08:22 UTC: T_anchor 0.233 / 0.229 / 0.229 / 0.225 / 0.227 m (31,100-31,500). C_ft1 (exact s3_ft1 replay) route eval flat stride: 31,000 0.318 m at 2.50 steps/s (routes 138/156) -> 31,250 0.321 m at 2.63 steps/s (routes 139/156): the exact original recipe does not lose stride in its first 250 iterations. Note: route-eval flat stride and training gs100 are different measures (0.318 vs ~0.25 for the same 31,000).
+
+## 2026-12-04 ROOT CAUSE (stride after a restart), well supported: the restarts removed what held pace and stride up, and kept the slow-down term
+- Control: T_ctrl (T launcher, M_gait2 flags, no change) 0.225 -> 0.202 m at 31,200, like the failed runs (L_gait 0.225 -> 0.209, M_gait2 0.221 -> 0.202). So the drop reproduces and the holds below are real (not launcher or noise).
+- Exact s3_ft1 recipe from 31,000 (C_ft1): training probe level stride 0.255 (31,000) / 0.256 / 0.254 / 0.254 m (31,250-31,600), cadence 2.73-2.75; route eval flat stride 0.318 -> 0.321 -> 0.330 m. Holds completely.
+- One change each to the failing recipe, all hold to 31,600: anchor to 23,000 at 0.1 (T_anchor) 0.233 ... 0.231 m; s3_ft1's learning limits incl. the anchor (T_lim) 0.237 ... 0.231; pace_near_obstacle off (T_pace) 0.234 ... 0.239.
+- Flags: s3_ft1 had ACP_FT_ANCHOR_W 0.1, ACP_SPEED_BAND 1 with VMAX_CAP 0.5 (progress paid fully only from 0.3 m/s), and the stand-back approach terms on (default APPROACH_W); pace_near_obstacle was on there too. Every restart since fix31 / C set ANCHOR_W 0, SPEED_BAND 0, VMAX_CAP 0 and zeroed stance_near_face / planned_near_face / liftoff_distance, and loosened the limits.
+- Reading: pace_near_obstacle (acting on ~90 % of goal steps) pulls speed and step length down; in s3_ft1 the anchor to the 0.39 m-stride release and the speed band's 0.3 m/s floor held against it. With both removed nothing does, and the policy drifts within 200 iterations. Removing the pull (pace off) or restoring a hold (anchor) each stops the drift.
+- Untested pieces: the speed band alone with the failing recipe; the stand-back terms alone (these produced giant steps before - user, 2026-12-03 - not to be re-tried as a fix). Diagnosis only (user rule); no fix chosen.
+
+## 2026-12-04 Speed band alone halves the stride loss, does not stop it; the slope slide is a separate defect (T_band, slope-stand test)
+- T_ctrl complete: 0.225 / 0.202 / 0.194 / 0.187 / 0.187 / 0.193 m (31,100-31,600). T_band (failing recipe + ACP_SPEED_BAND=1, VMAX_CAP 0.5 only; acp, launched 09:25 UTC, realism gate with no override): 0.236 / 0.224 / 0.216 m at 31,100-31,300; the anchor / limits / pace-off runs were 0.229-0.233 there. Three readings; ends 31,600 about 10:56 UTC.
+- Slope stand (deploy sim, perfect maps, stick released on the ramp, drift in 6 s; 49 drives, 2 dropped for clock slip). 6 deg: 31,000, C_ft1, T_anchor, T_lim -0.02 to -0.03 m (10 of 10 drives); T_ctrl -0.10, -0.10; T_pace -0.18, -0.69. 12 deg, median (drives over 0.10 m back): 31,000 -0.01 (2 of 7), C_ft1 -0.42 (5 of 6), T_anchor -0.03 (1 of 6), T_lim -0.02 (2 of 5), T_pace -1.11 (6 of 6), T_ctrl -0.43 (6 of 6).
+- Reading: the slide does not follow the stride. T_pace keeps the stride and slides most; the exact recipe (C_ft1) keeps the stride and slides on 12 deg like the control. The anchor to 23,000 goes with a good stand; no anchor with a bad one. The 12 deg stand is already marginal at 31,000 (the earlier study had one drive per early pair).
+- Planned first step from standing (robot stall inputs): 0.126-0.148 m for all five 31,500 pairs, 0.139 m at 31,000; no separation.
+- Went wrong: first wave unit died on a relative path; unit python lacked numpy / mujoco (re-run with the user's PATH); T_pace had no exported pair (exported by hand with the watcher's command). Open: T_band's last three readings; why the stand slides (are there zero-goal stands on slopes in training?); C_ft1 against T_anchor on 12 deg is recipe or spread. Detail: docs/findings/M_GAIT_STRIDE_DROP_20261204.md section 10, docs/findings/STRIDE_ROBOT_AND_RAMP_20261204.md. Diagnosis only; nothing committed.
+
+## 2026-12-04 Slope standing: the robot keeps a flat-ground stand on a slope, CoM 6-8 cm behind the sole centre (docs/findings/SLOPE_STAND_LEAN_20261204.md)
+- SL1 (2026-12-04, slope stand, sim + robot): on a slope every ACP pair keeps the flat-ground stand (pelvis vertical to gravity within
+- SL2: waist pitch is not the limiter in the stand: kp 40, kd 5, scale 0.485, 3-8 N m of 24, 0 % saturated, angle 0.10-0.15 rad of
+- SL3: C 32,500 holds the torso back: -2.6 deg in sim, -3.2 deg on the robot at the ramp foot, -2.4 deg in the stall with straight knees;
+- SL4 (training): stand and orientation rewards are gravity- and default-pose-relative (`flat_orientation`, `standatgoal` d_tilt and d_q);
+- Open, owner ACP track: share and slope of pad-route stops on ext_slopes; torso-pitch sign of the preflight that set ACP_SW_P0; whether
+
+## 2026-12-04 Stairs lean: the policy leans at the waist going up (pelvis vertical), tips the pelvis back going down (SLOPE_STAND_LEAN_20261204.md, "Stairs")
+- Up (torso / pelvis deg, waist rad): 23,000 +11.8 / +1.6 / 0.18; 31,000 +13.1 / +1.9 / 0.20; T_anchor 31,500 +11.2 / +1.3 / 0.17; C 32,500 +7.2 / +3.2 / 0.07. Captured stair walks: torso +10..+13, pelvis +6..+10 (humans lean at the hips). Fitted climbs (gst, gs2lo, chains): torso +20, pelvis +2, waist pinned at its 0.31 rad limit - the policies follow the fitted pattern.
+- Down: pelvis -4.6..-5.5 deg, torso about vertical; fitted descents pelvis -7.5 / torso +7.5; captured descents pelvis +2..+3 / torso +13..+15. No reference leans the torso back.
+- Terms: in goal episodes (half the envs) the only posture term is flat_orientation on the pelvis (waist lean free, pelvis lean charged); reference episodes track root orientation with a 1.0 rad tolerance, so clip lean is barely enforced.
+- Data: stair references 13.3 % of reference episodes (6.6 % of all envs), two thirds fitted (8.7 %) vs captured (4.6 %); Pico 11-28 sets have no stairs. Open (ACP track): the fitted climbs' waist-at-limit pose is a data defect candidate; no intervention test run.
+
+## 2026-12-04 Sim-to-real gaps collected in one doc
+- docs/findings/SIM_REAL_GAP_20261204.md: G1 waist / ankle torque past the sim limits (recommended first: limit randomisation + near-limit cost), G2 depth holes (student dropout), G3 camera mount pose (student jitter + floor-plane check), G4 lag (measure first), G5 late steps, G6 foot size (measure), G7 grip (check DR), G8 speed (re-check after the pace fix). Not scheduled.
+- 2026-12-04 correction (user): on the robot the slope-stand drift carried it backward into a curb, not only a stall. ROBOT_LIVE_C_A item 5 attributed the curb contact to a commanded walk (715-722 s); the 1.2 m backward drift at 786-797 s is the likelier match. To re-check against the video.
+
+## 2026-12-04 Hip-led lean test launched: terrain-following pelvis target + waist-pitch cost (H_lean_1gpu; docs/findings/HIP_LEAN_TEST_20261204.md)
+- Terms (default off, costs only, `acp/hip_lean.py`): ACP_ORIENT_TERRAIN = flat_orientation against a pelvis pitch target th = 0.6 x min(relu(g - 1.5 deg), 12 deg) uphill, 0.2 x the same downhill (forward, never back), g = slope of the height map along the heading over -0.3 ... +0.6 m (stairs: mean rise); cost (-R20 - sin th)^2 + R21^2, weight -10 as before; flat = today's term bit for bit. ACP_WAIST_NEUTRAL = -15 per second x relu(|waist pitch| - 0.06 rad)^2. Log hip_lean/*: waist torque / 24 N m, hip torque / 120 N m, near-limit share, by uphill / downhill / level.
+- Tests green on tree 3fd32b2bc0db9a0b (T_anchor's bcea253ca4f0014b + the module): 22 unit checks on the recorded lean states (waist-led stair lean 0.379 per second against hip-led 0.022; today it was 0.011 against 0.296), the 10 C suites and gait tests, flags-off rollout hash identical (3d4aef101b9c), family smoke, realism gate dry run.
+- Scale at 31,000 (400 steps x 64 envs): new terms 0.33 % of the positive goal reward on flat tiles (all waist term; orientation unchanged 0.0572), 0.31 % on level steps of the mix, 0.92 % uphill, 0.69 % downhill. Stand at a stair foot 0.157 per second, hip-led climb 0, waist-led climb 0.379: nothing pays for standing.
+- Before, training env at 31,000, uphill steps: pelvis +2.1 deg, torso +7.8 deg, waist 0.10 rad, waist torque 40 % of its limit (at or over 90 % on 8.3 % of steps), hip pitch torque 15 % of its limit. Deploy path, T_anchor 31,500 stairs: waist 0.170 rad mean, at or over 0.31 rad on 21.7 % of ascent frames.
+- Run: H_lean_1gpu on acp, 11:26:41 UTC, from 31,000, the main run's flags + the two flags (flags_used differs in those eight lines only), END 32,000 (about 13:35 UTC), pairs every 250. First iterations: 7.1-7.6 s per iteration, PPO KL 0.011, anchor KL 0.10, no tracebacks.
+- Open, owner ACP track, 2026-12-04: the before / after table at 31,500 and 32,000 against T_anchor (stairs lean and waist-at-limit share, node probe of the torque shares, slope stand at 6 / 12 deg, gs100, 161 + 144 routes); written by `eval/out/hip_lean_20261204/measure.sh` (summary.txt) and `B/dev/h_lean/probe`. Not changed in this test: standatgoal's flat stand pose, the fitted climbs' waist-at-limit references. Went wrong: nothing blocking; the flags-on rollout hash differs from flags-off only because the hash includes the reward (states not hashed separately). Nothing committed.
+
+## 2026-12-04 Correction: pace_near_obstacle charges on ~27-37 % of goal steps, not ~90 %
+- The "90 %" in the ROOT CAUSE entry and in my reports was the gait rule's non-level share (steps the gait score does not cover), not the pace term's own share. Measured: 27.2 % of goal steps in a 400-step full-mix rollout of 31,000; about 37 % from T_ctrl's logs (PACE_ZONE_20261204.md). The root-cause tests stand (T_pace held, T_ctrl dropped); the "acts on 90 % of steps" explanation was overstated.
+- ACP_PACE_ZONE (face within 0.5 m along the velocity, within ~45 deg, never alongside / after) covers 15.2 % and lowers the charge from -2.29 to -1.33 /s: it removes about 42 % of the pull. ACP_PACE_OPEN pays +1.5 /s at 31,000 (0 at 0.20 m/s, full 0.45-0.60, 0 at 0.80; off in the zone, on finished routes and pad envs). Five Z runs queued on acp / acp2 (Z_pace first, ~14:15 UTC on acp after H_lean).
+
+## 2026-12-04 CLOSED as UNSOLVED: the small-step walk (docs/findings/SMALL_STEP_WALK_UNSOLVED_20261204.md)
+- User: "We dont have too much compute budget anymore. Take a loss and note down the weird small step walk is unsolved after repeated attempts and having so many tweaks in place all at once." The slide is explained (pace term with nothing paying a normal pace); the immediate 2-3 cm drop after any recipe change is not; no clean ablation from the paper recipe was run (P_paper prepared, not run). Stopped: Z_pace, the test queues, the 8-GPU retry loop.
+
+## 2026-12-04 In-place turns are no longer aggressive (turn-rate cap in the main run since 31,000)
+- Replays of the render-review routes (ours_v2 fixed 2005 / vary 2006, slope gate off for comparability; eval/out/render_review_C_app/turncheck_turn_table.txt), the three big station turns A1 / B1 / B2:
+  C_app 35,500 mean 0.57-1.83 rad/s, peak 1.25-3.36, 4.7-6.2 steps/s; base 31,000 mean 0.26-0.74, peak 1.09-2.29, 1.5-3.9 steps/s; release 23,000 mean 0.15-0.53;
+  T_anchor 32,500 mean 0.20-0.66, peak 1.03-2.84, 1.2-6.6 steps/s; T_anchor 33,000 mean 0.32-0.40, peak 1.82-2.58; M_main 33,500 mean 0.19-0.71, peak 1.15-1.49 (fixed), 1.51 plus one 8.1 rad/s spike with 88 rad/s^2 (vary; a slip / stumble during a turn, not a commanded rate).
+- Turn speed is back at the 31,000 / 23,000 level. Still open: back-and-forth at some stations (e.g. T_anchor wp 9: 9.2 s, 20 reversals; M_main wp 20-21: 9.6-11.2 s) and falls in this two-seed replay: T_anchor 33,000 fixed 2005 at waypoint 9, M_main 33,500 vary 2006 at waypoint 21 (single drives; the 50-seed apparatus score is the real rate).
+- The route-eval watcher's per-pair "turn rate" column reads nan (turn_arm.py finds no trajectories); not fixed.
+- 2026-12-04 hip-lean test (H_lean) at 32,000: no shift of lean from waist to hips (waist 0.204 vs 0.177 rad on stair ascent, pelvis +1.0 deg both, slope-stand CoM unchanged 6-9 cm behind). Not in the main run. Detail docs/findings/HIP_LEAN_TEST_20261204.md.
+- 2026-12-04 ~1:30 pm PT, user review of the M_main 34,500 full-route renders (eval/out/renders_M_main_034500): (1) "the depth view keeps flickering": the render inset colours each frame by a floor plane fitted by RANSAC in that frame (eval/overlays.py depth_height_rgb); on ramps / stairs the fit jumps to another plane, so the whole image recolours. Display-only (teacher pair on perfect maps; the student reads raw depth, not these colours). Proposed fix: colour by the simulator's true world height (render only). (2) "wedges still look messed up": the ours_v3 physics matches the design (ramp-face cells > 3 cm off 571 -> 119 vs ours_v2, the rest are the 0.5 m side rails and CAD parts; eval/out/renders_M_main_034500/wedge_check/); the striped look is the 1,783 thin slope-following riser boxes of the v3 build. (3) The second 4x4 crossing cleared without bumping (good). Open, owner coordinator: render fixes wait for the user's word.
+- 2026-12-04 ~2:10 pm PT. Render fixed (render-only; eval/dress.py smooth_slopes and eval/overlays.py true-height inset): on ours_v3, the 1,704 slope-following riser pieces in the wedge zone are hidden from drawing and the design surface is drawn instead. The depth inset is coloured by true world height minus the course height under the robot (RENDER_DEPTH_TRUE_HEIGHT=1 default), not a per-frame RANSAC floor. Re-rendered: eval/out/renders_M_main_034500.
+- 2026-12-04 Training ramp audit (user: "make sure no ramp issues in the training"; eval monitor, read-only; agentic/state/eval.md):
+  - The main run M_main_1gpu loads the fixed tile build (hashes match): the map matches the physics on every apparatus tile.
+  - Issue: the apparatus training tiles were built from the old course builds (ours_v2 / ours) without slope tops. ext_app_nist has 85 sloped cells 2-8.75 cm above the design (riser lips on the ramps, x 4.15-6.03 m); ext_app_ours has 1. The eval course ours_v3 has no lips. 94 of 2,015 route waypoints lie within 15 cm of a lip; no ramp-stand stop does.
+  - Regular families: the ramps themselves are clean. The large cells are boxes standing on slopes, or a map one cell wider than a tall object. ext_wedges has 6 map-only cells (a 0.6 m block the physics does not have). The seam grooves are known.
+  - Proposed fix (needs the user's word): rebuild the apparatus tiles with Apparatus("ours_v3") / ("ours_s"), re-audit, and swap at the run's next restart.
+- 2026-12-04 ~1:15 pm PT. Apparatus tile ramp lips fixed and staged (eval agent; build_app_tiles.py --option-c; agentic/state/eval.md):
+  - Method: where a ramp slopes behind an edge box, the box reaches 6 cm into the slope instead of 16 cm (longer only where a step face would be left without a box), and its top never stands above the ramp.
+  - Results: ext_app_nist ramp cells > 3 cm off the design 23 -> 0 (worst 8.7 -> 2.7 cm; > 2 cm 85 -> 24); ext_app_ours 1 -> 0. Boxes 723 / 768 against the 768 limit. Map vs physics 0. Solid audit clean; realism gate passed.
+  - Ramp-stand routes regenerated on the new geometry: 984 routes.
+  - Staged: data/cfg/ft_s3_df_v5zb_app_rs_v2.json (e60d1336) and its goal / hmap files. Not in the running main run: they switch in at its next restart (user, 2026-12-04).
+  - Open: the ours apparatus has 527 cells up to 13 cm BELOW the design (not traced); the ramp-stand builder does not run the solid check on regular-family routes (owner eval agent).
+- 2026-12-04 ~3:20 pm PT, user: "there are no hilly areas here and just a bunch of boxes. is that tile broken?" Not the tile: the render's tile dressing (eval/dress.py tile()) drew a flat floor + the export boxes and never the physics height field, so every hill / slope tile rendered flat (since the dressing was added 2026-11-14). The walk was on the hills (pelvis 0.36 m up and down; planner map shows the slope). Fixed render-only: a visual copy of the height field (dress_terrain, group 0, no contact) is drawn; physics unchanged. Re-rendered slopes_L8_v2 r8 at 35,500.
+- 2026-12-04 ~3:45 pm PT. Hill terrain check (user: "if training is using something like this, that could explain why i was not able to walk the x2 on hills in sim"; eval agent; eval/out/hill_gap_20261204/):
+  - The gamepad map's hill lane (park_all, y = 48 m) IS the extended_v5 slopes tiles (driveway, cross_slope, rolling_hills, mound, berms, L4 / L8; 0-2 cm RMS). The main run trains on all 50 of them (811 routes). The difference the user saw is the render's dress (blue checker vs the sim's grass / concrete), not the shape.
+  - Real gaps:
+    - ext_slopes is only 3.3 % of goal episodes (weight 2 of 60).
+    - Training routes are short (5 m or less, 15 s, within 1.8 m of the tile centre); no route crosses a tile join.
+    - The tile-edge blend makes steep joins: the 2026-12-03 08:30 PT gamepad sim walk tilted out 0.45 m into L8 rolling_hills, on a 29 deg cross slope at the join with cross_slope.
+  - Textures: the sim makes them in deploy/hiking/sim/make_scene.py; terrain-park materials.json has none.
+  - Proposed, not done: raise ext_slopes 2 -> 4-6; long joined-tile routes (15-25 m) and routes crossing joins; gamepad-style wandering on the banks; renders that reuse the park_all textures.
+- 2026-12-04 ~4:30 pm PT: routes on the user's map: eval/out/hill_gap_20261204/routes_textured_L8.png (83 main-run routes on the L8 hill lane, textured top view + steepness). Typical ground 5-15 deg; the steep rims are the cross_slope top bank (25-35 deg), the driveway and berm edges and the tile-join blends. Routes stay inside tiles; none crosses a join. The squares in the earlier routes_L8.png were the tiles' block props (drawn as bushes in the gamepad map).
+- 2026-12-04 ~5:15 pm PT. Hill walks in the user's gamepad sim (park_all, M_main 36,000 teacher, true maps, scripted pad at stick 0.5; eval/out/hill_walks_20261204/):
+  - In-tile walks were stable:
+    - L8 humps and mound: 16/17 waypoints; the miss was a waypoint inside a bush; body tilt at most 8 deg.
+    - cross_slope bank: 11/11; tilt peaked at 14 deg on the way down.
+    - whole L4 lane: 42/42.
+    - driveway banks: 13/13, but the 28 deg south bank took 29 s of high repeated steps. A 3 s stop on the 12 deg ramp drifted under 0.2 m.
+  - Whole L8 lane: stuck 30 s, without falling, at the cross_slope / rolling_hills join (28-33 deg; the user calls it a tile artifact).
+  - NEW: turning in place on a 7 deg slope (turn stick only) did not turn in 30 s; turning while walking forward works.
+  - NEW: it stops about 1.2 m before a 0.9 m drop.
+  - route_pad.py got a waypoint list and a ground-relative fall check (not committed).
+- 2026-12-04 ~6:30 pm PT. Hill timeout slopes_L8_v2_r15 (36,000) = ROUTE / TILE ARTEFACT, not a model fault:
+  - The turn station sits 0.59 m from the tile edge, on a 34 deg slope.
+  - The tile's edge blend drops a 0.46 m hump to 0 over the last 0.8 m (0.08 -> 0.20 -> 0.34 m in 0.4 m).
+  - The robot reached the spot (1.8 cm away) but could not turn in place there.
+  - Same blend as the user's gamepad tilt-out at the park join.
+  - Open: route builders should keep stations (turn / stand) off slopes over ~15 deg and out of the edge-blend band; check how many training and eval stations sit there.
+- 2026-12-04 ~7:10 pm PT. Failure review of M_main 36,000, all 24 route-eval failures (eval/out/fail_review_36000/index.md; textured renders, every re-sim reproduces the eval):
+  - ROUTE-UNFAIR 8:
+    - 3 turn stations on mid-flight stair treads
+    - 1 hill turn station on the 34 deg edge blend
+    - 2 beam crossings 5-7 cm from the beam end (eval crossing rule)
+    - 1 start overlapping a flight corner (raised start: no waypoint can count)
+    - 1 start in a 0.3 m lane
+  - MODEL 15:
+    - 6 nosed-stairs side step-offs / nose bumps on the first steps (user: valid, must be learned)
+    - 1 nosed-stairs descent while still turning
+    - 3 wedge-field stumbles
+    - 3 beam pile
+    - 1 single beam
+    - 1 log corridor
+  - UNCLEAR 1: wedge_field_L6_v1_r14 (falls turning at a station 1 cm from an 8.4 cm wedge face).
+  - So at 36,000 the route eval would be 286/300 counting only real failures (not 276/300).
+- 2026-12-04 ~8:20 pm PT. Nosed-stairs first-step check (user suspected an artifact; eval/out/fail_review_36000/nose_check/): MODEL, not an artifact.
+  - Map and physics agree (edge at the nose tip, 3-5 cm overhang, underside 0.09-0.15 m), the same as in training.
+  - In all 6 failures the first climbing foot swings low (toe 2-10 cm up), slides under the nose and catches its underside. Passing runs swing just as low but meet the riser below the nose. Plain stairs have no overhang, so all pass.
+  - The planner puts the foot with its sole centre on the nose edge, and its targets drift toward the open side (to within 0-4 cm of the edge).
+  - L1_v2_r5 feet clash: the tracker held the feet 0.10 m apart against 0.22-0.36 m targets.
+  - Eval collider defects found, neither the cause: the eval toe sphere ends 8.8 cm above the sole vs 5.7 cm real (all 7 still fail with the true size, flag X2_TOE_SPHERE_FIX); no foot-shell box in the eval model.
+  - Route builders put stair legs within 0.25 m of an open edge in 36 % of eval and 43 % of training nosed routes, and 46 % of training plain-stairs routes (user: the path should be in the middle).
+- 2026-12-04 ~10 pm PT (user, beam pile review): the height map is a top-surface map, so it cannot show the empty space under a hanging beam (or under a stair nose); a foot placed beside it can slide under. Open question, not acted on: whether to give the planner any overhang signal (needs a new input, i.e. retraining).
+- 2026-12-04 ~9 pm PT. Station audit and fix (eval monitor; eval/tools/station_audit.py, eval/out/station_audit_20261204/, detail in agentic/state/eval.md):
+  - Training goal file v2: 893 of 9,902 stations unfair. 456 are on stair treads mid-flight, 362 in the slopes edge-blend band (ext_slopes 274, ext_rs_slopes 88) and the rest on ground over 20 deg (wedges, wedge field, real_stairs roof_seams).
+  - In v3, 692 of those are moved along the route to a spot of 12 deg or less (92 route ends cut back more than 1 m) and 85 are dropped. 116 route ends are kept, because the route has no fair spot anywhere and training always stands at the last waypoint.
+  - Eval plans: 37 unfair stations, in 31 changed routes. Re-scored at 36,000 with 5 seeds each, old route vs fixed: nosed L1_v2_r5 2->5/5, nosed L2_v2_r4 1->5/5, nosed L3_v1_r9 3->4/5, real L5_v8_r8 0->5/5, slopes L8_v2_r15 0->5/5. These were route artefacts.
+  - Still failing after the fix: nosed L3_v0_r7 (1->2/5), L4_v2_r6 (0->0/5) and L7_v0_r7 (1->0/5). All three fail before reaching a station, so they are model failures.
+  - Eval-rule artefacts across both plans (counted, not changed): 5 beam crossings less than 8 cm from a beam end, 16 start discs overlapping a step of 5 cm or more, 2 start lanes with a wall less than 0.20 m away.
+  - Realism gate of v3 passed on the desktop (EXIT 0). real_stairs_L6_v6_r8 is refused by sim realism in both the old and fixed route (4 height-field steps outside solids, already the case before this fix).
+- 2026-12-04 ~10:35 pm PT, user on the M_main 36,000 walks of the captured garage / home stairs (real size, up both flights, U-turn on top, back down): "both real world stair walks look good".
+- 2026-12-04 ~11:10 pm PT: summary of the visual failure review of 36,000 with the user, conclusions and what is being fixed / trained: docs/findings/FAIL_REVIEW_36000_20261204.md.
+
+## 2026-12-05 v3 training data: captured stairs, supported nosed stairs, new-route check at 36,000 (eval monitor; eval/out/v3_stairs_20261205/)
+- Built (desktop CPU, M_main's own importer code copied from runs/M_main_1gpu/code): station-fixed v3 + ext_captured_stairs (garage / home
+  stairs, real size, 4 tiles, 112 routes: 24 centre-line, 48 near-rail / near-wall shifted 0.08-0.15 m (garage) / 0.09 m (home) both sides,
+  40 turn-in-place copies on landings / platform only) + nosed_stairs supports (extended_v5_train variant, 30 tiles: 12 guards+handrail,
+  12 solid walls, 6 open; 99 of 184 routes on supported tiles moved into in the stair corridor). Tools: tools/build_v3_stairs.py, stage2.sh.
+- What went wrong / found: (1) the run's importer and audit_objects read a terrain-park cylinder (box_shape 1) as radius hh[0] along
+  local z; terrain-park cylinders run along local x (radius hh[1]): a garage handrail would become a 1.4 m disc. Captured handrails / bars
+  are imported as square bars of the same size; open: fix the importer / audit_objects / ladder in-raster cylinders (loose_debris has
+  the same convention). (2) audit_objects maps tile id -> type by the text before "_L"; garage / home ids have none, so the gate refuses
+  ("sources not here") unless the stage-3 object-audit cache exists: the cache was made with a patched Source (0 drops, 22,532
+  objects loaded) and is staged with the goal file. (3) ladder.tile with an override kept route r's beam-crossing list: replayed
+  routes scored "went round a 4x4" falsely (37 of 140 first-sample "failures"); fixed in eval/ladder.py (beams follow the override
+  path; override "spawn" added). (4) eval/dress.py could not find tiles of a type file named differently from the id prefix; fixed.
+  (5) 433 of 1,124 first-try wedge / 4x4 candidates failed builder checks (not flat, off tile, held-out overlap 37).
+- Nosed supports re-score at 36,000 (7 failed routes, 5 seeds, same seeds): original 10/35, rail copy 30/35, wall copy 34/35.
+- New-route check at 36,000 (perfect maps, 1 seed): wedge / 4x4 kinds fail 0-8 % (wedges 0/48; single beams beside 2/26, away 1/18;
+  beam fields beside 1/26, away 1/18; corner 0/8, cross 0/12): below the 10-15 % bar, NOT added (goal file
+  build/goal_tiles_v5zb_app_rs_v3s_pre2.json keeps them). Captured stairs 0/28 (2 home near-side copies refused by the eval seen-map
+  gate: scan vs physics at a post); kept as user-requested coverage. Clamped nosed 2/20 fail. Table: newroutes_table.txt, newbeams_table.txt.

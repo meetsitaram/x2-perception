@@ -13,8 +13,15 @@ objects here (their props are boxes already) and are listed as "n/a".
 
     python3 tools/audit_objects.py --goals <goal_tiles.json> [--wall-slots 256] [--props <props.json> --manifest <manifest.json>] [--out <json>]
 Library: audit(goal_json, wall_slots, props=None, manifest=None) -> {"stage3": {family: row}, "stage1": {family: row}, "drops": [...]}.
+
+Apparatus tiles (2026-12-03, user: "You can go ahead"): the families in APP_FAMS have no extended_v5 source tile; their solids are the
+eval's apparatus build (tile_walls of the goal file). They are accepted only on the result of the solid audit eval/tools/audit_app_tiles.py,
+a stamp "<goal file>.app_solid_audit.json" in APP_AUDIT_DIR (or beside the goal file): the stamp must match the apparatus tiles of this
+goal (content sha256), the goal file and the physics raster must still have the sha256 the stamp names, the wall_slots must match, and the
+audit must report 0 height-field-only faces, 0 dropped solids and 0 waypoints inside a box. Otherwise every apparatus tile counts as
+dropped and the gate refuses. This file holds no apparatus geometry, only the family names.
 """
-import argparse, collections, json, math, os, sys
+import argparse, collections, glob, hashlib, json, math, os, sys
 import numpy as np
 
 E5 = os.environ.get("EXT5_DIR", "/mnt/filesystem-g4/data/terrains/extended_v5")
@@ -23,6 +30,71 @@ KEEP_M, COVER_GROW, COVER_FRAC, FLAT_M = 2.0, 0.02, 0.95, 0.04
 COVER_FRAC_ROUND = 0.90     # icospheres (rocks, plants, bushes as meshes: 42 / 162 vertices) are stacked discs in solid_prims: 93.8-94.7 % of
                             # a plant's volume (v5t); the rest is the rounded shoulders. Every other shape needs COVER_FRAC.
 NOT_OBJECT = ("ground", "stair_zone")
+APP_FAMS = ("ext_app_ours", "ext_app_nist")
+APP_SLOPE_SHARE_PHYS, APP_SLOPE_SHARE_DESIGN = 0.001, 0.01      # share of sloped walkable cells over 3 cm (eval/tools/slope_check.py)
+APP_AUDIT_DIR = os.environ.get("ACP_APP_AUDIT_DIR", "/mnt/filesystem-g4/tracks/acp/data/goals")
+
+
+def app_content_sha(G):
+    """sha256 of the apparatus tiles of a goal dict and their tile_walls (canonical JSON): ties a stamp to this goal content"""
+    tiles = sorted((t for t in G["tiles"] if t["family"] in APP_FAMS), key=lambda t: t["name"])
+    tw = G.get("tile_walls") or {}
+    ids = sorted({(t.get("info") or {}).get("tile_id") for t in tiles} - {None})
+    blob = json.dumps([tiles, {i: tw.get(i) for i in ids}], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode()).hexdigest()
+
+
+def file_sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 22), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def app_audit_check(G, wall_slots, stamp_dir=None):
+    """(ok, reason, stamp) for the apparatus tiles of G from the audit_app_tiles.py stamp (see the module note)"""
+    want = app_content_sha(G)
+    d = stamp_dir or APP_AUDIT_DIR
+    stamps = sorted(glob.glob(os.path.join(d, "*.app_solid_audit.json")))
+    S = None
+    for sp in stamps:
+        try:
+            st = json.load(open(sp))
+        except Exception:
+            continue
+        if st.get("app_content_sha256") == want:
+            S, sdir = st, os.path.dirname(sp); break
+    if S is None:
+        return False, "no apparatus solid-audit stamp for this goal content in %s (%d stamps)" % (d, len(stamps)), None
+
+    def find(name, subs):
+        for sub in subs:
+            q = os.path.normpath(os.path.join(sdir, sub, name))
+            if os.path.exists(q):
+                return q
+        return None
+    gp, hp = find(S["goal_file"], (".",)), find(S["hmap_phys_file"], (".", "../clips"))
+    if gp is None or file_sha(gp) != S["goal_sha256"]:
+        return False, "goal file %s missing or changed since the solid audit" % S["goal_file"], S
+    if hp is None or file_sha(hp) != S["hmap_phys_sha256"]:
+        return False, "physics raster %s missing or changed since the solid audit" % S["hmap_phys_file"], S
+    if int(S.get("wall_slots", -1)) != int(wall_slots):
+        return False, "solid audit ran with wall_slots %s, gate uses %d" % (S.get("wall_slots"), wall_slots), S
+    n = {k: int(S.get(k, -1)) for k in ("hf_only_faces", "hf_only_tiles", "dropped_solids", "waypoints_in_box")}
+    if any(v != 0 for v in n.values()):
+        return False, "solid audit not clean: %s" % n, S
+    # 2026-12-04 slope check (wedge slabs in the planner's map of the apparatus tiles): the stamp must carry it, within the limits, and
+    # the scan raster must still be the one audited
+    if "slope_map_phys_share" not in S or "hmap_scan_sha256" not in S or int(S.get("slope_cells", 0)) <= 0:
+        return False, "solid audit stamp has no slope check (map vs physics vs design on sloped cells): re-run audit_app_tiles.py", S
+    sp_ = find(S["hmap_scan_file"], (".", "../clips"))
+    if sp_ is None or file_sha(sp_) != S["hmap_scan_sha256"]:
+        return False, "scan raster %s missing or changed since the slope check" % S["hmap_scan_file"], S
+    if float(S["slope_map_phys_share"]) > APP_SLOPE_SHARE_PHYS or float(S["slope_map_design_share"]) > APP_SLOPE_SHARE_DESIGN:
+        return False, "slope check failed: sloped cells over 3 cm, map vs physics %.4f (limit %.4f), map vs design %.4f (limit %.4f), max %.3f m" % (
+            float(S["slope_map_phys_share"]), APP_SLOPE_SHARE_PHYS, float(S["slope_map_design_share"]), APP_SLOPE_SHARE_DESIGN, float(S.get("slope_max_m", -1))), S
+    return True, "ok", S
 
 
 def quat_R(q):
@@ -277,7 +349,18 @@ def audit(goal_json, wall_slots=256, props=None, manifest=None, keep=KEEP_M, do_
                                       cover=round(float(covered(Pw, loaded).mean()), 3)))
 
     seen_tid = set()
+    app = [t for t in (G["tiles"] if do_stage3 else []) if t["family"] in APP_FAMS]
+    if app:
+        ok, why, S = app_audit_check(G, wall_slots)
+        for t in app:
+            r = s3[t["family"]]; r["tiles"] += 1; r["apparatus (solid audit stamp)"] += 1
+            if not ok:
+                r["dropped"] += 1
+        if not ok:
+            drops.append(dict(stage="stage3", tile="apparatus families", why=why))
     for t in (G["tiles"] if do_stage3 else []):
+        if t["family"] in APP_FAMS:
+            continue
         if not t["family"].startswith("ext_"):
             s3[t["family"]]["n/a (not extended_v5)"] += 1; continue
         tid, (objs, walls, off) = prepare(t)
@@ -295,7 +378,7 @@ def audit(goal_json, wall_slots=256, props=None, manifest=None, keep=KEEP_M, do_
         for c_ in M["clips"]:
             t = by_name.get(c_["route"])
             fam = c_["family"]
-            if t is None or not fam.startswith("ext_"):
+            if t is None or not fam.startswith("ext_") or fam in APP_FAMS:
                 s1[fam]["n/a (not extended_v5)"] += 1; continue
             check(t, as_boxes(Pp.get(c_["clip"], [])), s1[fam], "stage1", c_["clip"])
     return dict(keep_m=keep, wall_slots=wall_slots, stage3={f: dict(v) for f, v in sorted(s3.items())},
@@ -307,7 +390,7 @@ def audit(goal_json, wall_slots=256, props=None, manifest=None, keep=KEEP_M, do_
 def sources_present(G):
     """every extended_v5 source file the goal tiles need is readable here (else the audit cannot see their objects)"""
     src = Source()
-    tids = {(t.get("info") or {}).get("tile_id") for t in G["tiles"] if t["family"].startswith("ext_")}
+    tids = {(t.get("info") or {}).get("tile_id") for t in G["tiles"] if t["family"].startswith("ext_") and t["family"] not in APP_FAMS}
     return all(src.tile(tid) is not None for tid in tids if tid)
 
 

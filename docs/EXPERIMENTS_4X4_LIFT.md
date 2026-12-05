@@ -827,7 +827,7 @@ lr 1.25e-5 (floor 1e-5; the release ended at 5.06e-5), target KL 0.004, clip 0.1
 over 1,000 iterations (to 24,000; the smoke used a 30-iteration ramp), planner lr 2.5e-5 -> 1e-4 with the ramp; data ft_s3_mix (v5u routes + harvested walks of 19 families, equal family shares) with
 route_seen_maps after 23,250.
 
-### Reviewing it in TensorBoard (desktop, http://192.168.1.222:6006; node run synced every 2 min)
+### Reviewing it in TensorBoard (desktop, http://<lan-ip>:6006; node run synced every 2 min)
 | what | filter (tag regex), run | what to look for |
 |---|---|---|
 | the user's key metric | `KEY`, run ft1_KEY_contacts | contacts per walk handed to the planner (per 25 its) going down within each 250-it route batch (`KEY/route_batch_index`); not comparable across the 23,250 switch (heel / side ring touches count since) |

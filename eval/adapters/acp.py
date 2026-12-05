@@ -263,7 +263,7 @@ class ACPAdapter(Adapter):
         self.a_prev = np.zeros(self.nj)
         self.hist = History(HIST)
         self.hist.reset(self._proprio(view))
-        self.hold_yaw = None
+        self.hold_yaw, self.hold_wp, self.hold_head = None, None, False
         self.contacts.reset(view, rng)
         self.plan_log = []
 
@@ -274,11 +274,36 @@ class ACPAdapter(Adapter):
         # stands on it - ACP span 200-490 deg at the end of courses (FINDINGS B-acp1, 2026-11-16) and s3_v5 27,500 stalled on 5 of 6
         # routes (2026-11-27). Within 0.15 m keep the arrival heading, as acp_depth.py has since 2026-11-16 (user approved for the
         # shared adapter, 2026-11-27). ACP_HOLD_HEADING=0 restores the old behaviour.
-        if os.environ.get("ACP_HOLD_HEADING", "1") == "1" and cmd.hold and cmd.target_heading is None and cmd.dist < 0.15:
+        # 2026-12-03 (user: "Fix the eval bug"; docs/findings/C_TURNS_STANDING_33000.md): the hold heading was dropped whenever the
+        # robot drifted back over 0.15 m, so the command turned to the bearing of the point (120-160 deg behind it) and the robot spun
+        # beside a block until it fell (homes end stations). Now the heading is latched once, when the robot first comes within
+        # 0.15 m of a heading-less hold waypoint, and kept for that whole station; it is cleared only when the waypoint changes.
+        # ACP_HOLD_LATCH=0 restores the 2026-11-27 behaviour.
+        # 2026-12-04 (user, 2026-12-03: "Fix them"; docs/findings/RENDER_REVIEW_C_APP_20261203.md): latch version 2 (the default) also
+        # covers stations WITH a heading. Once the robot has held at such a station and drifts out of its 0.20 m disc (the harness
+        # drops hold), the command keeps the station's heading while it walks back (the "face" branch below) instead of turning to
+        # the bearing of the point, about 160 deg away at B1 on the down ramp (vary seed 2006: 26 s there, 16 hold flips).
+        # ACP_HOLD_LATCH=1 is the 2026-12-03 latch (heading-less stations only), 0 the 2026-11-27 behaviour.
+        latch_v = os.environ.get("ACP_HOLD_LATCH", "1")
+        latch = latch_v != "0"
+        wp = tuple(np.round(np.asarray(cmd.target_xy, float), 4))
+        if getattr(self, "hold_wp", None) != wp:
+            self.hold_yaw, self.hold_wp, self.hold_head = None, wp, False
+        if cmd.hold and cmd.target_heading is not None:
+            self.hold_head = True
+        elif (latch_v == "2" and getattr(self, "hold_head", False) and cmd.station and cmd.target_heading is not None
+              and not cmd.face and cmd.pad is None):
+            cmd = dataclasses.replace(cmd, face=True)
+        if os.environ.get("ACP_HOLD_HEADING", "1") == "1" and cmd.hold and cmd.target_heading is None and (
+                cmd.dist < 0.15 or (latch and getattr(self, "hold_yaw", None) is not None)):
             if getattr(self, "hold_yaw", None) is None:
                 self.hold_yaw = yaw
             cmd = dataclasses.replace(cmd, target_heading=self.hold_yaw)
-        else:
+        elif latch and getattr(self, "hold_yaw", None) is not None and cmd.target_heading is None:
+            # drifted out of the disc on the same waypoint (the harness drops hold): walk back with the latched heading
+            # (the back-up "face" branch below: goal points to the waypoint, heading held) instead of turning to the bearing
+            cmd = dataclasses.replace(cmd, target_heading=self.hold_yaw, face=True)
+        elif not latch:
             self.hold_yaw = None
         self.hist.push(self._proprio(view))
         scan = np.clip(view.height_scan(to_world(SCAN, p[:2], yaw)) - p[2], -2.0, 2.0)
@@ -296,6 +321,18 @@ class ACPAdapter(Adapter):
                 goal = np.array([math.cos(b), math.sin(b), b])      # a 0.3 m goal (over goal_r: unit length), dpsi = b (clipped)
                 self.tw_steps += 1
                 return self._finish(view, cmd, p, yaw, scan, goal)
+        if getattr(cmd, "pad", None) == "back":                  # PadGoal back stick: (-1, 0, held-heading error clamped to +-1 rad)
+            e = float(np.clip((cmd.target_heading - yaw + math.pi) % (2 * math.pi) - math.pi, -1.0, 1.0))
+            return self._finish(view, cmd, p, yaw, scan, np.array([-1.0, 0.0, e]))
+        if getattr(cmd, "face", False) and cmd.target_heading is not None:   # back-up waypoint: the goal points back, the heading held
+            e = (cmd.target_heading - yaw + math.pi) % (2 * math.pi) - math.pi
+            return self._finish(view, cmd, p, yaw, scan, np.concatenate((bounded_goal(txy, p[:2], yaw, self.goal_r), [e])))
+        if getattr(cmd, "pad", None) == "walk":                  # APP_PAD (opt-in): deploy PadGoal walk goal (cos b, sin b, b), b clamped
+            from route_v2 import PadDriver                      # to +-1 rad (models/acp/code/acp/pad_routes.py obs_goal)
+            return self._finish(view, cmd, p, yaw, scan, PadDriver.goal(cmd.target_xy, p[:2], yaw))
+        if getattr(cmd, "pad", None) == "turn":                  # PadGoal turning: (0, 0, b), b = heading error clamped to +-1 rad
+            b = float(np.clip((cmd.target_heading - yaw + math.pi) % (2 * math.pi) - math.pi, -1.0, 1.0))
+            return self._finish(view, cmd, p, yaw, scan, np.array([0.0, 0.0, b]))
         if getattr(self, "lookahead", 0.0) > 0 and not cmd.station and not cmd.hold and cmd.dist > 1e-6:
             txy = txy + (txy - p[:2]) / cmd.dist * self.lookahead
         want = cmd.target_heading if (cmd.hold and cmd.target_heading is not None) else math.atan2(txy[1] - p[1], txy[0] - p[0])

@@ -8,6 +8,8 @@ For every 2 cm of the route (spawn -> waypoints, straight segments):
   * arrival: the ground heights inside each waypoint's arrival disc, so a disc that spans an obstacle is seen.
 
     python eval/check_routes.py [ours nist] [--png DIR]       (CPU, seconds)
+    APP_ROUTE=route_v2.json python eval/check_routes.py ours --vary 50
+                              route v2 and 50 of its per-trial draws (seeds 2000..2049, eval/route_v2.py vary): one line per draw
 """
 import pathlib
 import sys
@@ -315,8 +317,36 @@ def draw(app: Apparatus, path, rows, radius=RADIUS, door=None):
     plt.close()
 
 
+def check_varied(n, seed0=2000, name="ours"):
+    """The route's per-trial draws (route_v2.vary): the same checks per draw. Returns the number that pass."""
+    import route_v2 as RV
+    app = Apparatus(name)
+    base = list(app.waypoints)
+    C = RV.clearance(app)[0]
+    ok = 0
+    for i in range(n):
+        app.waypoints = RV.vary(app, base, seed0 + i, C)
+        rows, blocked = check(app)
+        _, bad_b = check_beams(app)
+        _, bad_d = check_door(app)
+        moved = [w for w, b in zip(app.waypoints, base) if (w["x"], w["y"]) != (b["x"], b["y"])]
+        cl = min(float(RV.clear_at(app, C, w["x"], w["y"])) for w in moved) if moved else float("nan")
+        probs = ["seg %d -> %s: %s" % b for b in blocked] + bad_b + bad_d
+        ok += not probs
+        print("  draw seed %d: %d waypoints moved, max shift %.3f m, least clearance of a moved waypoint %.2f m, tightest leg %.3f m, max step %.3f m: %s" % (
+            seed0 + i, len(moved), max([math.hypot(w["x"] - b["x"], w["y"] - b["y"]) for w, b in zip(app.waypoints, base)] or [0]), cl,
+            min(r["clearance"] for r in rows), max(r["max_step"] for r in rows), "PASS" if not probs else "FAILED " + "; ".join(probs)))
+    app.waypoints = base
+    print("  varied draws: %d of %d PASS" % (ok, n))
+    return ok
+
+
 if __name__ == "__main__":
-    names = [a for a in sys.argv[1:] if not a.startswith("--") and a in ("ours", "nist")] or ["ours", "nist"]
+    import math
+    if "--vary" in sys.argv:
+        check_varied(int(sys.argv[sys.argv.index("--vary") + 1]), name=next((a for a in sys.argv[1:] if a in ("ours", "ours_v2", "ours_v3", "ours_s", "nist")), "ours"))
+        sys.exit(0)
+    names = [a for a in sys.argv[1:] if not a.startswith("--") and a in ("ours", "ours_v2", "ours_v3", "ours_s", "nist")] or ["ours", "nist"]
     png = sys.argv[sys.argv.index("--png") + 1] if "--png" in sys.argv else None
     for name in names:
         app = Apparatus(name)

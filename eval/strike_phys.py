@@ -30,10 +30,27 @@ FACE = os.environ.get("STRIKE_FACE", "")
 TOE = os.environ.get("X2_TOE_BOX", "") == "1"
 PERT = os.environ.get("STRIKE_PERT", "")
 PERT_CLS = tuple(os.environ.get("STRIKE_PERT_CLS", "4x4,stair").split(","))     # obstacle classes whose rising faces perturb
+# STRIKE_PERT=config (2026-12-01; user: "we made sure every sim relies on the same config file to avoid these kind of discrepancies"):
+# every value from config/sim_realism.yaml strike_perturbation.training_* (the numbers training's acp/zones.py is checked against):
+# fire probability, per-strike c and cap drawn from their ranges, hold time, refractory, release rule; faces of the training's
+# perturbed families (4x4s and logs -> class 4x4, blocks -> block; risers only if training_riser is on). STRIKE_PERT_CLS is ignored.
+CFG = None
+if PERT == "config":
+    import sys as _sys
+    _sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config"))
+    import sim_realism as _SR
+    _c, _sha, _p = _SR.load()
+    CFG = dict(_c["strike_perturbation"]); CFG["_sha"] = _sha[:12]
+    if not CFG.get("training_enabled"):
+        raise RuntimeError("STRIKE_PERT=config but strike_perturbation.training_enabled is false in " + _p)
+    PERT_CLS = ("4x4", "block") + (("stair",) if CFG.get("training_riser") else ())
 TOP_MARGIN = 0.012        # m: a strike is a contact at least this far below the face's top (a graze of the top edge is not one)
 REFRACT = 0.35            # s after a hold ends before the same foot can be perturbed again
 RELEASE = os.environ.get("STRIKE_RELEASE", "") == "1"
 REL_DEG, REL_VZ, REL_F = 30.0, 0.1, 40.0
+if CFG is not None:
+    REFRACT = float(CFG["training_refractory_s"]); RELEASE = bool(CFG["training_release"])
+    REL_DEG, REL_VZ, REL_F = float(CFG["training_release_deg"]), float(CFG["training_release_vz_mps"]), float(CFG["training_release_push_n"])
 
 
 def _mostly_up(v, vmin):
@@ -65,7 +82,10 @@ def note():
         s += " | DIAGNOSIS: 4x4 side-face plates STRIKE_FACE=%s" % FACE
     if TOE:
         s += " | DIAGNOSIS: box toe caps X2_TOE_BOX=1"
-    if PERT:
+    if CFG is not None:
+        s += " | strike perturbation from config/sim_realism.yaml (sha %s): p %s, c %s, cap %s, hold %s s, release %s, on %s" % (
+            CFG["_sha"], CFG["training_p"], CFG["training_c_ns_per_m"], CFG["training_fmax_n"], CFG["training_hold_s"], RELEASE, "/".join(PERT_CLS))
+    elif PERT:
         s += " | DIAGNOSIS: strike perturbation STRIKE_PERT=%s on %s" % (PERT, "/".join(PERT_CLS))
     return s
 
@@ -106,9 +126,15 @@ def keep_friction(m, saved=None):
 
 class Pert:
     def __init__(self, seed):
-        v = [float(t) for t in PERT.split(",")] if PERT else []
-        self.on = bool(v)
-        if self.on:
+        v = [float(t) for t in PERT.split(",")] if PERT and CFG is None else []
+        self.on = bool(v) or CFG is not None
+        self.p, self.crange, self.frange = 1.0, None, None
+        if CFG is not None:                                                  # training's values (config), drawn per strike
+            self.crange, self.frange = tuple(CFG["training_c_ns_per_m"]), tuple(CFG["training_fmax_n"])
+            self.c, self.fmax = self.crange[0], self.frange[0]
+            self.tmin, self.tmax = (float(t) for t in CFG["training_hold_s"])
+            self.p, self.vmin = float(CFG["training_p"]), 0.15
+        elif self.on:
             self.c, self.fmax, self.tmin, self.tmax = v[:4]
             self.vmin = v[4] if len(v) > 4 else 0.15
         self.rng = np.random.default_rng(seed + 7919)
@@ -128,6 +154,11 @@ class Pert:
         into = -(v6[3] * fw[0] + v6[4] * fw[1]) / fh                         # the foot's speed into the face
         if into < self.vmin or v6[5] < -0.10:                                # moving into it, rising or level (a descending foot never)
             return
+        if self.p < 1.0 and self.rng.uniform() >= self.p:                   # training fires on training_p of qualifying strikes
+            self.free_at[body] = t + REFRACT
+            return
+        if self.crange is not None:
+            self.c, self.fmax = float(self.rng.uniform(*self.crange)), float(self.rng.uniform(*self.frange))
         T = float(self.rng.uniform(self.tmin, self.tmax))
         self.hold[body] = t + T
         self.fired.append(dict(seed=self.seed, t=round(t, 3), foot=tr.m.body(body).name[:5], into=round(into, 2), vz=round(float(v6[5]), 2),

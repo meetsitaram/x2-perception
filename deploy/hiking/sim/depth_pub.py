@@ -3,7 +3,7 @@
 
     python3 depth_pub.py --scene DIR/scene.xml --model MODEL_DIR [--hz 50] [--latency-ms 0]
 
-Pose: the bridge's ground-truth pelvis qpos (ZMQ robot_pose, tcp://127.0.0.1:5570, JSON); joints: the bridge's joint states.
+Pose: the bridge's ground-truth pelvis qpos (ZMQ robot_pose, tcp://<public-ip>:5570, JSON); joints: the bridge's joint states.
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ class Mirror:
         self.sub = zmq.Context.instance().socket(zmq.SUB)
         self.sub.setsockopt(zmq.CONFLATE, 1)
         self.sub.setsockopt(zmq.SUBSCRIBE, b"robot_pose")
-        self.sub.connect("tcp://127.0.0.1:%d" % pose_port)
+        self.sub.connect("tcp://<public-ip>:%d" % pose_port)
         for g in ("leg", "waist", "arm", "head"):
             node.create_subscription(JointStateArray, "/aima/hal/joint/%s/state" % g, self.on_state, qos_profile_sensor_data)
 

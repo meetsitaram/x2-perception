@@ -1,4 +1,4 @@
-"""Pad -> Hiking deploy node over UDP JSON (50 Hz, 127.0.0.1:5690). Runs on the host in sim and on PC2 on the robot.
+"""Pad -> Hiking deploy node over UDP JSON (50 Hz, <public-ip>:5690). Runs on the host in sim and on PC2 on the robot.
 The node answers each pad with its state line, which the pad prints.
 
     python3 pad.py [--source gamepad|terminal|script] [--script FILE] [--port 5690]
@@ -8,7 +8,8 @@ gamepad, SONIC's layout (gwbc-x2 docs/x2/gamepad_cheatsheet.md; Xbox names, Dual
   left stick sideways = turn (yaw rate +-1.0); no sidestep (user, 2026-11-15: "side walk is not that good yet"); release L2 =
   stop (the policy keeps it standing). Right stick: the sim viewer's camera (orbits the robot, still following it).
   L1 / R1 while driving: vmax -/+ 0.1 m/s (0.1..0.8, starts at 0.5). E-stop: hold A+X and pump both triggers 3 times
-  (damps; latched); clear: release, wait 5 s or more, repeat the gesture, then stand again.
+  (damps; latched; one long strong buzz, then a light tick every 4 s while latched); clear: release, wait 5 s or more, repeat the
+  gesture (two short strong buzzes = cleared; three light ticks = too early, try again), then stand again.
   Sim only: View / Back held 1 s = reset the robot to the spawn (then stand again).
 terminal (keys typed into this terminal; deadman always on, sim only): Enter = stand / walk, Up / Down = speed +-0.1 m/s,
   Left / Right = turn +-0.25 rad/s, , / . = sideways +-0.1 m/s, Space = stop, b = damp, e = e-stop on / off, r = reset (sim), q = quit.
@@ -135,6 +136,21 @@ class Gamepad:
         except Exception:
             pass
 
+    def pattern(self, now, pulses):
+        """queue rumble pulses [(delay_s, lo, hi, ms), ...] from now; sent by poll() when due (2026-12-04, user: haptic feedback so the
+        operator, who may be holding the robot, can feel whether an e-stop / clear took)"""
+        q = getattr(self, "rq", None)
+        if q is None:
+            q = self.rq = []
+        q.extend((now + d, lo, hi, ms) for d, lo, hi, ms in pulses)
+
+    def _send_due(self, now):
+        q = getattr(self, "rq", None)
+        while q and min(q)[0] <= now:
+            t, lo, hi, ms = min(q)
+            q.remove((t, lo, hi, ms))
+            self.rumble(lo, hi, ms)
+
     ritual = True                    # the start ritual runs here (False when SONIC's pad daemon owns it: ZmqPad)
 
     def read(self):
@@ -147,6 +163,10 @@ class Gamepad:
 
     def poll(self, fire):
         now = time.monotonic()
+        self._send_due(now)
+        if self.estop and now - getattr(self, "estop_remind_t", -1e9) >= 4.0 and now - self.estop_t >= 2.0:
+            self.estop_remind_t = now
+            self.pattern(now, [(0.0, 0.25, 0.25, 120)])      # latched reminder: a light tick every 4 s while e-stopped
         btn, ax = self.read()
         if btn is None:                  # no fresh pad data: all neutral, no deadman
             return dict(vx=0.0, vy=0.0, wz=0.0, deadman=False, estop=self.estop)
@@ -199,11 +219,15 @@ class Gamepad:
                 if self.pumps == 3:
                     if not self.estop:
                         self.estop, self.estop_t = True, now
-                        self.rumble(1.0, 1.0, 600)
+                        self.rumble(1.0, 1.0, 600)                       # e-stop: one long strong buzz
                         print("E-STOP", flush=True)
                     elif now - self.estop_t >= 5.0:
                         self.estop = False
+                        self.pattern(now, [(0.0, 1.0, 1.0, 150), (0.3, 1.0, 1.0, 150)])     # cleared: two short strong buzzes
                         print("E-STOP CLEARED", flush=True)
+                    else:
+                        self.pattern(now, [(0.0, 0.3, 0.3, 80), (0.2, 0.3, 0.3, 80), (0.4, 0.3, 0.3, 80)])  # too early: three light ticks
+                        print("E-STOP clear refused: %.1f s since the e-stop, wait 5 s" % (now - self.estop_t), flush=True)
         else:
             self.chord = False
         # speed nudges while driving (L1 / R1 alone, deadman held)
@@ -234,7 +258,7 @@ class ZmqPad(Gamepad):
     AX = dict(LEFTX=0, LEFTY=1, TRIGGERLEFT=2, RIGHTX=3, RIGHTY=4, TRIGGERRIGHT=5)
     BTN = dict(A=0, B=1, X=2, Y=3, LEFTSHOULDER=4, RIGHTSHOULDER=5, BACK=6)
 
-    def __init__(self, host="127.0.0.1", port=5569, rumble_port=5570):
+    def __init__(self, host="<public-ip>", port=5569, rumble_port=5570):
         import zmq
         ctx = zmq.Context.instance()
         self.sub = ctx.socket(zmq.SUB)
@@ -285,7 +309,7 @@ class Burst(Script):
         import zmq
         self.s = zmq.Context.instance().socket(zmq.SUB)
         self.s.setsockopt(zmq.CONFLATE, 1); self.s.setsockopt(zmq.SUBSCRIBE, b"robot_pose")
-        self.s.connect("tcp://127.0.0.1:%d" % port)
+        self.s.connect("tcp://<public-ip>:%d" % port)
         self.dist, self.T, self.beams, self.done_b, self.until, self.x = dist, T, list(beams), set(), 0.0, None
         self.log = []
 
@@ -311,7 +335,7 @@ def main():
     ap.add_argument("--script")
     ap.add_argument("--burst", default="0.8,1.0", help="burst source: DIST,T (m before a beam, s of stick off)")
     ap.add_argument("--burst-beams", default=",".join("%.1f" % (1.0 + 1.5 * k) for k in range(10)), help="beam x positions (m)")
-    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--host", default="<public-ip>")
     ap.add_argument("--port", type=int, default=5690)
     a = ap.parse_args()
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

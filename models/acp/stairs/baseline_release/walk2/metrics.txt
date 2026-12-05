@@ -1,0 +1,11 @@
+A 1 BAD {'stance_gap_cm': 31.9, 'liftoff_gap_cm': 31.9, 'clear_cm': None, 'overhang_cm': 23.5, 'riser_hit': False} {'stance_gap_cm': 8.2, 'liftoff_gap_cm': 8.2, 'clear_cm': 0.9, 'overhang_cm': None, 'riser_hit': False}
+A 2 GOOD {'stance_gap_cm': 38.2, 'liftoff_gap_cm': 38.2, 'clear_cm': 6.3, 'overhang_cm': -7.2, 'riser_hit': False} {'stance_gap_cm': 3.4, 'liftoff_gap_cm': 3.4, 'clear_cm': 8.6, 'overhang_cm': None, 'riser_hit': False}
+A 3 BAD {'stance_gap_cm': 33.4, 'liftoff_gap_cm': 33.4, 'clear_cm': 5.0, 'overhang_cm': -6.7, 'riser_hit': False} {'stance_gap_cm': -0.8, 'liftoff_gap_cm': 0.2, 'clear_cm': 2.6, 'overhang_cm': None, 'riser_hit': True}
+A 4 BAD {'stance_gap_cm': 29.2, 'liftoff_gap_cm': 30.2, 'clear_cm': 4.4, 'overhang_cm': -7.3, 'riser_hit': False} {'stance_gap_cm': -0.7, 'liftoff_gap_cm': 1.0, 'clear_cm': 5.6, 'overhang_cm': None, 'riser_hit': True}
+A 5 BAD {'stance_gap_cm': 29.3, 'liftoff_gap_cm': 31.0, 'clear_cm': 1.9, 'overhang_cm': -4.2, 'riser_hit': False} {'stance_gap_cm': -0.9, 'liftoff_gap_cm': 0.3, 'clear_cm': 1.0, 'overhang_cm': -35.1, 'riser_hit': True}
+B 6 MIXED {'stance_gap_cm': 45.9, 'liftoff_gap_cm': 45.9, 'clear_cm': 1.6, 'overhang_cm': -4.7, 'riser_hit': True} {'stance_gap_cm': 5.1, 'liftoff_gap_cm': 5.3, 'clear_cm': 10.4, 'overhang_cm': None, 'riser_hit': False}
+B 7 BAD {'stance_gap_cm': 33.1, 'liftoff_gap_cm': 33.3, 'clear_cm': 0.8, 'overhang_cm': -1.1, 'riser_hit': False} {'stance_gap_cm': -1.2, 'liftoff_gap_cm': 0.1, 'clear_cm': 4.9, 'overhang_cm': None, 'riser_hit': True}
+B 8 GOOD {'stance_gap_cm': 26.8, 'liftoff_gap_cm': 28.1, 'clear_cm': 1.9, 'overhang_cm': -3.0, 'riser_hit': False} {'stance_gap_cm': 1.1, 'liftoff_gap_cm': 1.1, 'clear_cm': 9.8, 'overhang_cm': None, 'riser_hit': False}
+B 9 BAD {'stance_gap_cm': 29.1, 'liftoff_gap_cm': 29.1, 'clear_cm': 1.7, 'overhang_cm': -2.8, 'riser_hit': False} {'stance_gap_cm': -0.7, 'liftoff_gap_cm': 0.2, 'clear_cm': 3.9, 'overhang_cm': None, 'riser_hit': True}
+B 10 BAD {'stance_gap_cm': 27.3, 'liftoff_gap_cm': 28.2, 'clear_cm': 1.0, 'overhang_cm': -1.5, 'riser_hit': False} {'stance_gap_cm': -0.2, 'liftoff_gap_cm': -0.0, 'clear_cm': 3.3, 'overhang_cm': -15.1, 'riser_hit': True}
+totals {'good': 2, 'mixed': 1, 'bad': 7, 'risers': 10} max_x 26.79 completed True fell False

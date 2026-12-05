@@ -27,8 +27,9 @@ def courses(only=None):
     import ladder_synth as LS
     import train_terrains as T
     out = []
-    for a in ("ours", "nist"):
-        if (data_dir() / a / "route.json").exists():
+    from apparatus import SLOPE_FIXED
+    for a in ("ours", "nist", "ours_v2", "ours_v3", "ours_s"):
+        if (data_dir() / SLOPE_FIXED.get(a, a) / "route.json").exists():
             out.append(("apparatus:" + a, lambda a=a: Apparatus(a)))
     seen = set()
     for step, tests in L.STEPS.items():
@@ -62,7 +63,12 @@ def main():
                 n = max(n, harness.solid_gate(m, app))      # raises on refusal (reported below as an error)
             rows[name] = dict(uncovered_steps=n, fidelity_cells=fb, fidelity_share=round(fs, 5), solid_boxes=nb, stats=app.solid_stats)
             bad += n > 0
-            print("%-44s uncovered %6d  fidelity %6d (%.3f %%)  solid boxes %5d" % (name, n, fb, 100 * fs, nb), flush=True)
+            sg = ""
+            if name.startswith("apparatus:"):                # 2026-12-04 slope gate: physics within 2 cm of the raster on sloped cells
+                ok, r = S.slope_gate(app)
+                rows[name]["slope_gate"] = dict(r, passed=bool(ok)); bad += not ok
+                sg = "  slope %d of %d over 2 cm (%.2f %%) %s" % (r["over"], r["cells"], 100 * r["share"], "PASS" if ok else "REFUSED")
+            print("%-44s uncovered %6d  fidelity %6d (%.3f %%)  solid boxes %5d%s" % (name, n, fb, 100 * fs, nb, sg), flush=True)
         except Exception as e:                       # a course that cannot be built (missing data) is reported, not hidden
             rows[name] = dict(error="%s: %s" % (type(e).__name__, e))
             print("%-44s ERROR %s" % (name, rows[name]["error"][:150]), flush=True)
@@ -71,7 +77,7 @@ def main():
     pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     json.dump(rows, open(a.out, "w"), indent=1, default=float)
     err = sum(1 for r in rows.values() if "error" in r)
-    print("courses %d, with uncovered steps %d, errors %d, %.0f s -> %s" % (len(rows), bad, err, time.time() - t0, a.out))
+    print("courses %d, with uncovered steps or a failed slope gate %d, errors %d, %.0f s -> %s" % (len(rows), bad, err, time.time() - t0, a.out))
     return 1 if bad else 0
 
 

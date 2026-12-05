@@ -41,7 +41,7 @@ TILE = 8.0
 # over their height-field ridges (no collision, outside the depth camera's groups 1/4/5).
 SURFACE = [("hik_slope", "grass"), ("hik_stairs", "concrete"), ("hik_platform", "concrete"), ("hik_gap", "concrete"),
            ("hik_boxes", "concrete"), ("hik_small_boxes", "concrete"), ("hik_rough", "dirt"), ("ext_log", "grass"),
-           ("ext_wedges", "grass"), ("ext_stairs", "concrete"), ("ext_log_corridor", "grass"), ("apparatus", "concrete"),
+           ("ext_wedges", "grass"), ("ext_stairs", "concrete"), ("ext_log_corridor", "grass"), ("apparatus:ours_v2", "plywood"), ("apparatus", "concrete"),
            ("tp:single_beams", "grass"), ("tp:beam_fields", "grass"), ("tp:blocks", "concrete"), ("tp:wedges", "grass"),
            ("tp:tight_spots", "concrete"), ("tp:log_corridors", "grass"), ("tp:homes", "floor"), ("tp:street_front", "asphalt"),
            ("tp:stairs", "concrete"), ("tp:wedge_field", "grass"), ("tp:beam_pile", "grass"), ("tp:loose_debris", "dirt"),
@@ -63,6 +63,12 @@ BEAMS = []                                        # 4x4 centre lines (world xy) 
 CHUNK = 100                                       # height-field piece, cells (2 m at 2 cm)
 PARK_LEVEL = int(os.environ.get("PARK_LEVEL", "4"))
 TP_TYPES = ("single_beams", "beam_fields", "blocks", "wedges", "tight_spots", "log_corridors", "homes", "street_front", "stairs")
+# park_all's apparatus (user, 2026-12-03: "the spiky artifacts from height maps at station 3 are not fixed"): the eval's apparatus
+# ours_v2 (eval/build_ours_v2.py, eval/data/apparatus/ours_v2): its raster holds only walkable surfaces, and its walls, posts,
+# 4x4s, treads and landing are the CAD's own boxes. The old "apparatus:eval" raster (PA_APPARATUS_DIR) kept post / bracket /
+# panel tops under 0.5 m, which eval/solid_course.py turned into grey concrete columns (2-16 cm wide, up to 0.43 m) 0.6-0.9 m
+# from the stations. PARK_ALL_APP=apparatus:eval restores the old one (scene park_all_v1 always has it).
+PARK_ALL_APP = os.environ.get("PARK_ALL_APP", "apparatus:ours_v2")
 PARKS = {
     # the terrain park (default): terrain-park's extended map (extended_v4k, what the policies trained on), all nine types along
     # x in three lanes by level, plus a lane of Hiking's paper types and our apparatus
@@ -76,7 +82,7 @@ PARKS = {
     "park_all": [(0.0, ["tp:%s:2%s" % (t, ":straight" if t == "stairs" else "") for t in TP_TYPES]),
                  (TILE, ["tp:%s:5%s" % (t, ":L" if t == "stairs" else "") for t in TP_TYPES]),
                  (2 * TILE, ["tp:%s:8%s" % (t, ":U" if t == "stairs" else "") for t in TP_TYPES]),
-                 (-TILE, ["hik_slope_up_L2", "hik_stairs_up_L2", "hik_platform_up_L2", "hik_gap_L2", "hik_boxes_L2", "hik_rough_L2", "hik_stairs_down_L2", "apparatus:eval"]),
+                 (-TILE, ["hik_slope_up_L2", "hik_stairs_up_L2", "hik_platform_up_L2", "hik_gap_L2", "hik_boxes_L2", "hik_rough_L2", "hik_stairs_down_L2", PARK_ALL_APP]),
                  (3 * TILE, ["tp:stepping_stones:%d:%s" % (PARK_LEVEL, k) for k in ("pillar_grid", "scattered", "planks", "footprints", "winding_climb")]
                             + ["tp:nosed_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("over_and_down", "up_to_deck", "open_side")] + ["tp:wedge_field:%d" % PARK_LEVEL, "tp:beam_pile:%d" % PARK_LEVEL]),
                  (4 * TILE, ["tp:real_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("stairwell", "grand_flare", "curved_base", "rough_concrete", "bleachers", "trail_timber", "roof_seams", "code_good", "steep_bad", "open_riser_deck")]),
@@ -110,6 +116,10 @@ PARKS = {
                     (TILE, ["hik_boxes_L2", "hik_small_boxes_L2", "hik_rough_L2", "hik_stairs_down_L2"]),
                     (-TILE, ["ext_log_single", "ext_wedges", "ext_stairs_up", "apparatus:eval"])],
 }
+# every park's apparatus is PARK_ALL_APP (default ours_v2); park_all_v1 keeps the old one, park_all_v2 always has ours_v2
+PARKS = {k: [(y, [(PARK_ALL_APP if n == "apparatus:eval" else n) for n in t]) for y, t in v] for k, v in PARKS.items()}
+PARKS["park_all_v2"] = [(y, [("apparatus:ours_v2" if n == PARK_ALL_APP else n) for n in t]) for y, t in PARKS["park_all"]]
+PARKS["park_all_v1"] = [(y, [("apparatus:eval" if n == PARK_ALL_APP else n) for n in t]) for y, t in PARKS["park_all"]]
 APPARATUS_OPEN = {"start_gate": math.pi / 2, "side_gate": math.pi / 2, "door_leaf": math.pi / 2}   # hinge -> drawn angle
 APPARATUS = []                                    # world shifts of pasted apparatus tiles
 # One apparatus model per scene, never both stacked (user, 2026-11-17: "It's ok to have either map, just don't have both
@@ -324,7 +334,9 @@ def solid_eval_course(crs):
         if b.get("label") == "beam":
             out.vis.append(dict(b, label="beam", mat="wood", noflat=True))
         else:
-            out.boxes.append(dict(b, mat="hidden" if cad else label_material(b.get("label", "")) if b.get("label") not in ("riser", "cell", "solid") else "concrete"))
+            # ours_v2: its deck-level solids (treads, landing, 4x4s, low station parts, raster risers) are the plywood deck's
+            out.boxes.append(dict(b, mat="hidden" if cad else "plywood" if getattr(crs, "name", "") == "ours_v2"
+                                  else label_material(b.get("label", "")) if b.get("label") not in ("riser", "cell", "solid") else "concrete"))
     r = dict(getattr(crs, "route", None) or {})
     r["beam_lines"] = []                                   # now boxes: solidify_beams must not draw / flatten them again
     out.route = r
@@ -337,7 +349,18 @@ def _course(name):
         return TPTile(parts[1], int(parts[2]), parts[3] if len(parts) > 3 else None)
     if name.startswith("apparatus:"):
         from apparatus import Apparatus
-        return Apparatus(name.split(":", 1)[1])
+        nm = name.split(":", 1)[1]
+        if nm == "ours_v2":                 # the eval's official-CAD apparatus: from eval/data/apparatus (APP_V2_DIR overrides)
+            keep = os.environ.get("PA_APPARATUS_DIR")
+            os.environ["PA_APPARATUS_DIR"] = os.environ.get("APP_V2_DIR", str(HERE.parents[2] / "eval" / "data" / "apparatus"))
+            try:
+                return Apparatus(nm)
+            finally:
+                if keep is None:
+                    os.environ.pop("PA_APPARATUS_DIR")
+                else:
+                    os.environ["PA_APPARATUS_DIR"] = keep
+        return Apparatus(nm)
     import train_terrains as T
     if name.startswith("hik_"):
         t, k = name[4:].rsplit("_L", 1)
@@ -558,6 +581,8 @@ def add_surfaces(spec, out):
     for i, kind in enumerate(("grass", "concrete", "dirt", "wood", "plaster", "asphalt", "floor", "brick", "stone", "plant")):
         make_texture(kind, tex / (kind + ".png"), seed=i)
     src = pathlib.Path(os.environ.get("PA_APPARATUS_DIR", "")) / "cad" / "fusion" / "textures"
+    if not (src / "plywood.png").exists() and os.environ.get("PA_TERRAIN_V4K"):   # the CAD export has none: terrain-park's own
+        src = pathlib.Path(os.environ["PA_TERRAIN_V4K"]).parents[1] / "apparatus" / "ours" / "cad" / "fusion" / "textures"
     spec.add_material(name="hidden", rgba=[0, 0, 0, 0])      # collision walls the apparatus CAD model draws
     for name, rgba in dict(paving=[0.70, 0.68, 0.64, 1], car=[0.62, 0.08, 0.08, 1], rubber=[0.08, 0.08, 0.08, 1],
                            metal=[0.55, 0.57, 0.60, 1]).items():
@@ -712,6 +737,11 @@ def _reg(b, geom, quat):
 
 
 def build(scene, out: pathlib.Path):
+    global APPARATUS_MODEL
+    if scene in PARKS and any(n == "apparatus:ours_v2" for _, t in PARKS[scene] for n in t) and APPARATUS_MODEL == "cad":
+        # the CAD export (models/acp_depth/runs/park_app) is the old apparatus, not ours_v2: one apparatus model per scene
+        print("  apparatus ours_v2: APPARATUS_MODEL cad -> eval (its CAD boxes are physics and drawing)")
+        APPARATUS_MODEL = "eval"
     out.mkdir(parents=True, exist_ok=True)
     rd = X.robot_dir()
     spec = mujoco.MjSpec.from_file(str(rd / "mjcf" / "x2_ultra.xml"))
@@ -775,6 +805,8 @@ def build(scene, out: pathlib.Path):
                 cx_, cy_ = x0 + (i0 + (sx - 1) / 2) * res, y0 + (j0 + (sy - 1) / 2) * res
                 if fa is None:
                     mat = surface_at(info, scene, cx_, cy_)
+                    if mat == "plywood" and float((sub > 0.07).mean()) < 0.5:
+                        mat = "concrete"        # ours_v2's tile: plywood on the deck pieces only, the floor around stays concrete
                 elif "driveway" in fa[0]["course"]:
                     mat = fa[1][1] if abs(cy_ - fa[0]["lane_y"]) < 1.5 and float(sub.max()) > 0.01 else fa[1][0]
                 else:

@@ -3,7 +3,7 @@
 1. Torso IMU in the body frame: the bridge's torso gyro comes from mj_objectVelocity(mjOBJ_BODY, local), the body's inertial
    frame (rotated on the X2); the real IMU and the Hiking adapter use the body frame (mjOBJ_XBODY). Local-frame calls are
    redirected to XBODY; world-frame calls are untouched.
-2. Robot reset (sim only; the bridge has none, its scene_reset moves scene objects): a UDP datagram "reset" on 127.0.0.1:5691
+2. Robot reset (sim only; the bridge has none, its scene_reset moves scene objects): a UDP datagram "reset" on <public-ip>:5691
    stands the robot up in its --init-pose where it fell (user: "reset only where it falls, or at least some flat terrain near
    that place"): same heading, on the nearest flat patch within 2.5 m (0.5 m square, floor within 1 cm, nothing taller),
    at rest, physics frozen until the next deploy command, as at start. The deploy node sends it after it has stopped
@@ -41,7 +41,7 @@ if _spawn:
 
 def _listen():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.bind(("127.0.0.1", RESET_PORT))
+    s.bind(("<public-ip>", RESET_PORT))
     while True:
         msg = s.recv(128).strip()
         if msg == b"reset":
@@ -304,13 +304,16 @@ class _Recorder:
 
     def _new(self):
         return dict(t=np.zeros(self.N), qpos=np.zeros((self.N, self.nq), np.float32), qvel=np.zeros((self.N, self.nv), np.float32),
-                    c=np.zeros((self.N, 6), bool))          # c: floor L R, face L R, top L R
+                    c=np.zeros((self.N, 6), bool),          # c: floor L R, face L R, top L R
+                    fb=np.zeros((self.N, 2), np.float32),   # 2026-12-04 beam-bump study: normal force foot-on-4x4 (N), L R
+                    ob=np.full(self.N, -1, np.int16), fo=np.zeros(self.N, np.float32))   # other robot body on a 4x4 (id, N)
 
     def _writer(self):
         while True:
             n, b, k = self.q.get()
             np.savez(os.path.join(self.dir, "sim_record_%04d.npz" % n), t=b["t"][:k], qpos=b["qpos"][:k], qvel=b["qvel"][:k],
-                     c_floor=b["c"][:k, 0:2], c_face=b["c"][:k, 2:4], c_top=b["c"][:k, 4:6])
+                     c_floor=b["c"][:k, 0:2], c_face=b["c"][:k, 2:4], c_top=b["c"][:k, 4:6],
+                     f_beam=b["fb"][:k], other_body=b["ob"][:k], other_force=b["fo"][:k])
 
     def close(self):
         if self.on and self.k:
@@ -323,12 +326,20 @@ class _Recorder:
         b, k = self.buf, self.k
         b["t"][k] = d.time; b["qpos"][k] = d.qpos; b["qvel"][k] = d.qvel
         row = b["c"][k]; row[:] = False
+        b["fb"][k] = 0.0; b["ob"][k] = -1; b["fo"][k] = 0.0
+        f6 = np.zeros(6)
         for j in range(d.ncon):
             c = d.contact[j]
             g1, g2 = int(c.geom1), int(c.geom2)
             f = g1 if g1 in self.fg else (g2 if g2 in self.fg else -1)
             if f < 0:
+                if g1 in self.beam or g2 in self.beam:            # a shin / knee / hand on a 4x4
+                    mujoco.mj_contactForce(m, d, j, f6)
+                    if abs(f6[0]) >= b["fo"][k]:
+                        b["ob"][k] = int(m.geom_bodyid[g2 if g1 in self.beam else g1]); b["fo"][k] = abs(f6[0])
                 continue
+            if (g2 if f == g1 else g1) in self.beam:
+                mujoco.mj_contactForce(m, d, j, f6); b["fb"][k, self.fg[f]] += abs(f6[0])
             o, i = (g2 if f == g1 else g1), self.fg[f]
             if o in self.beam:
                 if o not in self.top:
@@ -342,8 +353,60 @@ class _Recorder:
             self.buf, self.k = self._new(), 0
 
 
+class _Lag:
+    """SIM ONLY, default off (2026-12-04 beam-bump study). SIM_ACT_LAG_MS: every joint command acts this much later (the real
+    X2's command-to-motion lag, FINDINGS X6). SIM_LATE_STEP_P: this share of commands acts one 20 ms control tick later still."""
+
+    def __init__(self):
+        self.lag = float(os.environ.get("SIM_ACT_LAG_MS", "0")) / 1e3
+        self.p = float(os.environ.get("SIM_LATE_STEP_P", "0"))
+        self.on = self.lag > 0 or self.p > 0
+        self.rng = np.random.default_rng(int(os.environ.get("SIM_LATE_STEP_SEED", "0")))
+        import collections
+        self.q = collections.deque(); self.last = None; self.cur = None; self.n = 0; self.late = 0
+        if self.on:
+            print("[bridge_run] SIM ONLY: joint commands delayed %.0f ms, %.0f %% of them one tick (20 ms) more" % (self.lag * 1e3, self.p * 100), flush=True)
+
+    def swap_in(self, br):
+        t = br.mj_data.time
+        with br.cmd_lock:
+            tp, tv = br._target_pos, br._target_vel
+            if self.last is None or not np.array_equal(tp, self.last):
+                self.last = tp.copy(); self.n += 1
+                k = int(t / 0.02)                                 # one draw per 20 ms control tick (the relay repeats at 500 Hz)
+                if k != getattr(self, "tick", None):
+                    self.tick = k; self.tick_late = self.rng.random() < self.p; self.late += self.tick_late
+                late = self.tick_late
+                self.q.append((t + self.lag + (0.02 if late else 0.0), tp.copy(), tv.copy()))
+                if self.cur is None:
+                    self.cur = (tp.copy(), tv.copy())
+            while self.q and self.q[0][0] <= t:
+                _, a, b_ = self.q.popleft(); self.cur = (a, b_)
+            self.true = (tp.copy(), tv.copy())
+            br._target_pos[:] = self.cur[0]; br._target_vel[:] = self.cur[1]
+
+    def swap_out(self, br):
+        with br.cmd_lock:
+            same = br._target_pos == self.cur[0]                  # joints no new command wrote meanwhile
+            br._target_pos[same] = self.true[0][same]; br._target_vel[same] = self.true[1][same]
+
+
 def _patch(cls):
     band = cls._apply_elastic_band
+    pd = cls._apply_pd
+
+    def pd_lagged(self):
+        if not hasattr(self, "_lagm"):
+            self._lagm = _Lag()
+        if not self._lagm.on:
+            return pd(self)
+        self._lagm.swap_in(self)
+        try:
+            return pd(self)
+        finally:
+            self._lagm.swap_out(self)
+
+    cls._apply_pd = pd_lagged
 
     def band_and_strikes(self):
         band(self)                         # writes the band link's xfrc_applied (not a foot); then the strike holds on the feet

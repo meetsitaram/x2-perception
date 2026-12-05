@@ -204,10 +204,121 @@ def _trim_riser(b, g, x0, y0, res, st):
     return b
 
 
-def solidify(grid, x0, y0, res, boxes=(), prims=(), beams=(), stats=None):
+# ---- slope-following riser tops (2026-12-04, course version ours_v3) -----------------------------------------------------------
+SLOPE_TOL, SLOPE_KEEP, SLOPE_PIECE = 0.02, 0.01, 0.03    # gate tolerance; a riser top this far over the source is rebuilt; piece size
+SLOPE_LO, SLOPE_HI, SLOPE_SHARE = 5.0, 40.0, 0.01         # sloped walkable cells (deg); share of them allowed over SLOPE_TOL (edges)
+SLOPE_TOPS_VERSION = "slope_tops v1 2026-12-04"
+
+
+def _slope_tops(new, src, x0, y0, res, st):
+    """riser boxes whose top stands over the source surface on the upper side (a flat or edge-tilted top under a ramp face: up to
+    16 cm x tan 15 deg = 4.3 cm, docs/findings/RENDER_REVIEW_C_APP_20261203.md) are cut into pieces of SLOPE_PIECE along the edge
+    (and across it, if the excess changes across) and each piece's top is lowered to the source surface under it (by its least excess, so never under a source cell).
+    Footprints, rotations and bottoms are unchanged, so the solid audit, the riser reach and the faces are as before."""
+    nx, ny = src.shape
+    xs = x0 + res * np.arange(nx); ys = y0 + res * np.arange(ny)
+    out = []
+    for b in new:
+        if b.get("label") != "riser":
+            out.append(b); continue
+        c = np.asarray(b["center"], float); hh = np.asarray(b["half"], float); R = quat_R(b["quat"])
+        if abs(R[2, 1]) > 1e-6 or R[2, 2] < 0.5 or hh[1] < 0.04:      # depth axis must be horizontal; narrow strips have no upper side
+            out.append(b); continue
+        e = np.abs(R[:2, :]) @ hh + 0.08
+        si = np.nonzero(np.abs(xs - c[0]) <= e[0])[0]; sj = np.nonzero(np.abs(ys - c[1]) <= e[1])[0]
+        if not len(si) or not len(sj):
+            out.append(b); continue
+        X, Y = xs[si], ys[sj]; S = src[np.ix_(si, sj)]
+        n2 = R[:2, 1] / np.linalg.norm(R[:2, 1]); u2 = R[:2, 0] / max(np.linalg.norm(R[:2, 0]), 1e-9)
+        yl = (X[:, None] - c[0]) * n2[0] + (Y[None] - c[1]) * n2[1]; sl = (X[:, None] - c[0]) * u2[0] + (Y[None] - c[1]) * u2[1]
+        hu = hh[0] * np.linalg.norm(R[:2, 0])
+        band = lambda lo, hi: S[(yl > lo) & (yl < hi) & (np.abs(sl) < hu)]
+        a_, b_ = band(hh[1], hh[1] + 0.06), band(-hh[1] - 0.06, -hh[1])
+        if not a_.size or not b_.size or abs(a_.mean() - b_.mean()) < 0.02:
+            out.append(b); continue
+        sgn = 1.0 if a_.mean() < b_.mean() else -1.0            # the lower side is at sgn * +y
+        tt = hh[1] - sgn * yl                                     # distance into the upper side from the outer face
+        top = top_surface(X, Y, [(c, hh, R)])
+        ok = np.isfinite(top) & (tt >= 0.03)
+        if not ok.any():
+            out.append(b); continue
+        ex = np.where(ok, top - S, np.nan)
+        if np.nanmax(ex) <= SLOPE_KEEP:
+            out.append(b); continue
+        kx = max(1, int(math.ceil(2 * hu / SLOPE_PIECE)))
+        ky = max(1, int(math.ceil(2 * hh[1] / SLOPE_PIECE)))
+        bands = [np.nanmedian(ex[ok & (tt >= 2 * hh[1] * k / ky) & (tt < 2 * hh[1] * (k + 1) / ky)]) for k in range(ky)
+                 if (ok & (tt >= 2 * hh[1] * k / ky) & (tt < 2 * hh[1] * (k + 1) / ky)).any()]
+        if len(bands) < 2 or max(bands) - min(bands) <= SLOPE_KEEP:
+            ky = 1
+        low = np.full((kx, ky), np.nan); subs = {}
+        for i in range(kx):
+            for j in range(ky):
+                cl = np.array([-hh[0] + 2 * hh[0] * (i + 0.5) / kx, -hh[1] + 2 * hh[1] * (j + 0.5) / ky, 0.0])
+                sc_, sh_ = c + R @ cl, np.array([hh[0] / kx, hh[1] / ky, hh[2]])
+                subs[i, j] = (sc_, sh_)
+                m = np.isfinite(top_surface(X, Y, [(sc_, sh_, R)])) & ok
+                if m.any():
+                    low[i, j] = max(float(np.nanmin(ex[m])), 0.0)   # the least excess: never under a source cell (no hole where a
+                    #                                                 piece straddles two surfaces; the median dug 8-10 cm there)
+        have = np.argwhere(np.isfinite(low))
+        if not len(have):
+            out.append(b); continue
+        for i in range(kx):
+            for j in range(ky):
+                if not np.isfinite(low[i, j]):                   # a piece with no upper cell of its own (the outer 3 cm): its neighbour's
+                    k = have[np.argmin(np.abs(have[:, 0] - i) * 10 + np.abs(have[:, 1] - j))]
+                    low[i, j] = low[k[0], k[1]]
+                sc_, sh_ = subs[i, j]
+                dz = low[i, j] * R[2, 2] / 2                     # vertical lowering -> along the box's own up axis
+                if sh_[2] - dz < 2e-3:
+                    continue                                      # nothing left of it above its bottom
+                out.append(dict(b, center=(sc_ - R[:, 2] * dz).tolist(), half=[float(sh_[0]), float(sh_[1]), float(sh_[2] - dz)]))
+        st["risers rebuilt to follow a slope"] = st.get("risers rebuilt to follow a slope", 0) + 1
+    return out
+
+
+def slope_report(app, lo=SLOPE_LO, hi=SLOPE_HI, tol=SLOPE_TOL, walk_top=None):
+    """sloped walkable cells of the course's source raster (slope lo..hi deg, eroded one cell so only face interiors count, and not
+    under a wall box) and how many of them have |physics - source| > tol, physics = max(physics raster, solid box tops with their
+    full rotation). -> dict(cells, over, share, max_over, max_under)"""
+    from scipy.ndimage import binary_erosion
+    ensure(app)
+    src = np.asarray(app.grid, float)
+    xs = app.x0 + app.res * np.arange(src.shape[0]); ys = app.y0 + app.res * np.arange(src.shape[1])
+    gx, gy = np.gradient(src, app.res); sl = np.degrees(np.arctan(np.hypot(gx, gy)))
+    m = binary_erosion((sl > lo) & (sl < hi), iterations=1)
+    walls = box_list([b for b in app.boxes if not b.get("mass")])
+    if walls:
+        m &= ~cover(xs, ys, walls, 0.0)
+    prims = getattr(app, "src_prims", None) or []               # CAD solids (4x4s, treads, station parts) stand on the raster: not slope
+    if prims:
+        m &= ~cover(xs, ys, box_list(prims), 0.0)
+    if getattr(app, "dir", None) is not None and pathlib.Path(app.dir).name == "ours":
+        import phys_floor as PF                                   # the brace wedge the physics removes on purpose (ensure())
+        for bx0, bx1, by0, by1 in PF.BRACE_FIX:
+            m &= ~((xs[:, None] >= bx0 - 0.04) & (xs[:, None] <= bx1 + 0.04) & (ys[None] >= by0 - 0.04) & (ys[None] <= by1 + 0.04))
+    if walk_top is not None:
+        m &= src < walk_top
+    built = np.maximum(np.asarray(app.phys_grid, float), top_surface(xs, ys, box_list(app.solid_boxes)))
+    d = (built - src)[m]
+    over = int((np.abs(d) > tol).sum())
+    return dict(cells=int(m.sum()), over=over, share=(over / max(int(m.sum()), 1)), above=int((d > tol).sum()), below=int((d < -tol).sum()),
+                max_over=float(d.max()) if d.size else 0.0, max_under=float(-d.min()) if d.size else 0.0, tol=tol)
+
+
+def slope_gate(app, share=SLOPE_SHARE):
+    """(passes, report): at most `share` of the sloped walkable cells more than SLOPE_TOL from the source (the edge share)"""
+    r = slope_report(app)
+    return r["share"] <= share, r
+
+
+def solidify(grid, x0, y0, res, boxes=(), prims=(), beams=(), stats=None, slope_tops=False):
     """grid [ix, iy] (cell i at x0 + res i), boxes: collision boxes already there (dicts; kept, they hide faces), prims: source
     primitives drawn in the raster [(c, half, quat)] or dicts (+ label), beams: 4x4 centre lines drawn in the raster.
-    -> (physics grid, new boxes [dict center, half, quat, label]) ; every new box keeps its full rotation"""
+    -> (physics grid, new boxes [dict center, half, quat, label]) ; every new box keeps its full rotation.
+    slope_tops (default off = the build of 2026-11-30, unchanged for existing callers): riser tops follow a sloped upper surface
+    (_slope_tops; eval course ours_v3, 2026-12-04)."""
     st = stats if stats is not None else {}
     g = np.asarray(grid, float).copy()
     nx, ny = g.shape
@@ -237,6 +348,8 @@ def solidify(grid, x0, y0, res, boxes=(), prims=(), beams=(), stats=None):
         for c, hh, q in rp:
             b = dict(center=[c[0] + ox, c[1] + oy, c[2]], half=list(hh), quat=list(q), label="riser")
             new.append(_trim_riser(b, g_src, x0, y0, res, st))
+    if slope_tops:
+        new = _slope_tops(new, np.asarray(grid, float), x0, y0, res, st)
     # last resort: a face still outside every solid gets a box over its upper cell (the ramp to the lower cell inside it)
     allb = box_list([b for b in list(boxes) if not b.get("mass")] + new)
     fx, fy = uncovered_faces(g, x0, y0, res, allb)
@@ -262,6 +375,8 @@ def _key(app):
     h.update(json.dumps([[list(map(float, p["center"])), list(map(float, p["half"])), list(map(float, p["quat"]))] for p in (getattr(app, "src_prims", None) or [])]).encode())
     for f in (SP.__file__, __file__):
         h.update(pathlib.Path(f).read_bytes())
+    if getattr(app, "slope_tops", False):
+        h.update(SLOPE_TOPS_VERSION.encode())
     return h.hexdigest()[:20]
 
 
@@ -279,7 +394,8 @@ def ensure(app):
     if app is None or getattr(app, "phys_grid", None) is not None:
         return app
     k = _key(app)
-    p = CACHE / ("%s.npz" % k)
+    slope = bool(getattr(app, "slope_tops", False))            # Apparatus("ours_v3"): riser tops follow slopes; its own cache folder
+    p = (CACHE / "slope_tops" if slope else CACHE) / ("%s.npz" % k)
     if p.exists():
         z = np.load(p)
         app.phys_grid = z["grid"]; app.solid_boxes = json.loads(str(z["boxes"])); app.solid_stats = json.loads(str(z["stats"]))
@@ -296,9 +412,10 @@ def ensure(app):
             if mk.any():
                 src[mk] = PF._ring_median(src, mk, XX, YY, bx0, bx1, by0, by1)
                 st["brace wedge cells set to the floor"] = int(mk.sum())
-    g, new = solidify(src, app.x0, app.y0, app.res, app.boxes, getattr(app, "src_prims", None) or [], _beams_of(app), st)
+    g, new = solidify(src, app.x0, app.y0, app.res, app.boxes, getattr(app, "src_prims", None) or [], _beams_of(app), st,
+                      slope_tops=slope)
     app.phys_grid, app.solid_boxes, app.solid_stats = g, new, st
-    CACHE.mkdir(parents=True, exist_ok=True)
+    p.parent.mkdir(parents=True, exist_ok=True)
     tmp = str(p) + ".tmp%d_%s.npz" % (os.getpid(), os.urandom(4).hex())      # containers share pid 1
     np.savez_compressed(tmp, grid=g, boxes=json.dumps(new), stats=json.dumps(st, default=float))
     os.replace(tmp, p)

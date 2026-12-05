@@ -145,7 +145,7 @@ go)
 _go)
   SL=$F/switch_$TG.log; s() { echo "$(date -u +%FT%TZ) $*" | $U tee -a "$SL"; }
   # verify every edit before stopping anything
-  [ -f "$H2" ] && (cd "$C2" && $U sha256sum --quiet -c <(head -n -1 "$H2")) > /dev/null 2>&1 || { s "code_pqv2 does not match $H2: no switch"; exit 1; }
+  [ -f "$H2" ] && (cd "$C2" && head -n -1 "$H2" | sha256sum --quiet -c -) > /dev/null 2>&1 || { s "code_pqv2 does not match $H2: no switch"; exit 1; }
   nd=$(diff <($U grep -v '^#' "$FL0") <($U grep -v '^#' "$FL2") | grep -c '^[<>]'); [ "$nd" = "$NDIFF" ] || { s "flags_pqv2.env changed ($nd diff lines vs flags_df.env, expected $NDIFF): no switch"; exit 1; }
   [ -f "$CFG2" ] && $U grep -q "$(cut -d' ' -f3 $P/data_choice.txt | cut -d= -f2)" "$CFG2" || { s "cfg $CFG2 missing or not the prepared data: no switch"; exit 1; }
   grep -q "ACP_POOL_QV2=1" "$FL2" || { s "flags_pqv2.env lacks the switches: no switch"; exit 1; }
@@ -181,7 +181,7 @@ _go)
 startnow)  # the fine-tune is already stopped (coordinator unit acp-ft1-stop29500, user 2026-12-01): verify, keep the fallback, start now
   SL=$F/switch_$TG.log; s() { echo "$(date -u +%FT%TZ) $*" | $U tee -a "$SL"; }
   [ -f "$F/$MK" ] || { s "not prepared ($F/$MK missing): no start"; exit 1; }
-  (cd "$C2" && $U sha256sum --quiet -c <(head -n -1 "$H2")) > /dev/null 2>&1 || { s "code_pqv2 does not match $H2: no start"; exit 1; }
+  (cd "$C2" && head -n -1 "$H2" | sha256sum --quiet -c -) > /dev/null 2>&1 || { s "code_pqv2 does not match $H2: no start"; exit 1; }
   nd=$(diff <($U grep -v '^#' "$FL0") <($U grep -v '^#' "$FL2") | grep -c '^[<>]'); [ "$nd" = "$NDIFF" ] || { s "flags_pqv2.env: $nd diff lines vs flags_df.env, expected $NDIFF: no start"; exit 1; }
   systemctl is-active --quiet acp-s3_ft1 && { s "acp-s3_ft1 is still running: no start"; exit 1; }
   nvidia-smi --query-compute-apps=pid --format=csv,noheader | grep -q . && { s "a GPU is busy: no start"; exit 1; }

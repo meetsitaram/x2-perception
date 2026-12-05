@@ -103,7 +103,7 @@ def _tile(ttype, tile_id):
     return meta[0], np.load(D / (ttype + ".npz"), allow_pickle=False)
 
 
-def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, back=False, via=None, scan_boxes=False):
+def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, back=False, via=None, scan_boxes=False, override=None):
     """A course on one tile of the export: its route `route`, optionally cut `upto` metres after the start. `via`: {export
     waypoint index: [(x, y), ...]} replaces that route point by these (a detour). `scan_boxes`: the height scan sees every
     physics box that stands on the floor (the walk raster used for the physics leaves them out)."""
@@ -226,6 +226,16 @@ def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, bac
                    if k in turn_wp else
                    wp(float(p[0]), float(p[1]), hold=(1.0 if k in (len(way) - 1, far_wp) else 0.0),
                       name=("far end: stand 1 s, then turn back" if k == far_wp else None)) for k, p in enumerate(way)], name, extra)   # ends at a station
+    if override:      # a fixed waypoint list (eval/tools/station_audit.py --fix: stations moved off the slopes edge-blend band / > 20 deg)
+        course.waypoints = [dict(w, section=course.sections[0]) for w in override["waypoints"]]
+        extra["station_fix"] = override.get("fix")
+        if override.get("spawn"):     # 2026-12-05 (eval monitor): a training goal route replayed on its eval tile starts at its own spawn [x, y, yaw deg]
+            course.spawn = [float(v) for v in override["spawn"]]
+        # 2026-12-05: the beams the walk must step over follow the override's own path (they came from route `route`'s polyline;
+        # a replayed training route on the same tile was scored "went round a 4x4" for beams only route 0 crosses)
+        Q = [course.spawn[:2]] + [[w["x"], w["y"]] for w in override["waypoints"]]
+        extra["beams"][:] = [dict(name=b["name"], a=b["a"], b=b["b"]) for b in beam_lines
+                             if any(_seg_cross(p, q, b["a"], b["b"]) is not None for p, q in zip(Q[:-1], Q[1:]))] if t.get("cross_rule") is not False else []
     if scan_boxes:
         add_scan_raster(course)
     if t.get("scan_top") and "height_top" in z.files:          # boards over the stair body (terrain-park nosed_stairs): the scan reads their tops

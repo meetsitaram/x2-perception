@@ -186,8 +186,8 @@ def render(run: pathlib.Path, seed: int, view: str, track: str, t0=None, t1=None
             else:
                 cam.distance = float(os.environ.get("RENDER_CHASE_DIST", "3.2"))      # wider / higher: shows a staircase's shape
                 cam.elevation = float(os.environ.get("RENDER_CHASE_ELEV", "-22"))
-                cam.lookat[:] = [lk[0], lk[1], lk[2] - 0.20]
-                cam.azimuth = math.degrees(yaw_s) + 35.0             # behind and to the right
+                cam.lookat[:] = [lk[0], lk[1], lk[2] + float(os.environ.get("RENDER_CHASE_LZ", "-0.20"))]
+                cam.azimuth = math.degrees(yaw_s) + float(os.environ.get("RENDER_CHASE_AZ", "35"))   # 35: behind and to the right; 180: front; 90: right side (opt-in)
         ren.update_scene(d, cam, opt)
         if dressed is not None:                                 # dressed walls: see-through (chase) or not drawn (legs), as the boxes
             for i in range(ren.scene.ngeom):

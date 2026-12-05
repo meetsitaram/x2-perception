@@ -31,17 +31,33 @@ def quat_mat(q):
                      [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
 
 
+SLOPE_FIXED = {"ours_v3": "ours_v2", "ours_s": "ours"}      # fixed course name -> its data folder
+
+
 class Apparatus:
     def __init__(self, name: str):
         self.name = name
-        self.dir = data_dir() / name
-        self.route = json.load(open(self.dir / "route.json"))
+        # 2026-12-04 course versions: "ours_v3" = the ours_v2 data (CAD raster, walls, solids, routes) with riser / solid tops that
+        # follow sloped surfaces (eval/solid_course.py slope_tops); "ours_s" = the same for the old apparatus "ours". The old names
+        # keep the old build (flat-topped risers that stand up to 3.7 cm out of the 15 deg ramp faces) so old results can be re-run.
+        self.slope_tops = name in SLOPE_FIXED
+        self.course_version = ("%s = %s data + slope-following riser tops (2026-12-04)" % (name, SLOPE_FIXED[name])) if self.slope_tops \
+            else "%s (solid build of 2026-11-30; flat-topped risers on ramp faces)" % name
+        self.dir = data_dir() / SLOPE_FIXED.get(name, name)
+        # APP_ROUTE picks another route file of the same apparatus (route_v2.json of ours, user 2026-12-01; eval/route_v2.py);
+        # default route.json. A route file without the apparatus's other keys (raster, walls, beams, door) is not valid.
+        self.route_file = os.environ.get("APP_ROUTE", "route.json") if name in ("ours", "ours_v2", "ours_v3", "ours_s") else "route.json"
+        self.route = json.load(open(self.dir / self.route_file))
         z = np.load(self.dir / self.route["raster"])
         self.grid = np.asarray(z["grid"], np.float64)            # [ix, iy]
         self.x0, self.y0, self.res = float(z["x0"]), float(z["y0"]), float(z["res"])
         self.nx, self.ny = self.grid.shape
         self.floor = float(self.route.get("floor", 0.0))
         self.boxes = json.load(open(self.dir / self.route["walls"]))["boxes"]
+        # optional terrain solids from the CAD (ours_v2: 4x4s, stair treads, landing, low station parts; eval/build_ours_v2.py):
+        # eval/solid_course.py takes them as source primitives (exact boxes, footprint cut from the physics raster) instead of
+        # fitting riser boxes to the raster there. Courses without the key are unchanged.
+        self.src_prims = json.load(open(self.dir / self.route["solids"]))["boxes"] if self.route.get("solids") else None
         self.waypoints = self.route["waypoints"]
         self.sections = self.route["sections"]
         self.spawn = self.route["spawn"]                         # x, y (m), yaw (deg)

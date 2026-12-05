@@ -127,7 +127,7 @@ means as per-window values; counters that count candidates replacing candidates.
 
 ## 6. Where to run
 
-- Single node "acp" (1x RTX PRO 6000): `bash agentic/scripts/node_addr.sh acp`, login robogym, no sudo needed for files under
+- Single node "acp" (1x RTX PRO 6000): `bash agentic/scripts/node_addr.sh acp`, login NODE_USER, no sudo needed for files under
   `$T/runs`. Python `~/acp_env`. Template launcher: `$T/runs/pqv3_1gpu/run.sh` (12,000 envs, goal families = the two 4x4 families
   and the five stair families, from a checkpoint, planner archive empty) and `export_watch.sh` (exports deploy pairs).
 - 8-GPU node "acp8": stopped by the user on 2026-12-01 ~23:42 UTC. If restarted, its address changes: `agentic/scripts/set_node_ip.sh
@@ -144,7 +144,7 @@ share 0.2, data v5z (`cfg/ft_s3_df.json`).
 ## 7. Desktop tooling to repoint
 
 These desktop services still poll acp8 and idle while it is off: `eval-ft1-watch` (scorer, `eval/out/ft1_watch/watch4.sh`; pinned
-solid code via `ACP_TOOLS_DIR`), `acp-tb-ft1-sync` and `acp-tb-ft1-tail` (TensorBoard runs; links page http://192.168.1.222:6007/,
+solid code via `ACP_TOOLS_DIR`), `acp-tb-ft1-sync` and `acp-tb-ft1-tail` (TensorBoard runs; links page http://<lan-ip>:6007/,
 generator `models/acp/code/ops/tb/tb_links.py`). For a single-node run, point them at the new run dir and exported pairs.
 
 ## 8. State and history

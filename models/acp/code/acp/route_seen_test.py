@@ -6,7 +6,8 @@
    patch: the exact height at the point's cell centre, with the crack fill computed from the exact heights at the 4 neighbour centres
    and half a cell either side, max with the boxes at the point itself, as Terrain.height reads a raster; outside the patch: the global raster + boxes).
 2. key off: Terrain.height and the zone heights are bit-identical to the committed terrain.py (HEAD) on the same inputs.
-3. --speed: height call time at 12,000 envs x 187 points with and without patches (all goal tiles).
+3. zones (acp/zones.py) bilinear heights read the patches (test_zones).
+4. --speed: height call time at 12,000 envs x 187 points with and without patches (all goal tiles).
 """
 import argparse, importlib.util, os, subprocess, sys, tempfile, time
 import json
@@ -118,6 +119,48 @@ def test_bit_identical(gt, SC, seed=1):
     return ok
 
 
+def test_zones(gt, SC, PH, seed=2):
+    """acp/zones.py Zones._height with patches: (a) patches holding the global raster's own values give exactly the old (no patch)
+    result; (b) with the real patches, at cell centres the bilinear height is max(boxes, the patch cell) = Terrain.height."""
+    from acp.zones import Zones
+    dev = A.DEV
+    rng = np.random.default_rng(seed)
+    sub = [gt["tiles"][k] for k in rng.choice(len(gt["tiles"]), 60, replace=False)]
+    TG, flat = A.global_patches(sub, gt.get("tile_walls", {}), PH, SC, 373)
+    Z = Zones.__new__(Zones); Z.env = type("E", (), {"terrain": TG})()
+    P = TG.patch
+    c = torch.as_tensor(rng.integers(0, len(sub), 2000), device=dev)
+    i0, j0, nx, ny = (P[k][c].float() for k in ("i0", "j0", "nx", "ny"))
+    x0, y0, res = PH[:3]
+    fi = i0[:, None] - 5 + torch.rand(2000, 50, device=dev) * (nx[:, None] + 10)       # inside and around the patches
+    fj = j0[:, None] - 5 + torch.rand(2000, 50, device=dev) * (ny[:, None] + 10)
+    wx, wy = x0 + fi * res, y0 + fj * res
+    # (a) patches = the global raster
+    G = TG.raster["t"]
+    cells = []
+    for p in range(len(sub)):
+        I = torch.arange(int(P["i0"][p]), int(P["i0"][p] + P["nx"][p]), device=dev); J = torch.arange(int(P["j0"][p]), int(P["j0"][p] + P["ny"][p]), device=dev)
+        ok = (I[:, None] >= 0) & (I[:, None] < G.shape[0]) & (J[None] >= 0) & (J[None] < G.shape[1])
+        cells.append(torch.where(ok, G[I.clamp(0, G.shape[0] - 1)][:, J.clamp(0, G.shape[1] - 1)], torch.zeros((), device=dev)).reshape(-1))
+    real = P["flat"]
+    P["flat"] = torch.cat(cells)
+    a_new = Z._height(wx, wy, c)
+    TG.patch = None
+    a_old = Z._height(wx, wy, c)
+    TG.patch = P; P["flat"] = real
+    ok_a = torch.allclose(a_new, a_old, atol=1e-6)
+    # (b) cell centres
+    ci, cj = torch.round(fi), torch.round(fj)
+    cx, cy = x0 + ci * res, y0 + cj * res
+    b_z = Z._height(cx, cy, c)
+    b_t = TG.height(cx, cy, c)
+    ok_b = torch.allclose(b_z, b_t, atol=5e-3)        # fp32 cell index ~1e-4 off an integer leaves a ~1e-4 bilinear weight on a step
+    print(f"[test 4] zones bilinear heights with patches: (a) patch = global raster -> old path: max diff "
+          f"{float((a_new - a_old).abs().max()):.2e} {'PASS' if ok_a else 'FAIL'}; (b) at cell centres = Terrain.height: max diff "
+          f"{float((b_z - b_t).abs().max()):.2e} {'PASS' if ok_b else 'FAIL'}")
+    return ok_a and ok_b
+
+
 def test_speed(gt, SC, PH):
     dev = A.DEV
     TG, flat = A.global_patches(gt["tiles"], gt.get("tile_walls", {}), PH, SC, 373)
@@ -148,7 +191,7 @@ if __name__ == "__main__":
     a = ap.parse_args()
     g, s, p = a.files or DEFAULT
     gt = json.load(open(g)); SC, PH = A.load(s), A.load(p)
-    ok = test_lookup(gt, SC, PH, a.n) & test_bit_identical(gt, SC)
+    ok = test_lookup(gt, SC, PH, a.n) & test_bit_identical(gt, SC) & test_zones(gt, SC, PH)
     if a.speed:
         test_speed(gt, SC, PH)
     print("ALL PASS" if ok else "SOME FAILED")

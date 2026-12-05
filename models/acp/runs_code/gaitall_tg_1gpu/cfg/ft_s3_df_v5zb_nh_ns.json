@@ -1,0 +1,227 @@
+{
+ "dir": "/mnt/filesystem-g4/tracks/acp/data/clips",
+ "hmap": "hmap_ext_v5zb_40mm.npz",
+ "armfix": "/mnt/filesystem-g4/tracks/acp/code/cfg/armfix_stage2h_sets.pt",
+ "goal_tiles": {
+  "file": "/mnt/filesystem-g4/tracks/acp/data/goals/goal_tiles_v5zb.json"
+ },
+ "hmap_phys": "hmap_ext_v5zb_phys_40mm.npz",
+ "wall_slots": 512,
+ "sets": [
+  {
+   "pkl": "x2_loco_flat_train_hold.pkl",
+   "props": "",
+   "weight": 0.028061,
+   "exclude_name": [
+    "injur",
+    "bump",
+    "crouch",
+    "jump"
+   ]
+  },
+  {
+   "pkl": "x2_loco_blocks_train_hold.pkl",
+   "props": "x2_loco_blocks_props.json",
+   "weight": 0.051021,
+   "exclude_name": [
+    "injur",
+    "bump",
+    "crouch",
+    "jump"
+   ]
+  },
+  {
+   "pkl": "x2_chains_far_hs.pkl",
+   "props": "x2_chains_far_props.json",
+   "weight": 0.038266,
+   "exclude_step_over": 0.3,
+   "exclude_clips": [
+    "s2/chain_026_box_stairs#0",
+    "s2/chain_049_box_stairs#0",
+    "s2/chain_045_box_stairs#0",
+    "s2/chain_001_box_stairs#1",
+    "s2/chain_077_box_stairs#1"
+   ]
+  },
+  {
+   "pkl": "tp_stairs_x10_sh2_hs.pkl",
+   "props": "tp_stairs_x10_sh2_props.json",
+   "weight": 0.007653,
+   "ground_stance": true,
+   "exclude_clips": [
+    "s3/tp_stairs_114308",
+    "s3/tp_stairs_114308_sh-127",
+    "s3/tp_stairs_114308_sh-102",
+    "s3/tp_stairs_114308_sh-76",
+    "s3/tp_stairs_114308_sh-51",
+    "s3/tp_stairs_114308_sh-25",
+    "s3/tp_stairs_114308_sh+25",
+    "s3/tp_stairs_114308_sh+51",
+    "s3/tp_stairs_114308_sh+76",
+    "s3/tp_stairs_114308_sh+102",
+    "s3/tp_stairs_114308_sh+127",
+    "s3/tp_stairs_114330",
+    "s3/tp_stairs_114330_sh-127",
+    "s3/tp_stairs_114330_sh-102",
+    "s3/tp_stairs_114330_sh-76",
+    "s3/tp_stairs_114330_sh-51",
+    "s3/tp_stairs_114330_sh-25",
+    "s3/tp_stairs_114330_sh+25",
+    "s3/tp_stairs_114330_sh+51",
+    "s3/tp_stairs_114330_sh+76",
+    "s3/tp_stairs_114330_sh+102",
+    "s3/tp_stairs_114330_sh+127"
+   ]
+  },
+  {
+   "pkl": "gst_v1_hs.pkl",
+   "props": "gst_v1_props.json",
+   "weight": 0.017857,
+   "exclude_name": [
+    "jog"
+   ]
+  },
+  {
+   "pkl": "gs2dn_v2_hs.pkl",
+   "props": "gs2dn_v2_props.json",
+   "weight": 0.012755,
+   "exclude_leg_flip": true
+  },
+  {
+   "pkl": "gs2lo_v1_hs.pkl",
+   "props": "gs2lo_v1_props.json",
+   "weight": 0.012755,
+   "exclude_leg_flip": true
+  },
+  {
+   "pkl": "tp_ramp_sh2_hs.pkl",
+   "props": "",
+   "weight": 0.008929,
+   "shift": [
+    30.0,
+    0.0
+   ],
+   "ground_stance": true
+  },
+  {
+   "pkl": "tp_t4x4u_y20_hs.pkl",
+   "props": "tp_t4x4u_y20_props.json",
+   "weight": 0.020408,
+   "ground_stance": true,
+   "exclude_clips": [
+    "s8/tp_t4x4_105103_2",
+    "s8/tp_t4x4_104900_0"
+   ]
+  },
+  {
+   "pkl": "pico_2026-10-29_2x2_train_hold.pkl",
+   "props": "pico_2026-10-29_2x2_props.json",
+   "weight": 0.0,
+   "exclude_leg_flip": true
+  },
+  {
+   "pkl": "stand_edge_v1.pkl",
+   "props": "stand_edge_v1_props.json",
+   "weight": 0.012755
+  },
+  {
+   "pkl": "turn_place_v1.pkl",
+   "props": "",
+   "weight": 0.022959
+  },
+  {
+   "pkl": "pico_2026-10-29_2x2_train_v1_1_hold.pkl",
+   "props": "pico_2026-10-29_2x2_props.json",
+   "weight": 0.005102,
+   "exclude_leg_flip": true
+  },
+  {
+   "pkl": "pico_2026-10-29_2x2_train_v1_1_mir_hold.pkl",
+   "props": "pico_2026-10-29_2x2_train_v1_1_mir_props.json",
+   "weight": 0.002551,
+   "exclude_leg_flip": true
+  },
+  {
+   "pkl": "tp_stairs_all_v1_1_hs.pkl",
+   "props": "tp_stairs_all_v1_1_props.json",
+   "weight": 0.007653,
+   "ground_stance": true
+  },
+  {
+   "pkl": "tp_stairs_all_v1_1_mir_hs.pkl",
+   "props": "tp_stairs_all_v1_1_mir_props.json",
+   "weight": 0.005102,
+   "ground_stance": true
+  },
+  {
+   "pkl": "tp_t4x4u_y20_mir_hs.pkl",
+   "props": "tp_t4x4u_y20_mir_props.json",
+   "weight": 0.010204,
+   "ground_stance": true,
+   "exclude_clips": [
+    "s16/tp_t4x4_105103_2_mir",
+    "s16/tp_t4x4_104900_0_mir"
+   ]
+  },
+  {
+   "pkl": "tp_ramp_base_x30_mir_hs.pkl",
+   "props": "",
+   "weight": 0.003827,
+   "ground_stance": true,
+   "shift": [
+    0.0,
+    6.0
+   ]
+  },
+  {
+   "pkl": "tp_stairs_turn_v1_1_hs.pkl",
+   "props": "tp_stairs_all_v1_1_props.json",
+   "weight": 0.002551,
+   "ground_stance": true
+  },
+  {
+   "pkl": "pico1128_turns_4x4.pkl",
+   "props": "pico1128_turns_4x4_props.json",
+   "weight": 0.022959
+  },
+  {
+   "pkl": "pico1128_turns_2x2.pkl",
+   "props": "pico1128_turns_2x2_props.json",
+   "weight": 0.022959
+  },
+  {
+   "pkl": "pico1128_turns_flat.pkl",
+   "props": "pico1128_turns_flat_props.json",
+   "weight": 0.015306
+  },
+  {
+   "pkl": "pico1128_cross_flat.pkl",
+   "props": "pico1128_cross_flat_props.json",
+   "weight": 0.015306
+  },
+  {
+   "pkl": "pico1128c_cross_flat.pkl",
+   "props": "pico1128c_cross_flat_props.json",
+   "weight": 0.007653
+  },
+  {
+   "pkl": "pico1128c_turns_4x4.pkl",
+   "props": "pico1128c_turns_4x4_props.json",
+   "weight": 0.01148
+  },
+  {
+   "pkl": "pico1128c_turns_2x2.pkl",
+   "props": "pico1128c_turns_2x2_props.json",
+   "weight": 0.01148
+  },
+  {
+   "pkl": "pico1128c_turns_flat.pkl",
+   "props": "pico1128c_turns_flat_props.json",
+   "weight": 0.007653
+  }
+ ],
+ "prop_world_slots": false,
+ "props_goal_tiles": "/mnt/filesystem-g4/tracks/acp/data/goals/goal_tiles_v5zb.json",
+ "note": "v5zb_nh_ns (2026-12-03, run C, user: drop the stepping stone reference motions) = ft_s3_df_v5zb_nh.json minus the 6 Pico stepping-stone sets; v5zb_nh (2026-12-03, gaitall_1gpu, run C): = gait2_1gpu's ft_s3_df_v5z_nh.json (33 non-harvest sets, weights unchanged) with goal tiles v5zb (v5z + ext_beam_pile, 480 tiles; shared tiles identical) and the v5zb height maps (byte-identical to v5z). | v5z_nh (2026-12-03, gait2_1gpu, user: train WITHOUT the harvested walks): = ft_s3_df.json (v5z) minus the 19 harvest_release family sets; the 33 original sets keep their weights (data.py normalises, so each doubles its share); everything else (dir, hmap, hmap_phys, armfix, goal tiles, wall slots, route_seen_maps) unchanged. Source cfg sha256 in PARITY_MANIFEST.sha256 | was: finetune stage 3 (fresh_run.sh MODE=finetune): stage3v5u reference sets x 0.50 + harvest reference_all 19 families x 0.50 (equal shares), ACP_SET_W_MULT pico1128:3,turn_place:3 baked in | route_seen_maps (2026-12-01 switch at 23,250/23,500) | restart package (2026-12-01, ops_g8/fresh/ft_switch_r2.sh): data v5z (riser fix: no box past its source cells + 3 cm), goal tiles goal_tiles_v5z.json",
+ "route_seen_maps": true
+}

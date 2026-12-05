@@ -50,7 +50,7 @@ echo "$(date +%F_%T) X2-PERCEPTION RITUAL START$([ $DRY = 1 ] && echo ' (DRY RUN
 # the outcome on the gamepad (SONIC's pad daemon: rumble PULL on :5570): two long buzzes = live, our node has the robot (limp,
 # then the assist); one medium = dry run up; three short = refused (gate, MC stop or a stale session; see this log). The pad already gave 3 pulses + a long buzz for the ritual itself.
 rumble() {  # strength ms count gap_ms
-  $PY -c "import zmq,json,time; s=zmq.Context().socket(zmq.PUSH); s.setsockopt(zmq.LINGER,500); s.connect('tcp://127.0.0.1:5570'); \
+  $PY -c "import zmq,json,time; s=zmq.Context().socket(zmq.PUSH); s.setsockopt(zmq.LINGER,500); s.connect('tcp://<public-ip>:5570'); \
 s.send_string(json.dumps(dict(strength=$1,ms=$2,count=$3,gap_ms=$4))); time.sleep(0.2)" >/dev/null 2>&1 &
 }
 refuse() {  # why: log it, buzz three times, and end the sessions this ritual started so the next one starts clean

@@ -245,6 +245,83 @@ def solid_override():
 SOLID_OVERRIDE_HINT = 'SIM_REALISM_OVERRIDE="solid_obstacles=off" (only with the user\'s word; printed in red, recorded)'
 
 
+# ---- solid boxes past their source cells (2026-12-01; docs/FINDINGS.md "Phantom obstacle at button 3"): a riser box (tools/
+# solid_prims.raster_risers: half width RISER_W / 2 = 0.08 m across the edge, no roll) tilted to a sloped edge sweeps 2 hz |sin(tilt)|
+# along the edge; reach past its source edge = 0.03 cos(tilt) + 2 hz |sin(tilt)| (the measure of
+# eval/out/ft1_026500_button3_renders/tools/train_risers_audit.py), counted when that reach holds free space (riser_reach). The solid audit only checks that raster steps are covered and
+# seen_phys passes because the phantom is in map and physics alike, so this is its own check. Override only with the user's word:
+# SIM_REALISM_OVERRIDE="riser_reach=off" (printed, recorded).
+RISER_HALF_W, RISER_REACH_MAX = 0.08, 0.03
+
+
+def _qR(q):
+    import numpy as np
+    w, x, y, z = q
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+def riser_reach(rows, floor=None, n_grid=7):
+    """rows: iterable of (group key, [cx, cy, cz, hx, hy, hz, qw, qx, qy, qz]) (group = one tile / course: boxes that coexist);
+    floor: optional f(P (n, 2)) -> ground height. Returns (riser boxes, list of (key, reach m, tilt deg, free-space points)) of the
+    riser boxes that reach more than RISER_REACH_MAX past their source edge INTO FREE SPACE: points of the box more than 3 cm beyond
+    its top edge (the edge it was fitted to, projected; the original design extends it 3 cm past the source) that are above the floor
+    + 2 cm, below floor + 1.4 m and inside no other box of the group. A tilted box whose sweep lies inside other boxes (the end caps of tools/solid_prims.raster_risers)
+    adds no volume and passes; the formula reach alone (0.03 cos + 2 hz |sin|) flags it but does not fail it."""
+    import math
+    import numpy as np
+    groups = {}
+    for key, w in rows:
+        groups.setdefault(key, []).append(np.asarray(w, float))
+    a = np.linspace(-1, 1, n_grid)
+    G = np.stack(np.meshgrid(a, a, a, indexing="ij"), -1).reshape(-1, 3)
+    n, bad = 0, []
+    for key, W in groups.items():
+        W = np.stack(W)
+        Rs = [_qR(w[6:10]) for w in W]
+        rad = np.linalg.norm(W[:, 3:6], axis=1)
+        for k, w in enumerate(W):
+            hx, hy, hz = w[3:6]; R = Rs[k]
+            if abs(hy - RISER_HALF_W) > 1e-4 or abs(R[2, 1]) > 1e-3:
+                continue
+            n += 1
+            sa = min(abs(R[2, 0]), 1.0); ca = math.sqrt(max(1.0 - sa * sa, 0.0))
+            past = RISER_REACH_MAX * ca + 2 * hz * sa
+            if past <= RISER_REACH_MAX + 1e-3:
+                continue
+            u = R[:2, 0] / max(np.linalg.norm(R[:2, 0]), 1e-9); smid = (w[:2] + R[:2, 2] * hz) @ u
+            P = w[:3] + (G * w[3:6]) @ R.T
+            P = P[np.abs(P[:, :2] @ u - smid) > hx * ca + RISER_REACH_MAX + 1e-3]   # beyond the top edge (on the source edge) + 3 cm
+            if floor is not None and len(P):
+                f = floor(P[:, :2]); P = P[(P[:, 2] > f + 0.02) & (P[:, 2] < f + 1.4)]
+            if len(P):
+                near = np.nonzero(np.linalg.norm(W[:, :3] - w[:3], axis=1) <= rad + rad[k] + 1e-6)[0]
+                ins = np.zeros(len(P), bool)
+                for kk in near:
+                    if kk == k:
+                        continue
+                    loc = (P - W[kk, :3]) @ Rs[kk]; ins |= np.all(np.abs(loc) <= W[kk, 3:6] + 2e-3, axis=1)
+                P = P[~ins]
+            if len(P):
+                bad.append((key, round(past, 3), round(math.degrees(math.asin(sa)), 1), int(len(P))))
+    return n, bad
+
+
+def require_riser_reach(rows, label, record=None, floor=None):
+    """refuse (RealismError) when any riser box reaches past its source cells into free space; returns the summary dict"""
+    n, bad = riser_reach(rows, floor)
+    off = str(overrides().get("riser_reach", "")).lower() in ("off", "false", "0", "no")
+    res = dict(entry="riser_reach", label=label, risers=n, past_3cm=len(bad), worst=sorted(bad, key=lambda b: -b[1])[:5], overridden=bool(bad) and off)
+    write_record(record, res)
+    if bad and not off:
+        raise RealismError("sim realism refused: %s: %d of %d riser boxes reach more than %.0f cm past their source cells (worst %s). "
+                           "Fix the data (tools/solid_prims.raster_risers) or, with the user's word, SIM_REALISM_OVERRIDE=\"riser_reach=off\""
+                           % (label, len(bad), n, 100 * RISER_REACH_MAX, res["worst"][:3]))
+    if bad:
+        _red("SIM REALISM OVERRIDE riser_reach=off: %d riser boxes past their source cells in %s" % (len(bad), label))
+    return res
+
+
 def _box_cover(xs, ys, C, H, R, grow):
     """cells (xs[:, None], ys[None]) inside the xy projection of any box (centres C, half sizes H, rotations R), grown"""
     import numpy as np

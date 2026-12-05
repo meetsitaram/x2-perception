@@ -164,6 +164,8 @@ def build(app=None, plant_override: dict | None = None, friction: float = 1.0, r
     # 15 %, never below 0.92. ssr-x2 makes the same change for the same reason.
     for g in spec.geoms:
         if g.type == mujoco.mjtGeom.mjGEOM_SPHERE and g.parent.name.endswith("ankle_roll_link"):
+            if os.environ.get("X2_TOE_SPHERE_FIX") == "1" and g.pos[2] > -0.05:
+                continue     # TEST (eval monitor 2026-12-04): the raised toe sphere keeps its MJCF size (resized, its top is 3 cm over the visual toe)
             g.pos = [g.pos[0], g.pos[1], g.pos[2] + SOLE_R - g.size[0]]
             g.size = [SOLE_R, 0, 0]
     # Second eval model (prepared 2026-11-12, NOT the standard one until the coordinator says so): X2_EXCLUDE_PAIRS="hip"
@@ -201,6 +203,10 @@ def build(app=None, plant_override: dict | None = None, friction: float = 1.0, r
                 ab = b_ - a_; tt = np.clip(((XX - a_[0]) * ab[0] + (YY - a_[1]) * ab[1]) / (ab @ ab), 0, 1)
                 dist = np.hypot(XX - (a_[0] + tt * ab[0]), YY - (a_[1] + tt * ab[1]))
                 z[dist < 0.07] = np.median(z[(dist > 0.10) & (dist < 0.2)])
+        # the perfect-map height scan from the same objects as this physics (eval/seen_map.py, 2026-12-01; user: "make sure such
+        # discrepancies don't creep up into training or evals"): height field z + every box in contact; always, not selectable
+        import seen_map
+        seen_map.attach(app, z)
         zmin, top = float(z.min()), max(float(z.max() - z.min()), 1e-3)
         hf = spec.add_hfield(name="terrain", nrow=app.ny, ncol=app.nx, size=[(app.nx - 1) * app.res / 2, (app.ny - 1) * app.res / 2, top, 0.2])
         hf.userdata = ((z - zmin) / top).T.astype(np.float32).ravel().tolist()

@@ -13,9 +13,10 @@ with one-liner descriptions"): sections "Is the tracker improving?", "Step marks
 "Fine-tune limits", "Clean steps per window"; sections that only applied to s3_ft1 are marked in their titles."""
 import urllib.parse, html, sys, argparse
 ap = argparse.ArgumentParser()
-ap.add_argument("out"); ap.add_argument("--host", default="http://127.0.0.1:6006/"); ap.add_argument("--run", default="node_smpf_1gpu")
+ap.add_argument("out"); ap.add_argument("--host", default="http://<public-ip>:6006/"); ap.add_argument("--run", default="node_smpf_1gpu")
 ap.add_argument("--key", default="smpf_KEY_contacts"); ap.add_argument("--eval", default="ft1_EVAL_scores"); ap.add_argument("--tail", default="smpf_TAIL_placement"); ap.add_argument("--title", default="ACP training: TensorBoard views")
 ap.add_argument("--note", default="")
+ap.add_argument("--ab", action="store_true", help="A/B page: sections for run A, run B and the reference (2026-12-02); ignores --run/--key/--tail")
 A = ap.parse_args()
 B = A.host if A.host.endswith("/") else A.host + "/"
 RUN, KEYRUN, EVALRUN, TAILRUN = A.run, A.key, A.eval, A.tail
@@ -294,6 +295,59 @@ G = [("Start here", [
  ("Reference clips: finish rate per set", RUN, "^probe/finish/", "Tracking of the reference sets not degrading.", [
   ("probe/finish/<set>", "share of test episodes on that reference clip set (Pico walks, stairs, harvested walks per family, ...) that the tracker finishes without falling")]),
 ])]
+if A.ab:
+    # 2026-12-02 A/B page (user: follow the fix31ol / gait2 A/B live). TB run names come from acp-tb's --logdir_spec; the main run's per-restart
+    # sub-runs are "<name>/start_*", so the main filter is anchored with a slash. Metric names are those the runs log (fix31_1gpu metrics.jsonl;
+    # gait2: acp/gait.py, acp/overlift.py): weighted/goal/gait_stride, arm_swing, raw/goal/dbg_gait_*, dbg_arm_dev, overlift/*, ring_pad/*.
+    def views(main, key, tail):
+        m = "^" + main + "/"
+        rd = "^" + tail + "/readable$"
+        return [
+         ("Start here: readable gait, arm and overlift numbers", rd, "^(gait|arms|overlift)/", "Already divided and labelled; one number per question, updated every 5 min.", [
+          ("gait/stride_per_touchdown_m", "how far a foot travels per step on level ground (m). Pico walks 0.65-0.8; shuffle 0.14; target 0.40+. MEAN, so a few bad outliers can inflate it (under investigation)"),
+          ("gait/short_step_share", "share of level steps shorter than 20 cm. Lower is better"),
+          ("gait/touchdowns_per_s_level", "steps per second on level ground, both feet. Casual walk about 2-3; shuffle 5+"),
+          ("gait/level_walk_share", "share of time spent walking on level / walkable ground (where the stride and arm rewards apply)"),
+          ("gait/stride_reward_score", "stride reward earned per level step, 0-1 before weight (1 = full speed with 0.40 m+ strides). B only"),
+          ("arms/swing_score_level", "how well the arms follow the Pico-like swing on level ground, 0-1. Higher is better. B only"),
+          ("overlift/share_all_swings", "share of ALL swings that rise more than 10 cm above what they step over. Lower is better (the route eval counts crossings only, so its share is higher)"),
+          ("overlift/excess_per_swing_cm", "average cm above the 10 cm limit over ALL swings (0 when under). Lower is better: the honest overlift trend"),
+          ("overlift/peak_over_limit_cm", "average cm above the limit for the swings that DO go over. Can rise while things improve (fewer, but only the worst, stay over); read with the share"),
+          ("overlift/cost_per_swing_weighted", "overlift penalty actually paid per swing. Lower is better")]),
+         ("Success, falls and curriculum level per family", m, "^goal/(success|fall|level_mean)$|^goal/(success_rate|fall_rate|level)/", "Overall success / falls / level first, then one graph per family. Success up, falls down, level up.", [
+          ("goal/success, goal/fall, goal/level_mean", "share of finished goal episodes that reached the end / fell; mean curriculum level"),
+          ("goal/success_rate/<family>, fall_rate/<family>, level/<family>", "the same per obstacle family. " + FAM)]),
+         ("Overlift", m, "^overlift/", "Swings that lift the foot more than 10 cm over the reference (gait2 and fix31ol; the penalty is on in the run that has ACP_OVERLIFT). Share and excess should fall without success dropping.", [
+          ("overlift/share, excess_mean, cost_per_swing", "share of ALL graded swings over 10 cm; excess_mean = metres above the limit for the over-limit swings ONLY (misleading alone, see Start here); penalty per swing BEFORE the weight 3"),
+          ("overlift/flat_share, swings", "the same on flat ground (no surface change seen) / graded swings counted")]),
+         ("Gait: stride and cadence", m, "^weighted/goal/gait_stride$|^raw/goal/dbg_gait_|^weighted/goal/dbg_gait_", "gait2 only (stride reward on level ground, 8 / s). Longer strides and fewer, longer touchdowns per second = Pico-like gait. Empty in the fix31 runs.", [
+          ("weighted/goal/gait_stride", "stride reward paid per control step (raw x 8 x 0.02 s); raw/goal/gait_stride is the same before weight"),
+          ("raw/goal/dbg_gait_td, dbg_gait_stride, dbg_gait_short, dbg_gait_walk", "dbg_ = diagnostic counters, weight 0, never paid. Per step: level touchdowns, sum of their strides, touchdowns under 20 cm, level-walking share. Use the Start-here board for the divided values")]),
+         ("Arm swing and arm terms", m, "^(weighted|raw)/goal/(arm_|dbg_arm_)", "Arms swinging against the legs like the Pico walks, no odd poses, no wall contact. arm_swing is gait2 only; arm_style / pose / wall exist in all runs.", [
+          ("weighted/goal/arm_swing, dbg_arm_dev", "swing reward and the mean deviation from the reference swing (gait2 only)"),
+          ("weighted/goal/arm_style, arm_pose, arm_wall", "arm terms of the goal reward (swing like the walks / no odd poses / no wall contact)")]),
+         ("ring_pad face contacts", m, "^ring_pad/", "Contacts of the padded foot ring with obstacle faces. Lower = the feet clear the faces.", [
+          ("ring_pad/strikes, grazes, trips", "strikes / grazes / trips counted by the padded ring"),
+          ("ring_pad/rate_face_before_lift", "share of crossings where the foot pushed on the face before lift-off"),
+          ("approach/share_face_contact_any_phase", "share of steps with a face contact in any phase")]),
+         ("Std, KL and learning rate", m, "^ppo/(action_std|kl|lr)$", "Gauges for how far the policy moves; spikes in kl or a std that runs away mean instability. Check these first at a plateau.", [
+          ("ppo/action_std", "exploration noise"), ("ppo/kl, ppo/lr", "size of each policy update and the adaptive learning rate")]),
+         ("Planner targets", m, "^approach/(plan_toe_gap|exec_minus_plan_toe_gap)$|^planner/(loss_|fed_to_tracker_share|new_samples)|^pq3/tgt_", "What the planner asks for and how the tracker follows. exec_minus_plan near 0 = follows the plan.", [
+          ("approach/plan_toe_gap, exec_minus_plan_toe_gap", "planned toe-to-face (m) and executed minus planned"),
+          ("planner/loss_*, fed_to_tracker_share, new_samples", "planner losses, share of planner targets fed to the tracker, new samples per window")]),
+         ("Key metrics and per-window tails", key, "^KEY/", "Contacts per handed walk (KEY run) and per-25-iteration walk quality (TAIL run: CLEAN/, HANDED/, TAIL/). Open the TAIL run here: " + u(tail, "^(CLEAN|HANDED|TAIL)/"), [
+          ("KEY/contacts_per_handed_walk", "obstacle contacts per walk handed to the planner; lower = better"),
+          ("CLEAN/*, HANDED/*, TAIL/* (TAIL run)", "clean-step shares, handed-walk quality, worst-case placement per window")]),
+        ]
+    EV = "Desktop eval tables (scores per checkpoint): eval/out/fix31ol_watch (A), eval/out/gait2_watch (B), eval/out/ab_fixedlevel (A vs B at a fixed level), in the repo's eval/out folder; browsable from the links above."
+    ALL = "(A_fix31ol|B_gait2|ref_fix31)"   # 2026-12-03 user: both runs in the same panels (+ fix31 as the no-penalty reference)
+    G = [("A vs B vs reference: every panel overlays run A (overlift only), run B (gait + arms + overlift, no harvest) and fix31 (no penalty, stopped at 33,450)",
+          views(ALL, ALL + "_KEY", ALL + "_TAIL")),
+         ("A: fix31ol_1gpu alone (padded ring + overlift, node acp)", views("A_fix31ol", "A_fix31ol_KEY", "A_fix31ol_TAIL")),
+         ("B: gait2_1gpu alone (gait stride + arm swing + overlift, node acp2)", views("B_gait2", "B_gait2_KEY", "B_gait2_TAIL")),
+         ("Reference: fix31_1gpu alone (stopped at 33,450)", views("ref_fix31", "ref_fix31_KEY", "ref_fix31_TAIL")),
+         ("Desktop eval tables", [("Eval tables folder", "", "", EV, [("eval/out/fix31ol_watch, gait2_watch, ab_fixedlevel", "watcher scripts and score tables, written when checkpoints are scored")])])]
+    EVLINKS = [("A: fix31ol_watch", "eval_fix31ol_watch/"), ("B: gait2_watch", "eval/gait2_watch/"), ("A vs B: ab_fixedlevel", "eval/ab_fixedlevel/")]
 G = sorted(G, key=lambda s: 0 if s[0].startswith("Is the tracker improving") else 1)   # user 2026-12-02: tracker section first
 rows, toc = "", []
 for i, (sec, items) in enumerate(G):
@@ -301,6 +355,8 @@ for i, (sec, items) in enumerate(G):
     rows += f'<h2 id="s{i}">{sec}</h2>\n<ul>\n'
     for name, run, rx, desc, mets in items:
         ms = "".join(f'<div class="m"><code>{html.escape(k)}</code> &mdash; {html.escape(v)}</div>' for k, v in mets)
+        if A.ab and not run:
+            rows += "<li>" + " &middot; ".join(f'<a href="{l}" target="_blank">{html.escape(n)}</a>' for n, l in EVLINKS) + f"<p>{html.escape(desc)}</p></li>\n"; continue
         rows += f'<li><a href="{html.escape(u(run, rx))}" target="_blank">{html.escape(name)}</a><p>{html.escape(desc)}</p>{ms}</li>\n'
     rows += '</ul>\n'
 page = f"""<!doctype html>

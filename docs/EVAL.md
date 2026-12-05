@@ -339,6 +339,18 @@ floor and is not a 4x4, at every height from 5 cm up to the 0.30 m where the wal
 missing). On the apparatuses the scan is still the walk raster: our route's leg 10 passes 0.16 m from the foot of a brace at
 (3.61, 1.48) that the raster does not hold (blocked by (a); legs 7-11 "near"). It is the held-out route, so it is left to the
 coordinator.
+**Superseded 2026-12-01 (user: "make sure such discrepancies don't creep up into training or evals"):** on every course the perfect-map
+height scan reads `app.scan_height` = `eval/seen_map.py` `attach`, built by `x2.build` from the same objects as the physics: the height
+field plus every box in contact (solids and walls), boxes more than 1.2 m above the ground under them and the route's floor left out
+(door headers), hair cracks under a cell filled. Not selectable. The harness's `seen_gate` (every Trial and `main`, exit 3) audits it
+against the compiled model (rays down into the terrain and wall groups) along the route +-0.6 m and refuses on any point off by more
+than 3 cm (override `EVAL_ALLOW_SEEN_MISMATCH=1`, printed, recorded in realism.txt). Before: our apparatus 52 of 1007 points off (worst
+1.12 m: deck plate, posts and walls missing from the walk raster), stairs_up_L3 24, stairs_down_L3 22 (2.12 m), log_L3 1, wedge_L3 1,
+street_out_and_back 2; after: 0 on all 29 courses. Audit any course: `models/acp/code/tools/audit_seen_phys_eval.py [--legacy]`.
+Scores before this date used the old scan; the release baseline was re-scored (`eval/out/baseline_release_20261201_seenmap`, same
+50 seeds): perfect maps 26 / 50 (was 42; 12 of the 24 failures at waypoint 12 "button 3": 6 stalls + 6 falls; the button stands
+0.3 m from a 1.5 m post and a 0.9-1.0 m wall that the old scan did not show), student clean 42 / 50 (42), student + noise 45 / 50
+(46). These are the baseline for later checkpoints.
 
 **Plant (user, 2026-11-11):** a policy is always run under the X2 plant it was trained with, taken from its adapter card (name
 and per-joint kp, kd); the harness default is only for test fixtures. Every summary, table and render label states the plant.
@@ -515,3 +527,191 @@ Apparatus "ours", 50 seeds 2000-2049, ACP_GOAL_R 0.2, ACP_LOOKAHEAD 0.3 (headlin
 Deploy sim (perfect maps, strike perturbation on), grades good / mixed / bad: beams10 square-on walks 1/1/8, 1/1/8, 0/2/8;
 angled 20 deg 0/0/10, 0/1/9; stairs2 risers 1/5/14 of 20; blocks12 1/0/11; map use: occupancy flip share 0.70,
 landing shift mean 3.8 cm (p90 10 cm). Flat 3 walks + turns: see deploy_sim/flat/flat_agg.txt and next1_summary output (finished after this entry).
+
+## 2026-12-01 Every checkpoint: apparatus and 306 routes, with and without the strike perturbation (user)
+User: "make sure the evals also use the latest up to date maps with all solids etc including the stumble perturbations". Each fine-tune
+checkpoint is scored on perfect maps, current physics (solid courses, floor contact, foot ring, seen map; solid and seen gates on, no
+override): apparatus 50 seeds and the 306-route quick check (extended_v5, routes_plan_20261128.json), each plain and with the strike
+perturbation read from config/sim_realism.yaml strike_perturbation.training_* (STRIKE_PERT=config, eval/strike_phys.py; 2026-12-01: probability, per-strike c and cap ranges, hold, refractory, release rule; 4x4, log and block faces)
+(the eval's own fixed numbers, used until 2026-12-01 for diagnosis, differed from training: fixed c, every strike, 4x4 / stair faces;
+the eval harness's config entry did not cover the strike, so nothing refused it - user: "this is like 10th time reminding to avoid such
+inconsistencies"). Desktop maps checked byte-identical to the node's evalkit copy.
+Known defect: 2 real_stairs routes (L2_v11_r7, L6_v6_r8) are refused by the solid gate (4-5 height-field steps outside solid boxes),
+so the quick check scores 304 of 306 until eval/solid_course.py covers them.
+
+## 2026-12-01 Riser tilt fix: phantom slab removed from 'ours' (user: "get rid of that red slab artifact")
+models/acp/code/tools/solid_prims.py raster_risers: a top edge steeper than MAX_TILT = 30 deg is a spike, not a slope; its box now stands
+upright at the higher end's height on its own cells instead of tilting (a 72 deg tilt laid solid_39 flat 0.24 m onto open ramp at button 3;
+docs/FINDINGS.md). On 'ours': 286 solid boxes, 0 tilted over 30 deg (max 28.3), nothing above 0.2 m at x 5.90-6.08 y 2.0-2.2 except the two
+boxes on the valve lever's own cells (x 6.04-6.14); solid gate and seen gate pass. eval/solid_course.py's cache key includes solid_prims.py,
+so every course rebuilds. Apparatus numbers on 'ours' from before this fix are not directly comparable (release re-scored:
+eval/out/baseline_release_20261201_nophantom). Training data: the import (tools/import_extended_v5.py) uses the same function; the data the
+running fine-tune uses was imported before the fix (audit of it running).
+
+## 2026-12-01 Route rules v2: variation, gamepad-driven runs, station rules (user; all opt-in, default off)
+User, 2026-12-01: routes "in the middle with max clearance between walls and in the middle tall posts"; "do in place turns after
+reaching the buttons ... turn towards the direction of clean area, rather turning into tall structures"; per-run small variation and
+some gamepad-driven runs, the old fixed-route score kept beside the new one; at a button "walk towards the station, then we can turn
+the torso a bit to the left, stretch hand and press button without going so close to it"; "x2 arms can easily reach 30cm away button".
+Then: evaluation moves to the apparatus built from the official CAD (`ours_v2`); these rules are course-independent and are applied
+there. Code: `eval/route_v2.py`; tests: `eval/test_route_v2.py` (synthetic course + harness plumbing, CPU, seconds).
+- **Tall structure** (what clearance is measured to): every wall-file box (walls, jambs, posts, panels, rails, braces) between 0.10 and
+  1.30 m above the ground under it, a tilted box (leaning brace) counted down to the ground (user: "stay away at 6 - too close to the
+  side leaning beam at post"); every solid of `eval/solid_course.py` standing more than 0.25 m over the ground beside it; raster steps
+  over 0.25 m within 0.12 m. A 4x4 (0.089 m), a ramp or a 0.186 m riser is not tall. Clearance = exact distance transform, 2 cm grid.
+- **Per-trial variation** (`APP_VARY=1`, route file with a `vary` block): pass-through waypoints shifted up to +-0.15 m perpendicular
+  to the path and their headings +-15 deg, drawn from (trial seed, 7919), so reproducible and independent of the harness's own draws.
+  Stations, turn and back-up waypoints, and points whose base clearance is under 0.30 m are not moved. A shifted point is redrawn
+  until it has >= 0.30 m clearance, no ground face within 0.10 m (no target on or in an obstacle) and its arrival disc off every 4x4;
+  the whole draw is redrawn while a 4x4 crossing changes (same beams, 62-90 deg, >= 0.27 m from the ends) or a leg gets tighter than
+  min(its base clearance, 0.30 m). `check_routes.py ours --vary 50` runs the route check on 50 draws.
+- **Gamepad-driven trials** (`APP_PAD=1`; trials with seed % `APP_PAD_EVERY` (default 5) == 0, i.e. 10 of seeds 2000-2049): the target
+  fed to the policy follows `models/acp/code/acp/pad_routes.py` (its functions are imported): the route polyline point at s_proj + L,
+  L ~ U(0.8, 1.2) m per trial, refreshed every 5 control steps (0.1 s), clamped at sharp vertices (> 30 deg) and stations until 0.2 m
+  before them, shortened on bends to a 4 cm chord (not below 0.3 m); goal (cos b, sin b, b), b clamped to +-1 rad (deploy PadGoal).
+  Once the target reaches the current station the station is the target with the normal station rules (pad_routes "end" rule); in-place
+  turns get PadGoal's turn goal (0, 0, b); a back-up gets the back stick (-1, 0, held-heading error). A pass-through waypoint counts in
+  a pad trial when the robot's projection on the route passes it (the stick does not aim at the disc); stations still need the disc
+  and the 1 s stand; 4x4 crossing, fall and off-course rules unchanged. Results carry `pad_driven`, `pad_steps`, `route_varied`,
+  `route_xy`; the run meta carries `route_file`, `route_vary`, `route_pad`.
+- **Station rules** (route builder: `route_v2.place_station`, `station_waypoints`): the stop is the point with the most clearance
+  (>= 0.35 m to tall structure, off obstacles) from which the near-side shoulder (MJCF: 0.19 m beside, 0.41 m above the pelvis) is
+  within 0.30 m horizontally of the target and the target lies 30-120 deg to that side; the robot faces the walking direction, with an
+  approach waypoint 0.5-1.2 m back on that heading. (Straight arm, shoulder to farthest hand vertex: 0.59 m.) After the 1 s hold:
+  in-place turn waypoints (kind `turn`, hold 0.3 s, faced within 20 deg, at most 60 deg each, so the shortest-wrap heading error of
+  the harness and the ACP adapter always turns the chosen way) to the heading of the next leg, the shorter way unless the longer way
+  keeps >= 0.05 m more least free distance over its sweep (180 deg: by the mean). If the best sweep has under 0.35 m free distance and
+  a point 0.30 m straight back is roomier, a back-up waypoint (kind `backup`, `face_deg` = the stop heading) comes first and the turn
+  is made there. Turn waypoints are not stations: no strict-stand check, no station record. Verified on the release pair, one trial
+  each on our old apparatus (route_v2): every turn went the chosen way (yaw change signs from the trajectory).
+- **Route files:** `APP_ROUTE=<file>` makes `eval/apparatus.py` load that route file of `ours` (default `route.json`, unchanged).
+  `eval/tools/build_route_v2.py` built `route_v2.json` for the old `ours` (in its data folder beside route.json; check_routes PASS,
+  50 of 50 draws PASS; the old route.json now FAILS check_routes at the brace (3.61, 1.48), as noted above). It was not scored: the
+  user moved evaluation to `ours_v2` the same day. Its button-3 stop uses the 0.30 m reach rule ((5.58, 2.09), heading 10 deg).
+
+## 2026-12-01 ours_v2: the official apparatus (user: "lets start evaluating against official apparatus")
+Our eval apparatus `ours` is the user's own design built from the rules pictures; the organisers' CAD (`LocoManipulationTestbed.dae`,
+unchanged 2026-10-23..11-18) differs in ways that change walking (4x4 V at 47 degrees with no gap, ramp cell layout, station
+positions, a 1.57 m valve post near button 3 that only ours has, small wall 0.61 vs 0.91 m, stairs 5 x 20.3 cm vs 6 x 18.6 cm,
+landing 1.02 vs 1.12 m; comparison: docs/findings/apparatus_official_vs_ours_20261201.png). **`--apparatus ours_v2`** is the
+official apparatus in our frame (`eval/data/apparatus/ours_v2/README.md`): raster from the official MuJoCo scene by the user's
+hmap pipeline, every obstacle a box from the CAD parts (`eval/build_ours_v2.py`; 174 terrain solids, 432 wall boxes, each within 3
+cm of its mesh), the ramps in the raster. `eval/apparatus.py` reads an optional route key `solids` (source primitives for
+eval/solid_course.py); courses without it are unchanged.
+- **Route** (`eval/tools/build_route_ours_v2.py`): November rules, floor target regions A1, A2 (4x4 V), B1, B2 (ramps, Z pattern),
+  C1, C2 (either side of the small wall), D (landing end); centres from the rules picture, **approximate +-0.2 m**; station rule:
+  stop within 0.30 m, facing the walking direction, turn in place toward the open side. check_routes PASS, --vary 50: 50/50.
+- **Headline vs stairs (user, 2026-12-01: "5 steps of 20.3 cm, 77 cm wide -- that was my bigger concern ... didn't want that to be
+  part of our testing until we get to the 99% success on our training routes"):** the ours_v2 headline is start -> door -> 4x4 V ->
+  ramps -> flat/wall up to the C2 hold (sections door, 4x4s, ramps, flat completed, both 4x4s crossed; route key
+  `headline_sections`); the second number continues up the official stairs to the D region (the harness's success). Never quote
+  the stairs number as the headline. (Measured clear width between the stair's side ledgers: 0.84 m; treads 0.91 m.)
+- **Gates:** solid audit 0 uncovered faces, riser_reach 0 of 101, seen map 0 of 809 points off; no override. Runs pin the
+  solid_prims version used (`eval/out/ours_v2_build/env.sh`: ACP_TOOLS_DIR = a frozen copy, sha1 ce841e78c626, own solid cache) so
+  a concurrent edit of solid_prims cannot change the physics mid-run.
+- **Scores:** `eval/out/ours_v2_scores/<ckpt>_<plain|strike>_<fixed|vary|pad>/run`, table by `eval/out/ours_v2_build/summarize.py`.
+
+## 2026-12-01 Desktop scorer v3: solid code frozen per course, official apparatus added
+The ACP agent is rewriting solid_prims.raster_risers (clip every riser to its source cells) in the shared file; checkpoint 27,000 was
+scored partly on a half-finished version (22 gauntlet routes refused). Its outputs moved to eval/out/_inconsistent_solid_prims_20261201/
+and 27,000 is re-scored. eval/out/ft1_watch/watch3.sh pins solid_prims per course with ACP_TOOLS_DIR + its own SOLID_COURSE_CACHE:
+every course at the riser-clip build copy eval/out/ours_v2_build/frozen_tools (sha1 ce841e78c626; git HEAD is refused by the new
+riser_reach gate: phantom risers reach 0.52 m on 'ours'). Checked: 'ours' passes the solid gate (incl. riser_reach) and the seen gate with it.
+Scores from 27,000 on are on these solids; earlier checkpoints are not directly comparable. Per checkpoint (500 first):
+ours apparatus, routes, both with STRIKE_PERT=config, and ours_v2 fixed route. When the riser fix is final, both courses are rebuilt
+with it and the release plus the current checkpoint are re-scored once.
+
+## 2026-12-01 Route eval without the skipped types (user)
+models/acp_depth/routes_plan_20261201.json: routes_plan_20261128.json minus gauntlet, stepping_stones and loose_debris (53 courses; the
+user skipped them in training, so their scores were noise), plus 53 held-out routes (seed 20261201; tiles / routes not in the training
+goal data) for single_beams +11, beam_fields +11, stairs +10, real_stairs +11, nosed_stairs +10: 305 courses, 4x4 and stair types 28-29
+routes each, the rest 18. Beam pile stays (it returns to training). Scorer v4 (eval/out/ft1_watch/watch4.sh) uses it from the checkpoint
+after 28,250, with a stall guard (a route run whose log does not grow for 15 min is stopped by its PIDs). Route totals from v4 on are not
+comparable with the old plan's; per-type numbers of the 252 kept courses are.
+
+## 2026-12-03 Apparatus geometry in training: seen geometry, unseen routes (user: "Apparatus fine-tune - do this"; first run ACP C_app_1gpu)
+**Apparatus geometry in training (from the first fine-tune that uses `ft_s3_df_v5zb_app.json`, 2026-12-03 on).** The families
+`ext_app_ours` and `ext_app_nist` put both apparatuses, whole and in their eval geometry, into ACP training with training-only
+routes. The eval routes stay held out: `apparatus/ours/route.json`, `apparatus/ours/route_v2.json`, the NIST `route.json`
+(`eval/data/apparatus/ours_v2/route.json`), and every APP_VARY / APP_PAD draw of them. The builder refuses a training route that
+holds three official stations in the official order or lies over 85 % within 0.20 m of an official route. From that checkpoint
+on, an ACP apparatus score means **seen geometry, unseen routes**; it is no longer a held-out-course result. Scores of earlier
+checkpoints and of tracks without these families keep the old meaning; the scoreboard marks the switch per checkpoint. The
+held-out-course question is then answered by the extended_v5 held-out routes and the ladders only.
+First checkpoint with these families: C_app_1gpu after 35,250 (pairs pair_C_app_1gpu_<it>); detail docs/findings/APPARATUS_TILES_20261203.md.
+
+## 2026-12-04 Course version ours_v3 (ramp slabs removed) and hold latch v2 (user, 2026-12-03: "Fix them")
+**Apparatus scores before 2026-12-04 are on ours_v2 with slabs on the ramps and hold latch v1; they are not comparable with scores
+on ours_v3 (latch v1 is kept: v2 was measured and not adopted, below).** Old results (`eval/out/ours_v2_scores`, acp2 `eval/apparatus_C`, the desktop watchers' series) keep their
+old-course label and are not re-labelled. Every `summary.json` now carries `course_version`, `slope_gate` and `hold_latch`.
+
+**Course.** `--apparatus ours_v3` = the ours_v2 data (CAD raster, walls, CAD solids, routes, APP_VARY / APP_PAD draws: all unchanged)
+with riser tops that follow sloped surfaces. Defect (docs/findings/RENDER_REVIEW_C_APP_20261203.md): `eval/solid_course.py` made
+riser boxes 16 cm deep with a flat or edge-tilted top; under a 15 deg ramp face they stood out of the face. Fix:
+`solid_course.solidify(..., slope_tops=True)` cuts every riser whose top is more than 1 cm over the raster into 3 cm pieces and
+lowers each piece to the raster under it (by its least excess, so never below a raster cell); footprints, rotations and bottoms are
+unchanged. Default `slope_tops=False` is the 2026-11-30 build, bit-identical for existing callers (checked against the committed
+builder: same grid, same 288 boxes). `Apparatus("ours_v3")` sets it; its cache is `<solid cache>/slope_tops/`. `ours_s` is the
+same for the old apparatus `ours`.
+
+| Course (frozen solid_prims ce841e78c626) | sloped walkable cells over 2 cm (slope gate) | ramp zone, cells over 2 cm above (review's measure) | max above on slopes | boxes | solid audit / riser reach / seen map / routes |
+|---|---|---|---|---|---|
+| ours_v2 (before) | 1,120 of 12,164 (9.21 %) REFUSED | 1,417 of 13,537 (10.5 %) | 11.5 cm | 304 | 0 uncovered / 0 past 3 cm / pass / pass |
+| **ours_v3 (after)** | **20 of 12,164 (0.16 %) PASS** | 130 of 13,537 (1.0 %; the rest is CAD solids standing on the ramps and one-cell edges) | 3.2 cm (9 cells beside the wall at x 5.7 y 2.3, unchanged) | 2,418 | 0 uncovered / 0 past 3 cm / pass / fixed route PASS, 50 of 50 varied draws PASS |
+| ours (old apparatus) | 604 of 13,415 (4.50 %) REFUSED: 102 above (max 21.7 cm), 502 below | 145 of 13,930 | 21.7 cm | 405 | 0 uncovered |
+| ours_s | 502 of 13,415 (3.74 %) REFUSED: 0 above, 502 below | 13 of 13,930 | 1.6 cm | 2,850 | 0 uncovered |
+
+`ours` is NOT fixed by this: on six ramp side edges a strip two cells (4 cm) wide is up to 13 cm BELOW the raster in both builds
+(the raster's edge cells are eroded and the riser there is low), so `ours_s` still fails the gate. Open (owner eval monitor).
+
+**Slope gate** (new; the 2026-12-01 gates did not test height on slopes): `solid_course.slope_gate(app)`. Sloped walkable cells =
+raster cells with slope 5-40 deg, eroded by one cell, not under a wall box or a CAD solid (on `ours`: not the removed brace wedge).
+Physics = max(physics height field, solid box tops with their full rotation). Pass: at most 1 % of those cells (the edge share)
+with |physics - raster| > 2 cm. It runs in `eval/audit_courses.py` (apparatus courses; a failure counts as a failed course), in
+`eval/test_solid_gate.py::test_slope_gate_refuses_flat_topped_risers`, and in `harness.solid_gate` at every apparatus eval, recorded
+in `realism.txt` (`eval_slope`). Harness mode `COURSE_SLOPE_GATE`: `strict` refuses (exit 3), `warn` prints a red warning and records the failure, `off` (old-course
+comparisons only). The default is `strict` since 2026-12-04 02:10 UTC (it was `warn` until the watchers were repointed).
+
+**Switch to ours_v3 done (2026-12-04 02:10-02:30 UTC).** Scoring standard from here: course `ours_v3`, hold latch v1
+(`ACP_HOLD_LATCH` default 1; latch v2 is measured, not adopted), slope gate strict. Every apparatus table names both.
+- acp2 kit (`/mnt/filesystem-g4/tracks/acp/evalkit_C`): repo copy updated to the fixed eval code (old files in `repo_pre_v3_backup/`),
+  the ours_v3 solid cache copied from the desktop, scorers `score_Capp.sh`, `score_Ctg.sh`, `score_Mgait.sh` now use
+  `--apparatus ours_v3`, export `ACP_HOLD_LATCH=1 COURSE_SLOPE_GATE=strict`, and write to **`eval/apparatus_v3/`** (table
+  `eval/apparatus_v3/table.txt`, header names course and latch). Old-course results stay in `eval/apparatus_C/` untouched; the
+  old scripts are `score_*.sh.ours_v2.bak`. M_gait pairs (every 500th after 31,000) are scored on ours_v3 from the first pair.
+- Desktop: the live watchers (`eval-capp-watch`, `eval-mgait-watch`) score routes only; the M_gait turn / arm replays moved from
+  ours_v2 to ours_v3 (so that column is not comparable with C_app's render-review numbers on ours_v2). The 50-seed apparatus runs
+  are on acp2 only.
+
+**Hold latch v2: built, measured, NOT adopted** (`ACP_HOLD_LATCH=2`, opt-in; the default stays `1` = the 2026-12-03 latch for
+heading-less stations only; `0` = 2026-11-27). v2: at a station WITH a heading, once the robot has held there and then leaves the
+0.20 m disc, the command keeps the station's heading while it walks back (the adapter's back-up "face" branch) instead of turning
+to the bearing of the point (about 160 deg away at B1 on the down ramp). `eval/adapters/acp.py`; the depth adapter inherits it.
+Before / after, C_app 35,500, vary, seeds 2000-2049, OLD course ours_v2 so only the latch differs (`eval/out/apparatus_v3/latch_*`):
+
+| Latch | full route | to C2 | ramps section | hold flips (total / worst trial) | station time per trial, median | time of successes, median | failures |
+|---|---|---|---|---|---|---|---|
+| v1 (before) | 45 / 50 (90 %, CI 79-96) | 48 / 50 | 48 / 50 | 209 / 17 | 40.3 s | 91.3 s | 5 falls (waypoints 18-29) |
+| v2 (after) | 30 / 50 (60 %, CI 46-72) | 38 / 50 | 38 / 50 | 122 / 5 | 42.6 s | 89.6 s | 7 stalls and 1 fall at waypoint 13 (B1), 2 stalls at 18, falls later |
+
+v2 removes the back-and-forth (flips 209 -> 122, worst trial 17 -> 5) but costs 15 successes of 50: asked to walk back up the ramp
+to B1 backwards / sideways with the heading held, the policy stalls or falls there. So v2 is not the default. Seed 2006 alone had
+looked better (115.4 -> 102.5 s). From 2026-12-04 01:10 to 01:47 UTC the default in the working tree was 2 while the comparison
+ran; a run's `summary.json` `hold_latch` says which it used.
+
+**Re-score on ours_v3, hold latch v1** (perfect maps, MuJoCo CPU on the desktop, seeds 2000-2049, 50 trials per cell; full route =
+the harness's success, in brackets the headline to C2; `eval/out/apparatus_v3/v3l1_*`, table.txt, stats.txt). Old-course column =
+ours_v2 with slabs, latch v1, from acp2 `eval/apparatus_C/table.txt` (not comparable as a series; shown to size the change).
+
+| Pair | fixed | vary | pad | old course: fixed / vary / pad |
+|---|---|---|---|---|
+| C_tg 34,500 | 42 / 50, 84 % (CI 71-92) [46] | 42 / 50, 84 % (71-92) [47] | 39 / 50, 78 % (65-87) [45] | 34 / 37 / 35 |
+| C_app 35,500 | 44 / 50, 88 % (76-94) [46] | 41 / 50, 82 % (69-90) [45] | 41 / 50, 82 % (69-90) [45] | 39 / 45 / 42 |
+| C_app 36,000 | 46 / 50, 92 % (81-97) [46] | 42 / 50, 84 % (71-92) [47] | 38 / 50, 76 % (63-86) [42] | 42 / 42 / 40 |
+
+Median time of the full route 77-88 s; side hits 26-39 per trial; ramps section 42-47 of 50. With 50 trials the intervals are about
++-10 points, so no cell's change from the old course is significant on its own. The same nine cells with latch v2 (not adopted,
+`eval/out/apparatus_v3/v3_*`): C_tg 37 / 38 / 35, C_app 35,500 27 / 28 / 30, C_app 36,000 39 / 43 / 40 of 50.
+Not done: no trial renders on ours_v3 (one course frame only: `eval/out/course_v3/ramps_before_after_cam0.png`, plot
+`wedge_before_after.png`); acp2's scorer kit and the six desktop watchers still run ours / ours_v2; park_all_v2 (deploy scene) still
+has the 114 flat riser boxes of ours_v2.

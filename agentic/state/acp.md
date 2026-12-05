@@ -2579,7 +2579,7 @@ still share 0.6 %; goal success 0.69. Per family: tools/zone_summary.py <run> --
 ## HOW TO RESUME (current at 2026-11-29 23:00 desktop clock = the 2026-11-30 plan night)
 - Desktop run s4x4 (straight 4x4s only, single 5090): `systemctl --user status acp-s4x4 acp-s4x4-score acp-tb`; run folder ~/acp_local_runs/s4x4
   (train.out, metrics.jsonl, supervisor.log, tb/, pairs/, scores/, deploy_scores.jsonl); stop: `bash models/acp/code/ops/desk_run.sh stop`.
-- TensorBoard http://127.0.0.1:6006 (ops/tb_serve.sh; node sync with NODE= NODE_RUN= set in the shell, never in files).
+- TensorBoard http://<public-ip>:6006 (ops/tb_serve.sh; node sync with NODE= NODE_RUN= set in the shell, never in files).
 - Progress: models/acp/straight4x4_progress.md + straight4x4_progress_metrics.png / _training.png (re-drawn by score_summary.py per export);
   baseline release in models/acp/straight4x4_baseline/ (4 good / 4 mixed / 22 bad of 30).
 - What went wrong today: 2-rank data-parallel deadlock at iteration 2 (planner recorder per-family sums ran on one rank only; fixed in
@@ -3206,3 +3206,548 @@ clean sim walks (s3_v2 ckpt_023000 only; never s4x4 / s3_all8 / s3_v6*), plus Pi
   {side}_ring_toe_* only. Nebius fresh run picks up ACP_BOX_SOLREF=0.01 ACP_FOOT_RING=1 from ops/nebius_flags.env (gate refuses otherwise).
 - Open: GPU speed cost of the ring (measure when a GPU is free); goal_tiles_v5u.json zero walls (re-import or patch when no run reads it).
 
+
+## s3_ft1 restart work, 2026-12-01 (ACP agent; detail in docs/FINDINGS.md 2026-12-01 entries, models/acp/LEDGER.md rows 45-47)
+- LR-only restart LIVE since 13:45 UTC from ckpt_027000: ACP_FT_LR_MAX 2.5e-5 (flags.env, backup flags.env.bak_pre_lr_20261201); lr at cap, kl ~0.0015.
+- Crash causes: 11:35 = planner Recorder history slot overflow at odd MAXT 3371 (acp/planner.py, test acp/crash_fix_test.py); 05:39 = label
+  cache written by all ranks at once (acp/data.py atomic save, self-healing load). Fixed in the package code, not in the running code_frozen.
+- Phantom risers: tools/solid_prims.py raster_risers fixed (slab + caps + lower boxes; no box past its source cells + 3 cm); data v5z
+  (v5u families) new files; gate config/sim_realism.py riser_reach in acp/realism_gate.py and eval/harness.py solid_gate. v5u fails, v5z passes.
+  v5w (MAX_TILT only), v5x / v5y (box-hungry first versions) are superseded files in data/ (not used; delete only with the coordinator).
+- Package switch script: models/acp/code/ops_g8/fresh/ft_switch_r2.sh, PKG=datafix (data v5z + crash fix + riser gate on the live LR,
+  wall_slots 512) and PKG=full (adds beam pile, wall-station routes, ACP_SEEN_FOOTMAX; data v5w must be re-imported with the final
+  solid_prims first: delete nothing, use a new tag, e.g. TAG=v5zb SKIP without ext_beam_pile, and point DTAG at it). Node staging:
+  runs/ft1_r2_prep (code_src, logs, audits), run dir files runs/finetune_ft1/{code_df,flags_df.env,cfg/ft_s3_df.json,DF_PREPARED}.
+
+## HOW TO RESUME (current at 2026-12-01 ~15:00 UTC node clock)
+- Running: acp-s3_ft1 (LR 2.5e-5, from 27,000), acp-export-s3_ft1, acp-ftscore-ft1. Nothing else of ours on the GPU.
+- Prepared (not switched): PKG=datafix. Go (coordinator, on the user's go):
+  ssh <acp8> 'PKG=datafix bash /mnt/filesystem-g4/tracks/acp/runs/finetune_ft1/code_df/ops_g8/fresh/ft_switch_r2.sh go'
+  waits for the next checkpoint, STOP, latest.pt = that checkpoint, starts with code_df / flags_df.env / cfg ft_s3_df.json; log
+  runs/finetune_ft1/switch_df.log. After go check: [realism] line incl. riser_reach, s/it vs before (wall_slots 373 -> 512), heartbeat.
+- Open: PKG=full needs a beam-pile import with the final solid_prims (see above) and a fresh prepare; eval cache rebuild for 'ours' is the
+  eval monitor's (scratch rebuild: 0 risers past 3 cm); route_seen_test runs on the desktop only.
+
+## Waist depth student for s3_ft1 28,250 on the single-GPU node "acp" (2026-12-01, helper agent) - PAUSED
+- Kit: /mnt/filesystem-g4/tracks/acp/students/kit_ft1 (repo subset, pair_s3_ft1_028250 copy, init/fine_y3_last, venvs ~/acpd_env (cu128) and
+  ~/acpd_cpu (CPU torch) on the node). Chain run_ft1.sh: data_r1 (record, extended_v5 training tiles, route-eval tiles excluded) -> data_d1
+  (DAgger fine_y3_last) -> ft1_a (fine-tune fine_y3_last, new data only: seen-map labels have walls at real height) -> data_d2 -> ft1_b.
+- 2026-12-01 ~17:30 UTC PAUSED on the coordinator's word (GPU for the planner-feedback test): unit acpd-ft1 stopped at data_r1 411/512 courses;
+  partial data kept in runs/data_r1_part1 (nothing deleted). GPU free (no compute process). Still running, CPU only, nice 15: baseline scoring
+  units acpd-score-base / acpd-score-base2 (teacher 28,250 perfect on ours / ours_v2, fine_y3_last with 28,250 and with release under robot noise).
+- HOW TO RESUME: on the coordinator's word, on the node: `systemd-run --user --unit acpd-ft1 --collect -p MemoryMax=180G -p MemorySwapMax=0 bash
+  /mnt/filesystem-g4/tracks/acp/students/kit_ft1/run_ft1.sh` (re-collects data_r1 from scratch; or add runs/data_r1_part1/data to the train
+  lines). Status: kit_ft1/status.txt. Then post_pkg.sh (ONNX + checks), score.sh (clean/robot/robot_v2), robot package in ~/acp_robot_candidates/ft1_028250_student/.
+- Packaging dry run (fine_y3_last + pair 28,250, post_pkg.sh, node CPU): student ONNX parity 9.5e-06 m PASS, tracker.onnx 2.0e-05 PASS,
+  obs_check.npz PASS (obs_check_pair.npz missing in the pair, planner not checked), deploy core A1 parity PASS (action 1.5e-05). data_r1_part1 = 821 episodes.
+
+## Planner-feedback switch "pqv2" (2026-12-01, helper agent; LEDGER row 48, docs/FINDINGS.md "Planner feedback: admission ...")
+- What: code_pqv2 = code_df + acp/pool.py, planner.py, train.py, env.py, zones.py (switches in the acp/pool.py header); flags_pqv2.env =
+  flags_df.env + 2 lines: `ACP_POOL_ADMIT=age ACP_POOL_NEWEST=1 ACP_POOL_REBAL=1 ACP_POOL_ARCH_K=2 ACP_POOL_ARCH_MAX=6e6 ACP_POOL_QV2=1
+  ACP_POOL_WMODE=adv ACP_POOL_WALKLOG=<run>/walks/walks_rank{rank}.jsonl` and the TEMPORARY family pause
+  `ACP_GOAL_FAM_W=ext_homes:0,ext_street_front:0,ext_tight_spots:0,corridor:0` (user; resume by deleting that line). Same data v5z,
+  cfg/ft_s3_df.json, LR 2.5e-5, ARCH_SHARE 0.2. Seen footmax, arm weights 3/3/2, beam pile (v5zb, imported and published, unused),
+  wall stations: built, left OUT by the user ("focus on the planner feedback"); FEATURES=1 at prepare adds them.
+- Switch: finetune_ft1/code_pqv2/ops_g8/fresh/ft_switch_pqv2.sh (prepare / go / status), armed by /tmp/pqv2_arm.sh when the prepare passes;
+  log finetune_ft1/switch_pqv2.log, progress finetune_ft1/pqv2_progress.log, prepare ft1_pqv2_prep/prepare_pqv2.log.
+- FALLBACK (back to datafix from the switch checkpoint N): `touch $R/STOP` (R = runs/s3_ft1), wait for the unit to stop, `cp $R/ckpt_N.pt
+  $R/latest.pt; mv $R/pool_archive $R/pool_archive_pqv2; cp -al $R/pool_archive_pre_pqv2 $R/pool_archive; rm $R/STOP; MODE=finetune BASE=ft1
+  FT_CODE=$F/code_df FT_FLAGS=$F/flags_df.env FT_DATA=$F/cfg/ft_s3_df.json FT_HASH=$F/code_hash_df.txt bash $F/code_df/ops_g8/fresh_run.sh start`
+  (F = runs/finetune_ft1; latest_pre_pqv2.pt is the old latest).
+- Evidence: 1-GPU 4x4 test on node "acp" (runs/pqv2_4x4_on, then pqv2_4x4_off as control): first rotation 2,774 of 4,525 archive candidates
+  entered (direct table count; live run 1-2 %), 452 old walks evicted, 201 newest slots. Metric checks vs raw physics: tools/verify_pool_metrics.py.
+- 2026-12-01 19:35:14 UTC: pqv2 STARTED on acp8 from ckpt_029500 (code_pqv2 hash 551c4f1e; flags_pqv2.env = flags_df.env + ACP_POOL_* line + ACP_GOAL_FAM_W pause).
+  Started with /tmp/pqv2_switch_fixed.sh startnow (the frozen script's hash check ran sha256sum under setpriv with an unreadable <(...) list;
+  fixed copy in the repo models/acp/code/ops_g8/fresh/ft_switch_pqv2.sh). Single node "acp": 4x4 control arm (runs/pqv2_4x4_off) running,
+  then the on-arm resumes from its 29,000 with the fixed code (tmux pqv2_resume -> runs/pqv2_test1/resume_on.sh, to 29,600).
+  HOW TO RESUME: read finetune_ft1/pqv2_progress.log and switch_pqv2.log; first rotation at 29,750 (pool/rot_* in metrics, [pool-rot] in train.out);
+  4x4 reports: python tools/pool_test_report.py <run> 250 28500 (or 29000 for the resumed on-arm); raw checks: tools/verify_pool_metrics.py <run>.
+  Open: ascent-landing part (not built), raw-state check of the stairs/* metrics (needs a stairs probe), planned_near_face reward uses the ankle point vs a toe threshold (decision).
+
+## pqv3 build brief (2026-12-01 23:30 UTC; written by the pqv2 helper agent at its context limit, for a fresh agent)
+- Running now: s3_ft1 resumed UNCHANGED from ckpt_031000 at 23:19 UTC (code_pqv2 / flags_pqv2.env / cfg/ft_s3_df.json), FT_LEN=12000 -> end 35,000
+  (fresh_run.sh start with FT_LEN env; schedule.json still says 31,000: cosmetic). 8.75 s/it. Progress log: finetune_ft1/pqv3_progress.log.
+- User GO: build pqv3 = code_pqv2 + flags (off = byte-identical; acp.pad_routes_test strips '# POOL>' / '# PAD>' blocks of planner.py and
+  env.py and compares a hash: put every planner.py / env.py edit inside '# POOL>' ... '# <POOL' with no extra blank lines outside), then
+  switch the 8-GPU run at its next checkpoint. Template: models/acp/code/ops_g8/fresh/ft_switch_pqv2.sh (prepare / startnow / _go; use the
+  plain `head -n -1 $H2 | sha256sum -c -` hash check, NOT under setpriv; run unit tests with `env -u ACP_GOAL_FAM_W`).
+- Items (coordinator messages 23:18-23:30; user decisions):
+  1. Per-foothold outcome weight in the planner loss: planner.py label_weights / Recorder.flush (tw_next -> QTileReplay.tw, take_w,
+     planner_loss_w). Grade at flush time (hindsight) the stance foot's last touchdown before a 4x4 / log / block crossing and the swing
+     foot's own last touchdown: face contact / strike / trip / giant step / swing brush / clearance < 3 cm / landing on the top or far edge
+     -> low (~0.1); clean -> up (~2); others 1. Needs per-step events in the recorder: zones already computes ct_ (crossing), fsn_q (face
+     contact), first (swing brush), margin[...,0] (toe clearance), strike/trip (pq_step cols 0-2); add per-recorded-env event flags with the
+     step index (like Recorder.pev) and map them to the footholds via self.c (contacts) in flush.
+     Stairs: down BAD = heel within 3 cm of the nosing or past it, or nosing contact; up BAD = sole support on the tread < 80 % (heel off
+     the back edge) or a toe / shin / knee strike on the next riser / nosing, or landing on the nosing; NOT toe distance (X2 foot 0.22 m vs
+     treads 0.24-0.25 m). zones._stair_pose has the geometry (heel / toe distances, run); fix stairs/up_unsafe_* to this rule.
+  2. Stance band in pool.walk_quality_v2 / zones col 9: fault < 5 cm, fine 6-15 cm (today: < 15 cm = fault); giant-step limit 0.40 m and
+     1.3 x median (X2 leg hip-ankle 0.60 m; check vs Pico step lengths).
+  3. Tracker reward for sole clearance over an obstacle top / nosing while the swing foot passes it (saturating, full at >= 4 cm, 0 at <= 0),
+     own flag + ramp (~250 its, like NT.ft_set); reward-hacking table (standing / stepping in place / high-stepping on flat must not earn it)
+     in the ledger row; weight from the approach-term scale (zones clearance term AT.clearance, C_FULL 0.05, already exists - check overlap).
+  4. Bump-penalty multiplier flag (face_contact_any_phase + strike terms, severity-scaled, ramped): BUILT but at 1.0 (user: "keep it off").
+  5. Metrics: stance foothold share by grade, mean planner weight by planned toe-gap bin (0-2, 2-4, 4-7, 7-10, 10-15, 15-20, 20+ cm), corr,
+     swing clearance p10 / p50, per-crossing step length; tb_links descriptions. Key check: close stances get clearly less weight than 7-15 cm.
+- Known state / pitfalls: pool.py legacy-walk bug (walks without Q2 get Q from the v1 bucket and win adv weights; mixed routes rank on v1;
+  docs/FINDINGS.md and the last reports) - fix A/B/C proposals in the coordinator's log; per-tile share rule drops ~50 % of walks.
+  Verification tools: tools/verify_pool_metrics.py (probe dumps, ACP_POOL_PROBE_K), tools/pool_table_check.py, tools/pool_test_report.py.
+
+### pqv3 HOW TO RESUME (paused by the user 2026-12-01 ~23:40 UTC; nothing of pqv3 runs; acp-s3_ft1 untouched, still the stopgap)
+- Work dir (acp8): /mnt/filesystem-g4/tracks/acp/runs/ft1_pqv2_prep/pqv3/ (777; the agent's sudo to the track user uid 1001 is refused by the permission classifier, so finetune_ft1/pqv3_progress.log could not be written: progress is in pqv3/pqv3_progress.log here). code_pqv3 = code_pqv2 + new acp/pq3.py (all switches and helpers, docstring = spec) + acp/pq3_test.py + edits in planner.py / env.py (inside '# POOL>' blocks), zones.py, pool.py (import), approach_terms.py (swing_clear term), train.py (PQ3.set_it, pq3/* metrics). Local copy of the edited files: the agent's scratchpad (not in the repo).
+- Flags (none set yet; flags_pqv3.env NOT written): ACP_PQ3_FHW=1 (per-foothold weights: W_BAD 0.1 / W_GOOD 2.0 on the crossing foot's pre-crossing foothold, its landing and the other foot's stance; crossings graded at the landing: strike/graze/trip, stance face contact, clearance < 3 cm, swing brush, landing on top, feet > 0.55 m apart = bad; stair risers by strikes/trips; stairs down heel < 3 cm of nosing, up support < 80 % or a hit), ACP_PQ3_BAND=1 (v2 stance fault < 5 cm), ACP_PQ_GIANT_M=0.55 (planned: v2 giant limit; 0.40 flags a clean 9 cm beam crossing, feet ~0.43 m apart; not yet checked against Pico steps), ACP_PQ3_CLEAR=1 + ACP_PQ3_IT0=31000 (swing_clear 10 per landing at >= 4 cm, paid only at a landing past the face line, not on top, no hit; ramp 250 its), ACP_PQ3_BUMP left unset (=1.0).
+- Tested: py_compile all; acp.pq3_test 12/12 (weights reach the right targets, flags-off label weights unchanged, bins, saturation); acp.pad_routes_test 25/25 incl. the flags-off hash of planner.py / env.py.
+- Left (in order): other unit tests with `env -u ACP_GOAL_FAM_W` (list in ft_switch_pqv2.sh step 4); copy ft_switch_pqv2.sh -> ft_switch_pqv3.sh (TG=pqv3, C0=code_pqv2, FL0=flags_pqv2.env, NDIFF = number of pqv3 flag lines, PQV3_FLAGS above, smoke grep for a pq3 line, START_CKPT=31000, FT_LEN=12000, fallback code_pqv2 / flags_pqv2.env from ckpt_031000); prepare (gates, data check, 2-rank CPU smoke with the pqv3 flags); reward-hacking table for swing_clear in LEDGER; then (needs sudo as uid 1001: user or coordinator) STOP + latest.pt = ckpt_031000 (old kept as latest_pre_pqv3.pt) + start. After start: weight-by-bin table pq3/w_bin_* (close bins must be clearly below 7-15 cm). Pending: raw-sim-state check of the new metrics (PQ_PROBE route), tb_links descriptions, nosing contact in the stairs-down rule, far-edge landing.
+- Next command after resume (CPU only): cd $W/code_pqv3 && for t in acp.pool_feedback_test acp.crash_fix_test acp.ft_test acp.next_terms_test acp.strike_release_test; do env -u ACP_GOAL_FAM_W PYTHONPATH=/mnt/filesystem-g4/tools:$PWD CUDA_VISIBLE_DEVICES= /opt/acp_home/acp_env/bin/python -m $t; done
+
+### pqv3 single-GPU run, HOW TO RESUME (2026-12-02 ~00:30 UTC; acp8 is DOWN; single node "acp", GPU idle)
+- Run dir: /mnt/filesystem-g4/tracks/acp/runs/pqv3_1gpu (progress.log = the log for watchers; run.sh launcher; export_watch.sh exports every 500th ckpt to $T/eval/pair_pqv3_1gpu_<it>; flags_pqv3.env = finetune_ft1/flags_pqv2.env + GOAL_FAM_W (ext_single_beams, ext_beam_fields, stairs_up, stairs_down, ext_stairs, ext_real_stairs, ext_nosed_stairs at 1, rest 0), own WALKLOG / PROBE, ACP_PQ3_FHW=1 BAND=1 CLEAR=1 IT0=31000 BUMP=1.0, ACP_PQ_GIANT_M=0.55, ACP_PQ3_SUP_DOWN=0.75). 12,000 envs, 31,000 -> 33,000, ckpt every 250, archive empty, latest.pt = s3_ft1 ckpt_031000.
+- Code: run dir code_snapshot/ (hashes in code_hashes.txt) is now the canonical pqv3 code; the source ft1_pqv2_prep/pqv3/code_pqv3 is NOT writable by NODE_USER and lacks the two fixes below (originals in pqv3_1gpu/bak_supdown/).
+- What happened: launched 23:51 UTC; relaunched 23:5x with the coordinator's stairs-DOWN rule (pq3.down_unsafe: support on the tread < 0.75, heel < 3 cm of nosing, or nosing contact; also drives stairs/down_unsafe; pq3_test 13/13); crashed 23:56:32 on the first env step at zones.py:869 (P[gi, [1, 0], :2], two advanced indices). Fixed (pg_.flip(1)); tests/pq3_sim_smoke.sh (s3_rules_test part B, 64 CPU envs, real zones.step, flags_pqv3.env) passes 15/15, and reproduces the crash on the pre-fix file. Other tests: pad_routes 25/25 (on the patched snapshot), pool_feedback, crash_fix, ft, next_terms, s3_rules (part A) pass.
+- NOT relaunched: coordinator hold (user reconsidering the approach; pqv4 cancelled, nothing of it on the node). Relaunch only when told: `tmux new -d -s pqv3 "bash $T/runs/pqv3_1gpu/run.sh"; tmux new -d -s pqv3x "bash $T/runs/pqv3_1gpu/export_watch.sh"` (rm FAILED is done by run.sh). Watch the first 50 its of train.out; first rotation numbers at ~250 its (pq3/w_bin_*, grades, toe gap mean / p10, clearance p10 / p50, face contacts per walk, success / falls per family, stall / in-place).
+- Stop rule: success -5 points or stall / in-place rate doubled for two rotations -> tell the coordinator, do not revert.
+- Pending (deferred): raw-sim-state check of the new metrics, tb_links descriptions, reward-hacking table for swing_clear, 0.55 m vs Pico step lengths.
+- Arms 28,500-29,600 (pqv2 planner feedback on vs off, 4x4 only): no measurable effect (same window: success 0.618 on vs 0.686 off, contacts/walk 2.80 vs 2.95, strikes/crossing 0.518 vs 0.505).
+
+### smpf_1gpu HOW TO RESUME (step-marked planner feedback, Parts A+B; 2026-12-02 ~01:30 UTC node clock; single node "acp")
+Plan: `docs/PLAN_STEP_MARKED_PLANNER_FEEDBACK.md`. Part C, stance band, swing-clearance reward and bump multiplier are NOT built / OFF.
+- **Running** (tmux on acp): `smpf_train` = `bash $T/runs/smpf_1gpu/run.sh` (12,000 envs, from s3_ft1 ckpt_031000 to 33,000, ~8.3 s/it,
+  ETA ~05:55 UTC); `smpf_export` = `export_watch.sh` (pairs `$T/eval/pair_smpf_1gpu_<it>` every 500); `smpf_verify` = raw-state mark
+  check once ckpt_031500 exists -> `verify_smpf_31500.txt` + line in progress.log.
+- **Run dir** `$T/runs/smpf_1gpu`: code/ = copy of pqv3_1gpu/code_snapshot (zones.py:869 fix in) + smpf edits (originals in bak_pre_smpf/):
+  planner.py new `# POOL>` block counting occupied targets at weight 0, pq3.Log rows `pq3/tgt_n`, `pq3/tgt_w0_share`, zones.py probe fields
+  pq3_g/k/gap/clr/sep/land, new `acp/smpf_test.py`, `tools/verify_smpf_marks.py`. Start ckpt latest.pt = ckpt_031000 (it 31000, sha
+  d43e079a = backups/s3_ft1_20261201). Archive empty at start.
+- **Flags** `flags_smpf.env` = pqv3_1gpu/flags_pqv3.env (s3_ft1 fine-tune limits, LR cap 2.5e-5, archive share 0.2, data v5z ft_s3_df.json,
+  4x4 + 5 stair goal families, SUP_DOWN 0.75, ACP_PQ_GIANT_M 0.55 kept from pqv3) with ACP_PQ3_FHW=1 LOG=1 W_BAD=0 W_GOOD=1 BAND=0 CLEAR=0
+  BUMP=1.0; WALKLOG / PROBE_DIR repointed to smpf_1gpu.
+- **Tests (01:09-01:18 UTC)**: all CPU unit tests pass (smpf_test 13/13, pq3_test, pad_routes 25/25, pool_feedback, test_pool 15/15 as
+  script) except pad_sideback_test and route_seen_test (input files not on the node; pre-existing, code untouched); pq3_sim_smoke 16 ALL PASS
+  with flags_smpf; realism gate ok (solid 0, riser past_3cm 0, seen 0, settings ok, no override). Weight 0 = target removed from the weighted
+  mean of the affordance loss (planner_loss_w), no division by zero (all-zero batch -> 0).
+- **What went wrong / finding (it 31046)**: crossings graded BAD 90.8 % (434), flat across planned stance bins (0-2 cm 96 %, 15-20 cm 89 %,
+  20+ 88 %). The plan expected 40-55 % weight loss close and 8-16 % far; clearance < 3 cm (clear_p50 3.2 cm) and swing contacts mark nearly
+  every crossing, so Part B as specified removes ~90 % of crossing footholds in every bin (8.7 % of all occupied planner targets) and gives no
+  stance signal. Run left going; question for the user (via coordinator): keep the grade, or weight only by the stance-related clauses.
+- **Next check**: ~02:40 UTC verify_smpf_31500.txt (raw check on more events); ~03:00 UTC (it ~31,500) section-4 metrics vs s3_ft1;
+  at 33,000 DONE/FAILED in the run dir.
+- **r2 restart (2026-12-02 02:34 UTC, user decision via coordinator "go with your recommendation")**: `ACP_PQ3_W0_CLAUSES=stance` (flag in
+  pq3.py, default "all" = old): a crossing gets weight 0 only for toe on the face before lift-off, strike / graze / trip in the swing, giant step;
+  clearance < 3 cm, swing brush, landing on top -> grade code 3 (BAD in metrics, weight 1). Stairs unchanged. New metric `pq3/w0_bin_*`.
+  Code: `patch_smpf2.py` (originals bak_pre_r2/); smpf_test 17/17, pq3_test, pad_routes 25/25, pool_feedback, crash_fix, pq3_sim_smoke ALL
+  PASS, realism gate all 0. r1 stopped at 31500 by kill -TERM of its PID; r1 outputs in `r1/`; latest.pt = ckpt_031500 copy (it 31500);
+  planner archive empty again. Raw check at 31500 (r1): 38 events, agree 94.7 %.
+- r2 at 31551: weight-0 share of crossings by stance bin 0-2 90 %, 2-4 87 %, 4-7 71 %, 7-10 64 %, 10-15 70 %, 15-20 70 %, 20+ 78 % (n 22-204);
+  BAD share still ~90 % flat; targets at weight 0 8.3 %. Strikes / grazes / trips still zero ~70 % of far crossings.
+- Watchers (tmux): smpf_train, smpf_export, smpf_verify (raw check at 32000 -> verify_smpf_32000.txt), smpf_ckpt (`ckpt_watch.sh`: per
+  500-it window report -> ckpt_reports.jsonl + progress.log, WARN if success falls > 5 pts over two checkpoints; logs only).
+  Baseline window 31000-31500 (r1): success 0.492 (4x4 + stair families only), toe on face 0.205, clearance p10 -8.8 cm, plan toe p10 3.1 cm,
+  contacts/walk 2.58, stairs down unsafe 0.300.
+- Next: ckpt 32000 ~03:50 UTC, 32500 ~05:05, 33000 (end) ~06:20 UTC: read ckpt_reports.jsonl and verify_smpf_32000.txt.
+- 32,000 check (04:10 UTC): window vs baseline: zero-contact 4x4 walks 6.7 % vs 4.7 %, low clearance per crossing 0.476 vs 0.470, stairs up
+  unsafe 0.390 vs 0.375, success 0.494 vs 0.492; others flat (progress.log). w0 bins 89 / 82 / 75 / 67 / 66 / 64 / 79 %. Raw check 73 events
+  agree 93.2 %. FINDING: ~86 % of planner samples are reference walks (harvest_release 32 % of live, other reference sets 54 %), ungraded
+  (zones grades goal envs only) -> taught at weight 1; not changed without the user's word.
+- PREPARED, not applied: r3 `flags_band.env` (+ACP_PQ3_BAND=1) and `band_switch.sh` (run on coordinator go once ckpt_032500 exists;
+  stops train by PID, latest.pt = ckpt_032500, keeps archive and watchers). Tests passed (pq3_test, sim smoke, gate).
+- r3 (05:10 UTC): `band_switch.sh` ran: ACP_PQ3_BAND=1 (flags_used.txt), restart from ckpt_032500; r2 flags kept as flags_smpf_r2.env.
+  Window 32,000-32,500 (r2): zero-contact 4x4 walks 6.3 %, low clearance per crossing 0.473, stairs up unsafe 0.366, down 0.318, contacts/walk
+  2.59, success 0.518 (stairs_up 0.445, stairs_down 0.557, single_beams 0.691, beam_fields 0.617, ext_stairs 0.576, nosed 0.323, real 0.483),
+  toe on face 0.201, clearance p10 -8.9 cm, plan toe p10 2.7 cm; w0 bins 88 / 81 / 76 / 68 / 68 / 67 / 79 %.
+- NEXT BUILD (user yes 2026-12-02; for a fresh agent - this agent hit its context limit): one flags-only restart from the newest ckpt with
+  ACP_PQ3_REF_MARKS=1 + ACP_PQ3_CLOSE_W0=1, BAND=1 kept.
+  (a) REF_MARKS: DRAFT patch `$T/runs/smpf_1gpu/patch_smpf3_DRAFT.py` (NOT applied, NOT tested): second Zones instance env.zones_ref stepped on
+      recorded reference envs (rm = first rec.n envs & ~gm) in a new env.py POOL block right after self.zones.step; outputs discarded (no reward,
+      no strike cost, no metrics; apply_pert only on self.zones -> physics unchanged); dist/gxy zero -> u = heading; family: harvest_release@<fam>
+      -> that goal family, other reference sets -> a non-stair family; zones_ref.reset(ids) beside zones.reset; pool_step3 takes reference rows
+      from zones_ref (env._ref_mask). Recorder.src_tbl (clip -> 0 goal / 1 harvest / 2 other) set on first call; pq3 bin metrics goal-only;
+      new metrics pq3/tgt_w0_share_{goal,harvest,ref,archive} (archive counter in pool.planner_batch). Check before applying: anchor
+      "    def step(self" = AcpEnv.step at env.py:847 (helper inserted before it, inside POOL markers); data.clip_set / data.is_goal shapes (C,).
+  (b) CLOSE_W0 (user: mark the touchdown the foot lifted from when the executed toe-to-face at lift-off < BAND_M): in zones.py pq3 block latch
+      close_ = (pq3_close & ~rs_) | (ct_ & (self.df_lift_a[gi] < PQ3.BAND_M)) per swing like fs_; when ACP_PQ3_CLOSE_W0=1 add close_ to g_bad
+      and to w0_ (stance clause). onset_weights already maps the grade to `pre` = the same foot's previous onset (excl[land, e, f]) = the
+      touchdown it lifted from; unit test must assert that index (not the other foot's), 3 cm/no contact -> 0, 8 cm clean -> 1.
+  (c) Test: ref_marks_test (sim, built like s3_rules_test part_b: 64 envs, Recorder, setup_goals(0.5); step ~300 with the ckpt policy or
+      random actions; assert zones_ref.pq3_g > 0 on some reference rows and that a flushed reference walk with a BAD grade gets tw 0 on its
+      pre-crossing targets), smpf_test (+CLOSE cases), pq3_test, pad_routes_test (edits inside POOL blocks only), pq3_sim_smoke, realism gate.
+  (d) Restart like band_switch.sh (stop train by PID via pgrep pattern in that script, latest.pt = newest ckpt, flags). Verify: no traceback,
+      rate, pq3/tgt_w0_share_* (reference was ~0.5 % before), pq3/w0_bin_0_2 and 2_4 near 100 %.
+- r4 BUILT (2026-12-02 05:40 UTC, fresh agent): `patch_smpf3.py` (reviewed rework of the DRAFT) applied IN PLACE to `$T/runs/smpf_1gpu/code`
+  (user rule 2026-12-02: one code folder; code_r4 test copy folded in and deleted; rollback via the coordinator's git snapshots + flags).
+  ACP_PQ3_REF_MARKS=1: env.zones_ref (grading-only Zones on recorded non-goal envs; outputs discarded, perturbation never applied; u = heading;
+  family: harvest_release@fam -> fam, set names stair*/gs* -> ext_stairs, others -> blocks). Fixes vs DRAFT: stair reference sets got a
+  stair family (DRAFT gave them a non-stair family -> every tread landing = "on top"/close), clearance/step metric values goal-only
+  (pool_step3 vmask), zones_ref.stage synced, a stray blank line outside the POOL markers removed (pad_routes "off" hash check).
+  ACP_PQ3_CLOSE_W0=1: pq3.close_latch (per swing): toe crossing in a swing whose lift-off toe-to-face df_lift_a < BAND_M -> g_bad and w0_
+  (code 1, weight 0 on that foot's pre-crossing touchdown + landing + other foot's stance, as every BAD); not on stair families.
+  Tests (CPU): smpf_test 0 failed (+6 CLOSE / per-source cases), pq3_test, pad_routes 25/25, pool_feedback, test_pool, crash_fix (flags off);
+  ref_marks_test (sim, ckpt_032500 actor, 300 steps) ALL PASS: 32 ref rows, ref events 37 (14 BAD) -> 23 onsets at weight 0; pq3_sim_smoke
+  ALL PASS; realism gate all 0. New metrics pq3/tgt_w0_share_{goal,harvest,ref,archive}. Ledger rows 50-51.
+- Chain (tmux smpf_chain4 = chain_r4.sh): at the r3 DONE (33,000) runs r4_switch.sh (flags_r4.env -> flags_smpf.env, r3 flags kept as
+  flags_smpf_r3.env, latest.pt = ckpt_033000, watchers restarted). run.sh END default now 40,000.
+- NIGHT PLAN (tmux smpf_night = night_plan.py, state night_state.json, log lines "night:" in progress.log): step 1 r4 judged at +500
+  (flat/worse -> end) or +1,000; step 2 = + ACP_PQ3_CLEAR=1 (IT0 = restart it; flags_r5_clear.env; reward-hacking table already in
+  progress.log); rollback rule (success -5 pts over two windows or -8 in one, in-place x2, clean metric clearly worse) -> restart from the
+  step's start ckpt with previous flags, later files moved to rb_<it>_<t>/. Step 3 (Part C, ACP_PQ3_ALT from partc_build/) NOT automated:
+  an agent applies it in place as a patch once ready and step 2 has run >= 500 its. clean_report.py <run> a b = zero-contact 4x4 walks,
+  low clearance per crossing, per-family success / fall / timeout-stall, in-place rate.
+- 2026-12-02 07:26 UTC r4 LIVE (r4_switch.sh, from ckpt_033250; r3 had continued past 33,000 via chain_r4 with r3 flags, run.sh END now
+  40,000). Test reruns: pad_routes 23/24 and pool_feedback FAIL with ANY run flags (r2/r3/r4 alike) - bisect: ACP_PAD_SIDEBACK=1 (curve
+  carrot check) and ACP_PQ_GIANT_M=0.55 (test asserts default giant values); flags off in code/: 25/25 and PASS -> test assumptions, not r4.
+  First numbers (it 33292): no traceback; fps ~30-33k (35k before; CPU load from tests + zones_ref); weight-0 share of occupied planner
+  targets goal 0.277, harvest 0.084, other reference 0.124 (were ~0.005), archive 0.038; w0_bin_0_2 0.935, 2_4 0.958 (r3 0.88 / 0.81).
+- Window 32,500-33,000 (r3 BAND): 4x4 zero-contact walks 5.5 %, low clearance per crossing 0.476, toe on face 0.200, stairs down / up
+  unsafe 0.297 / 0.378, contacts/walk 2.61, success 0.500 (single beams 0.671, beam fields 0.628, stairs_up 0.416, stairs_down 0.571,
+  ext_stairs 0.581, nosed 0.354, real 0.476); failures mostly falls (27-51 % per family), timeout/stall 4-14 % (stairs_up / nosed / real
+  ~13-14 %); in-place 0.071; plan toe p10 3.1 cm.
+- Coordinator 2026-12-02: CLEAR (step 2) HELD; night_plan.py now only judges r4 (+500 rollback triggers, +1,000 verdict; rollback ->
+  r3 flags) and never switches CLEAR. Part C: tmux smpf_partc = partc_switch.sh: at the r4 window report 33,750 (+5 min) stops night_plan,
+  runs partc_build/run_tests.sh on a /tmp copy, applies patch_partc.py IN PLACE, in-place unit tests, flags_r5_alt.env = step-1 flags +
+  ACP_PQ3_ALT=1, restart from the newest ckpt; after 15 min: traceback/FAILED -> restore .pre_partc + step-1 flags + restart; else deletes
+  .pre_partc. NO rollback judging for Part C is automated: the next agent judges its windows (pq3/alt_n, alt_clean vs top1_clean_at_bad).
+- Swing-brush breakdown (helper agent, CPU rollouts, files $R/ontop_build/analysis/): 30-38 % of brush events are plain touchdown loading
+  (detector over-fires on a still-moving touchdown within 4 cm of an obstacle), 26 % vertical taps, ~43 % real edge/face brushes; lead foot
+  ~70 %; after landing ~60 %; toe clearance at the brush p50 -0.9 cm. On-top landings 15 % of face-family landings, all 41 edge (0 stable).
+  ontop patch ($R/ontop_build/patch_ontop.py, ACP_PQ3_TOP_OK) built + tested, NOT applied (coordinator cancelled: "not now").
+
+### smpf_1gpu HOW TO RESUME (2026-12-02 07:40 UTC node clock)
+- Running (tmux on acp): smpf_train (r4: BAND + REF_MARKS + CLOSE_W0, from 33,250 to 40,000, flags_smpf.env = flags_r4.env), smpf_export,
+  smpf_ckpt (window reports every 500 -> ckpt_reports.jsonl), smpf_night (night_plan.py: r4 verdict at 33,750 / 34,250), smpf_partc
+  (partc_switch.sh: Part C at 33,750 + 5 min). Numbers: `python3 $R/clean_report.py $R a b` + ckpt_reports.jsonl.
+- Next: ~08:35 UTC window 33,250-33,750 (r4) -> Part C switch ~08:45; judge Part C on 34,250+ windows (rollback = restart from the Part C
+  start ckpt with flags_r4.env after restoring code via git / partc patch reverse). CLEAR held. Code: one folder $R/code (patches in place).
+
+### smpf_1gpu night 2 (2026-12-02 11:38 UTC node clock, fresh agent; tasks: Part C bigger gap, stair-landing reward)
+- **r6 LIVE 11:39 UTC** (`altmind_switch.sh`): ACP_PQ3_ALT_MIND=0.10 + ACP_PQ3_ALT_KC=16 (flags only; with KC=4 the top-4 points of the 5 cm
+  grid are almost all within 10 cm of rank 1, so MIND 0.10 alone would substitute almost never), MAXD 0.25 kept, from ckpt_034500 (r5 ran
+  34,000-34,621, Part C MIND 0.01). Flags: flags_r6_mind.env (= flags_smpf.env); r5 flags kept as flags_smpf_r5.env; start ckpt in
+  r6_start_ckpt.txt. Verified: no traceback, flags_used has ALT=1 MIND 0.10 KC 16, it 34530 at 11:48.
+- r5 window 34,000-34,500 (baseline for r6 and stair_land): substituted steps clean 0.507 (365k graded) vs top choice at bad spots 0.512
+  (359k); success 0.508; 4x4 zero-contact walks 5.3 %, low clearance per crossing 0.480; stairs down / up unsafe 0.291 / 0.410; toe on face
+  0.205; contacts/walk 2.59; in-place 0.072, stall 0.003; per family success: beams 0.684, beam fields 0.655, stairs_up 0.428, stairs_down
+  0.576, ext_stairs 0.604, nosed 0.341, real 0.480.
+- Window reports from ckpt_watch mix rows of the stopped run past the restart ckpt (e.g. 34,500 "iters 569"). New `seg_report.py RUN END
+  [FROM]` = ckpt_report + clean_report + Part C sums on the current restart segment only.
+- **stair_land built** (`$R/stairland_build/`: patch_stairland.py, stairland_test.py, stairland_sim_smoke.py, run_tests.sh, tlog/,
+  tests_summary.txt). ACP_PQ3_STAIR_LAND=1 (default off): approach-term event "stair_land", weight ACP_PQ3_STAIR_LAND_W=8 (= desc_land),
+  paid in zones._stair_pose at a settled stair landing (SETTLE_D=5 steps in contact, foot moved < 2 cm since touchdown), up or down, value
+  = support on tread scaled 0 at bad threshold (down 0.75, up 0.8) -> 1 at 0.9; down 0 if heel tip < 3 cm from nosing; 0 after a hit in
+  that swing (up: pq3_hit, down: nosing contact); per-env latch of the highest (up) / lowest (down) tread landed on this episode (new tread
+  = 2.5 cm beyond; every settled landing moves the latch, so a bad landing is not retried and the trailing foot of a step-to gait is not
+  paid); one foot per env per step; ramp 0 -> 1 over 250 its from ACP_PQ3_STAIR_LAND_IT0. Needs ACP_DESCENT, ACP_POOL_QV2, ACP_APPROACH,
+  ACP_PQ3_LOG (all on in the run flags).
+- **Chain tmux smpf_night2 = night2.sh** (log lines "night2:" in progress.log, night2_state.txt, night2_*.json): at ckpt_035000 (+5 min,
+  ~13:00 UTC) seg window 34,500-35,000: keep Part C only if alt clean - top1 clean >= 0.05 and success >= 0.458 and up unsafe <= 0.415,
+  else ALT=0 (flags_r7_noalt.env) and restart from ckpt_034500 (r6 ckpts moved to rb_r6/). Same restart carries STAIR_LAND=1
+  (flags_r8_sl.env, IT0 = start it) if tests_summary passed and the STAIR_LAND_TABLE line is in progress.log; patch applied in place with
+  *.pre_sl backups + in-place tests; 15 min verify (traceback -> restore, restart without). Then judges stair_land at S+500 and S+1000:
+  rollback (ckpts > S to rb_sl/, restart from S without STAIR_LAND) if success < 0.458 in both windows or in-place >= 0.144 or stall
+  >= 0.01 in either.
+- 12:03 UTC: night2.sh chain STOPPED before acting (user decision via coordinator took precedence). r6 verdict over 34,500-34,620:
+  substituted clean 0.505 vs top 0.511 -> Part C off (no gain at 1 or 10 cm gap).
+- **r9 LIVE 12:04 UTC** (`ft_switch_r9.sh`, user decision): from ckpt_034500, flags_r9_ft.env = r6 flags with ALT lines removed + ACP_PQ3_ALT=0,
+  ACP_FT_KL 0.02, ENT 0.006, LR_MAX 1e-4, PLR0 1e-4, ANCHOR_W 0, ACP_FT_CLIP and ACP_FT_STD_CAP removed (-> train.py: clip CLIP=0.2,
+  std cap off). FT_RAMP/IT0 kept (1000 from 23,000: FT_R = 1 already, so no ramp; the actor LR is the adaptive KL LR capped at LR_MAX,
+  not ramped; PLR0 = planner LR at ramp start, planner LR = PLR0 + (1e-4 - PLR0) * FT_R = 1e-4, as before). Verified: realism gate ok,
+  no traceback, [ft] line "target_kl 0.02 ent 0.006 clip 0.2 lr_max 0.0001 std_cap False anchor_w 0.0 plr0 0.0001", metrics it 34531:
+  ppo/lr 1e-4, ppo/kl 0.0197, anchor_kl 0, alt_n absent; action std 0.222 -> 0.235 in 30 its (no cap now; watch it).
+- stair_land tests (tests_summary.txt): patch 8 edits idempotent, stairland_test 0 failed, pq3_test, smpf_test, pad_routes 25/25,
+  pq3_alt_test pass; off-hash identical (d0f58fe12a96); sim smoke ALL PASS (32 settled landings, 78 % still, 11 paid; 0 outside stair
+  envs); pq3_sim_smoke(sl) was still running at 12:25. STAIR_LAND_TABLE written in progress.log 12:25.
+- **Watcher tmux smpf_r9w = r9_watch.sh** ("r9w:" lines in progress.log, r9_win_<it>.json, r10_win_<it>.json): windows 34,500-35,000
+  (~13:20 UTC) and 35,000-35,500 (~14:30) on the own segment vs r5 (success 0.508, mean fall 0.373, in-place 0.072, stall 0.003);
+  rollback to flags_r7_noalt.env (old FT limits, ALT off) from ckpt_034500 if success < 0.458 in both, mean fall > 0.423 in both or
+  > 0.453 in one, in-place >= 0.144 or stall >= 0.01. After two clean windows: stair_land switch (r10, flags_r10_sl.env, from the newest
+  ckpt, IT0 = that it), 15-min verify, judged at +500 / +1,000 vs r9's second window (rollback to flags_r9_ft.env).
+
+### smpf_1gpu HOW TO RESUME (2026-12-02 12:30 UTC node clock)
+- Running (tmux on acp): smpf_train (r9, loosened FT limits, ALT off, from 34,500 to 40,000), smpf_export, smpf_ckpt, smpf_r9w.
+  Stopped: smpf_night2 (not needed). Numbers: `python3 $R/seg_report.py $R <end> [<from>]` (own segment only), r9_win_*.json.
+- Next: ~13:20 UTC read r9_win_35000.json (clean-walk numbers, per-family success/fall, in-place, giant/step length, turning) and report;
+  ~14:30 r9_win_35500.json; ~14:50 the r10 stair_land switch (watch stairs down/up unsafe, stair-family success, in-place / stall,
+  step length on stairs). Check action std (uncapped) each window. Held: ACP_PQ3_CLEAR, on-top patch; strike rule untouched.
+- 12:40 UTC (coordinator): r9_watch.sh restarted with the stair_land auto-switch DISABLED (exit 0 after the two r9 windows; window judging
+  and rollback unchanged). stair_land goes on only on the user's word. Training untouched.
+
+### smpf_1gpu r10 (2026-12-02 13:59 UTC node clock; user decision via coordinator: halve entropy, stop std climbing)
+- What went wrong in r9: action std climbed 0.22 -> 0.50 (uncapped) and KEY instability per handed walk 5.0 -> 6.2, still rising, while the
+  clean-step numbers improved (r9 window 34,500-35,000 by r10_extra.py: std mean 0.350 / max 0.465, instability 5.50, strikes/crossing 0.237,
+  cross_step_p90 0.448, giant share of 4x4 walks 0.115). Addressed by r10: ACP_FT_ENT 0.003 + std ceiling at the restart weights.
+- Code check (no code change): train.py resumes `ac` (l.222) before the FT block (l.411); with ACP_FT_STD_CAP=1, ANCHOR_W 0 and
+  ACP_FT_ANCHOR_CKPT empty, ft_ref = copy of the resumed actor, ft_lstd = its per-joint log_std, clamped after every actor step (l.635);
+  the anchor KL term (l.619) runs only for W > 0. Startup: "[ft] anchor (start weights): std 0.4929" = ceiling (mean of per-joint caps).
+- Restart: r10_switch.sh, from latest.pt at 35,099 (copied to r10_start.pt), flags_r10.env (= flags_r9_ft.env + 3 lines), r9 flags in
+  flags_smpf_r9.env. First its: 35,100 kl 0.0119 lr 1e-4 std 0.492; 35,110 kl 0.0133 std 0.487. No traceback.
+- Not mine, seen on the node: 7 CPU processes /tmp/flk/flk_roll.py (started 13:32, ~200% CPU each) and the export handover; not GPU jobs.
+
+### smpf_1gpu HOW TO RESUME (2026-12-02 14:07 UTC node clock)
+- Running (tmux on acp): smpf_train (r10 to 40,000), smpf_r10w (r10_watch.sh), smpf_export, smpf_ckpt. smpf_r9w stopped (replaced).
+- r10_watch.sh: windows 35,250-35,750, -36,250, -36,750, -37,250 on the own segment (seg_report.py -> r10_win_<E>.json, r10_extra.py ->
+  r10_extra_<E>.json), "r10w:" lines in progress.log. Rollback to flags_smpf_r9.env from r10_start.pt (r10 ckpts -> rb_r10/) if success
+  < 0.462 in two windows, fall > 0.437 in two or > 0.467 in one, in-place >= 0.126 or stall >= 0.01, or clean steps lost in two (toe > 0.179,
+  strikes/crossing > 0.287, down/up unsafe > 0.320/0.416). Warns if action_std max > ceiling 0.4929. Exits 0 after 4 windows (r10 kept).
+- Next check: ~15:30 UTC r10_win_35750 / r10_extra_35750 (speed ~8 it/min). Held: stair_land (user's word only), ACP_PQ3_CLEAR.
+
+## fix31_1gpu: restart from 31,000 with the fixes (2026-12-02, built and tested, NOT launched)
+
+User (2026-12-02): restart from the 31,000 baseline with the fixes; then, via the coordinator: Fix A as a preference ("a step over the
+beam is cleaner than stepping on it"); near-face limit 2 cm ("the closer from object, the better reward as long as it is not within 2 cm").
+
+**Run folder** `$T/runs/fix31_1gpu` (T=/mnt/filesystem-g4/tracks/acp). ONE code folder `code/` = copy of `smpf_1gpu/code` (base hash
+`code_hash_base.txt`) + in-place patches, every switch default off: `smpf_1gpu/ontop_build/patch_ontop.py` (ACP_PQ3_TOP_OK),
+`smpf_1gpu/stairland_build/patch_stairland.py` (ACP_PQ3_STAIR_LAND), `fix31_build/patch_fix31.py`, `fix31_build/patch_fix31b.py`.
+Start `latest.pt` = backups/s3_ft1_20261201/ckpt/ckpt_031000.pt, sha256 d43e079a...bd30 (checked by run.sh and launch.sh);
+approach_state.json from runs/s3_ft1 (it 31,149; stance lambda 2.0). Data ft_s3_df.json (v5z sets). Goal families: 2 x 4x4 + 5 stairs.
+
+**Switches (flags_fix31.env = finetune_ft1/flags_pqv2.env + override block):**
+- Fine-tune limits (r10 balanced): ACP_FT_LR_MAX 1e-4, PLR0 1e-4, KL 0.02, ENT 0.003, CLIP default 0.2, ANCHOR_W 0. Std ceiling:
+  ACP_FT_STD_CAP=1 (start per-joint std, 31,000 mean 0.221) x ACP_FT_STD_MULT=1.6 (new train.py flag) = mean 0.354 per joint.
+- Step marks kept (FHW, LOG, W_BAD 0, W_GOOD 1, W0_CLAUSES stance): needed by TOP_OK / TOP_W and by stair_land's hit rule.
+  Off: BAND, REF_MARKS, CLOSE_W0, ALT, CLEAR, BUMP (did not help on their own; fewer moving parts so the fixes are attributable).
+- Fix A, preference: ACP_PQ3_TOP_OK=1, ACP_PQ3_TOP_W=0.5,0.25 (planner weight: clean step-over 1, stable top 0.5, edge top 0.25,
+  strike / graze / trip / toe on face / giant 0); ACP_FIX_STEP_OVER_W=12 (tracker bonus per clean step-over: heel past the face line,
+  not on the top, clean grade, not giant; one per env and step; progress latch: waypoint distance >= 0.2 m below the last paid one,
+  reset at a waypoint switch / episode reset); ACP_FIX_TOP_EDGE_W=4 (small cost per edge landing on a top); stable top 0.
+- Near-face 2 cm: ACP_AT_D_STANCE=0.02, ACP_AT_D_PLAN=0.02; ACP_AT_LIFT_NEAR=0.02,0.03,0.30 (lift-off reward 0 at <= 2 cm, full at
+  3 cm, linear to 0 at 30 cm); stance-gap rate = lift-offs within D_STANCE (was literal 15 cm), ACP_AT_GAP_TARGET=0.05,0.02.
+  Zone field ("curve field", zones.py field()): stage 0 = W 0, S 0 and ACP_ZONE_AUTO=0, no zone_state.json in the new run: off, no
+  conflict with the 2 cm rule. Note S = 0 also means strikes cost only through face_contact_any_phase (88 / s x lambda) and the voided
+  lift-off / clearance pay (CAP_ON).
+- Planner-side 2 cm (flags only, BAND_M already a flag): ACP_PQ3_BAND=1 + ACP_PQ3_CLOSE_W0=1 + ACP_PQ3_BAND_M=0.02 (walk-score stance
+  fault and close-stance weight-0 rule at lift-off < 2 cm; NOTE with BAND off the walk score faulted every lift-off < 15 cm, zones pq_step 9).
+- Fix B, stairs up. User 2026-12-02 "Once we are at 2cm threshold, it applies even to stairs": ACP_FIX_STAIR_MASK=0 (mask code kept,
+  off; the 2 cm stance / plan rules and the reshaped lift-off reward apply on risers). ACP_PQ3_STAIR_LAND=1 + _UP_ONLY=1, W 8 (support
+  0.8 -> 0.9 scaled, 0 after a strike / graze / trip in that swing; a toe scuff on the nosing voids it = the nosing-clearance incentive;
+  no separate swing-clearance term added).
+- Metrics: ACP_FIX_LIFTBIN=1 (liftbin/n_*, liftbin/hit_*: 4x4 crossings and strike / graze / trip share by executed lift-off bin),
+  stairland/*, stepover/*, pq3/top_* (TOP_OK).
+
+**Per-event net reward (tracker, per crossing, stance 0.6 s before lift-off, lambda 2, strike = 0.1 s full face force):**
+
+| lift-off | OLD D 15 cm: step-over = top | OLD strike | NEW: clean step-over | stable top | edge top | strike |
+|---|---|---|---|---|---|---|
+| 1 cm | -57.1 | -76.7 | -2.9 | -14.9 | -18.9 | -34.5 |
+| 2 cm | -48.9 | -68.5 | 14.0 | 2.0 | -2.0 | -17.6 |
+| 3 cm | -41.4 | -61.0 | 20.0 | 8.0 | 4.0 | -17.6 |
+| 5 cm | -28.1 | -47.7 | 19.6 | 7.6 | 3.6 | -17.6 |
+| 10 cm | -2.5 | -25.1 | 18.4 | 6.4 | 2.4 | -17.6 |
+| 15 cm | 8.0 | -17.6 | 17.3 | 5.3 | 1.3 | -17.6 |
+| 25 cm | 8.0 | -17.6 | 15.1 | 3.1 | -0.9 | -17.6 |
+
+Order clean step-over > stable top > edge top > strike holds at every lift-off distance; closest-but-outside-2 cm pays most.
+Stairs up per landing, no mask, D 2 cm, reshaped lift-off, stair_land 8 (0 below 80 % support): full support toe 3 cm +14.0, toe 2.5 cm
++11.0; heel overhang toe 10 cm (68 %) +4.4, toe 15 cm (45 %) +3.3; toe 1.5 cm (inside 2 cm) +3.8. Old (D 15 cm, no stair_land) full support
+-47.1 vs overhang toe 15 cm 0: the sign flipped, full support now wins by 7-11 per landing. Stance-gap rate with stairs included = share of
+all crossings with lift-off < 2 cm vs target 0.05: on 24-25 cm treads it may stay above 0.05, so lambda can stay at its 2.0 cap; at D 2 cm
+that only charges toes inside 2 cm (88 / s per foot at 0 cm), which is the intended push; logged by the watcher (stance_gap_rate, lambda).
+pace_near_obstacle fires on stairs (a riser is always within 1 m): r1 31,000-31,500 stairs_up speed near face 0.40 m/s, 47 % of steps over
+0.40. Stairs-up failures are falls (success 0.39, fall 0.45), not timeouts, so the pace term is not what limits climbing; proposal: keep it
+on stairs (not changed).
+
+**Reward-hacking table (in progress.log of fix31_1gpu):**
+| term | (a) stand / step in place at the obstacle | (b) attempt / climb | how it could be gamed | what blocks it |
+|---|---|---|---|---|
+| step_over +12 | 0 (needs a crossing landing); stall / in_place -50 / s | +12 per clean step-over | back-and-forth over one beam; giant step to land past; step onto top then off | progress latch on waypoint distance (zones `pay_ = ... dist < sod_ - SO_DMIN`), giant_ in g_bad, ~on_top, a drop is not a crossing |
+| top_edge -4 | 0 | -4 per edge top landing | refuse to avoid it | -4 < 0.1 s of stall / in-place (50 / s); step-over pays +12 more |
+| TOP_W planner | - | top landings taught at 0.5 / 0.25 | - | strike / toe-on-face / giant stay weight 0 |
+| near-face 2 cm + lift-off 2/3/30 | stance free outside 2 cm; stall / in_place -50 / s unchanged | lift-off pays most at 3 cm | creep to 2-3 cm and strike more | face contact 88 / s x lambda, CAP_ON voids lift-off + clearance on toe contact, liftbin hit share watched (WARN > 0.30 at 2-4 cm), strikes/cross rollback rule |
+| stair_land up 8 | 0 (latch: only a new, higher tread pays) | +8 per new tread at >= 90 % support | step in place, down-up, skip treads, fall and re-climb | per-episode height latch, one foot per env and step, skipping pays once for two treads, a fall ends the episode (critic value ~53 >> 8) |
+
+**Watcher** `fix31_watch.sh` (tmux fix31_watch, "f31w:" lines): per 500-it window `fix31_window.py` vs the 31,000 policy on the same
+set-up (smpf r1 window 31,000-31,500, `base_r1_31000_31500.json`: success 0.492, fall 0.383, in-place 0.071, toe 0.205,
+strikes/cross 0.323, down unsafe 0.300, up heel 4.1 cm, instability 5.13). Rollback rules in the script header; one automatic fallback
+to `flags_fix31_gentle.env` (same fixes, s3_ft1 gentle limits); a second rollback stops the run (STOPPED_BY_WATCHER). Logs lift-off
+bins, step-overs paid, top-edge share. Dry-run tested on smpf r10 data (F31_DRY=1): judged two windows, no false rollback.
+
+**Test run** (`fix31_build/run_tests.sh`, tmux fix31_tests, CPU nice 19; summary `fix31_build/tests_summary.txt`, logs `fix31_build/tlog/`, DONE
+marker): latest.pt sha ok; unit tests fix31_test (28 checks), stairland_test, pq3_test, smpf_test, pad_routes_test, pq3_alt_test, ontop_test
+all pass; then flags-off rollout hash (fix31 code vs a /tmp copy of smpf code, every new switch unset), all-on hash, fix31_sim_smoke at
+31,000 and at smpf 36,000 (+ a mask-off copy, now redundant), pq3_sim_smoke with flags_fix31.env, realism gate. Results: see the
+"fix31 test results" line below.
+
+**NEXT (coordinator 2026-12-02, user proposal, NOT built): 2 cm sensor buffer replaces the near-face terms.** "make the side spheres big
+enough to have that 2 cm buffer next to obstacles and simple rule is to not bump into obstacles". Spec: a sensor-only 2 cm buffer around
+the foot ring (no physics change), counting only faces (|normal_z| < 0.5; treads / tops never count); a per-step per-foot "buffer
+contact" penalty (stance or swing) + the existing face contact / strike / trip; then OFF: stance_near_face, planned_near_face,
+liftoff_distance and the stance-gap constraint (W 0 via ACP_APPROACH_W='{"stance_near_face":0,"planned_near_face":0,"liftoff_distance":0}'
+and drop the constraint, or a flag). Keep step_over +12, TOP_W 0.5/0.25, top_edge, stair_land up, descent, stall / in-place, giant, clearance.
+Planner 2 cm rules: BAND_M 0.02 matches the buffer (keep, or turn BAND / CLOSE_W0 off if the buffer marks replace them - decide).
+Suggested build (cheapest, no MuJoCo change): a geometric sensor in zones.py using `_height` (it includes prop boxes, zones.py:314):
+sample the ground at the foot outline inflated by 2 cm (toe front, heel back, both sides; the same 3-line points as pq3.top_points with
+TOP_EDGE 0.02) and flag a buffer contact when a point's ground is above the sole bottom + 1 cm while the ground under the sole centre
+line is lower (a rise next to the foot = a face, so a foot flat on a tread / top never counts). Alternative per the coordinator: MuJoCo
+geom margin 0.02 + gap 0.02 on the ring spheres (env.py ring_toe_parts, F_ring at env.py:512), contacts with |n_z| < 0.5; check it
+changes no forces (hash). Size: 1-2 cm near-miss < a real strike (~17.6 per 0.1 s full face force at lambda 2) and > the time cost of a
+slightly longer step; tests: toe 1 cm from a face -> buffer, 3 cm -> none, flat on tread / top -> none, flag off -> identical hash.
+
+Buffer notes (coordinator clarification 2026-12-02): ring only (10 spheres per foot, r 1.5 cm, centres at z -0.043 = 3.0 cm above the sole
+bottom -0.073: toe x 0.133 y -0.05/0/0.05, heel x -0.057, side x 0.0063 / 0.0697 y +-0.05; gear_sonic/supermimic/assets.py:113-117, contype
+TERRAIN_BIT, conaffinity 0 = props / walls only). A 3.5 cm buffer reaches 0.5 cm below the sole: filter by |normal_z| < 0.5 or drop
+contact points > 2.5 cm below the ring centre. The "gold sphere" near the toe is the 12th vendor sole sphere of x2_ultra.xml
+(class "foot", r 0.5 cm, pos 0.128 0 -0.020 in the MJCF, 4.8 cm above the other sole spheres at -0.068): a toe-cap contact point that
+collides like the sole spheres (floor and props). User rule: sole spheres are not buffered; the ring toe spheres' buffer already covers
+that region (ring toe buffer reaches x 0.168, z up to -0.008), so leave it out of the buffer.
+
+Buffer geometry DECIDED (user via coordinator 2026-12-02): physical ring unchanged; a SEPARATE set of 10 sensor spheres per foot, no
+force (contype 0 + distance query, or margin / gap), one per ring sphere, r 2.0 cm, centred ON the foot outline point (toe x 0.148, heel
+x -0.072, sides y +-0.065) at the ring height (z -0.043, 3.0 cm above the sole bottom): reaches exactly 2 cm beyond the outline, bottom
+1.0 cm above the sole, so flat on floor / tread / 4x4 top never touches. Obstacle / prop bits only, never the floor; |normal_z| < 0.5
+backstop for tilted feet. CPU checks required: toe 1 cm from a face -> touch; 2.5 cm -> none; flat on floor / tread / top -> none; heel
+1.5 cm from a riser behind -> touch; flag off -> identical rollout hash. Geometric equivalent without MuJoCo: the 2 cm sphere at outline
+point o touches an obstacle iff zones._height (props included) within the disc of radius 2 cm around o reaches above z_o - 2 cm, i.e.
+above the sole bottom + 1 cm; sample the disc (centre + 8 rim points + 8 at 1 cm) per sensor: 10 x 17 height lookups per foot per step.
+
+fix31 test run DONE 2026-12-02T19:05Z: all-on hash differs from off (expected); fix31_sim_smoke 36,000 ALL PASS (mask on/off copies);
+pq3_sim_smoke ALL PASS; realism gate ok. ONE FAIL: fix31_sim_smoke 31,000 "stair_land up-only: no pay on stairs_down goal envs" (3.0 paid
+in stairs_down envs vs 16 up, 18 other stairs; 37 paid of 72 settled landings; step-over 2 clean / 2 paid; top landings 1 edge / 17).
+The gate is per landing direction (zones `if PQ3.STAIR_LAND and (isup or not PQ3.LAND_UP_ONLY)`), so these are most likely UP landings
+inside stairs_down tiles (a climb to the top platform, or a step back up) and the check's family assumption is wrong - NOT yet verified.
+Next agent: confirm (log isup per paid landing in the smoke, or look at a stairs_down route profile); if confirmed, change the smoke check
+to "no pay on down landings" and rerun run_tests.sh; launch.sh refuses until tests_summary.txt is all green.
+fix31 test results at 2026-12-02 ~18:00 UTC: latest.pt sha ok; fix31_test (28), stairland, pq3, smpf, pad_routes (25/25), pq3_alt, ontop all pass; flags-off rollout hash fix31 = smpf (5111b6847261, identical). Still running (tmux fix31_tests): all-on hash, fix31_sim_smoke 31,000 / 36,000, pq3_sim_smoke, realism gate - read fix31_build/tests_summary.txt and tlog/smoke_*.log (SUMMARY line); launch.sh refuses unless every line is green and DONE is present.
+
+**Buffer build ON HOLD (2026-12-02 18:05 UTC, coordinator: user reconsidering, likely physically larger ring spheres in training
+only, face-contact / strike as the only proximity rule, no step-over / near-face / lift-off terms).** Nothing patched, no files changed
+on the node. Findings from the design pass, valid for either design:
+- What the ring collides with: Terrain prop boxes (data.terrain.boxes/bhalf/quat, per clip) AND the per-world wall slots
+  (data.goal_walls[clip], (C, Kw, 10) centre, half, quat wxyz, from goal_tiles_v5z "tile_walls"). The physics raster hmap_phys
+  (floor and low things) never touches the ring. All 5 ext goal families have their beams / steps as tile_walls boxes (ext_single_beams
+  L0: 6 boxes 4.5 x 4.5 cm x 1.6 m; ext_stairs 23, ext_nosed_stairs 10, ext_real_stairs 21); stairs_up / stairs_down use props
+  (treads 30 cm deep). So a sensor or an enlarged ring sees every 4x4 / stair obstacle of the 7 goal families; walls count too.
+- Geometric sensor (if it is ever needed): exact Euclidean sphere-to-box distance on those two box sets (not Terrain.penetration, whose
+  _box_depth is the L-infinity box distance: counts corner touches up to 2.8 cm), normal from the nearest box point, |n_z| < 0.5 filter.
+- Tread fit: inflated foot 0.22 + 2 x 0.02 = 0.26 m < 0.30 m (stairs_up / down) leaves 4 cm; check ext_nosed_stairs (tread ~0.31 m) when
+  the ring is enlarged - a heel-to-toe 26 cm footprint on a 31 cm tread with nosing is tight.
+- Step-over shaping asked by the user before the hold (far step-overs must not pay): unbuilt; moot if the bonus goes.
+
+### fix31r: padded foot ring, face contact as the only proximity rule, no perturbation (2026-12-02, built, NOT launched)
+User (via coordinator): "switch the build to the simple padded-ring design - yes switch to ring design and let's turn off the perturbation
+as well for this run". The buffer-reward design and the step-over shaping were dropped (never built).
+**Code** (same one folder `code/`, patch `fix31_build/patch_fix31r.py`, 17 in-place edits, every switch default off):
+- `ACP_RING_PAD=1`: assets.ring_geometry() builds the 10 ring spheres per foot with r 2.0 cm centred ON the foot outline (toe x 0.148,
+  heel x -0.072, sides y +-0.065) at 3.0 cm above the sole = 2 cm beyond the outline, bottom 1.0 cm above the sole; same names, contype 2 /
+  conaffinity 0 (prop boxes + tile_walls only, never hmap_phys), massless; 12th vendor sole sphere unchanged. Geometry read from this run's
+  `code/config/sim_realism.yaml` new section `foot_ring_pad` (training only; listed in entries.acp_training; eval / harvest / deploy keep
+  the true ring - the eval uses the repo's own config and eval/x2.py). sim_realism.check_contact_model expects the padded ring when the flag
+  is on; realism_gate compares the built ring with the config and prints "[realism] foot ring: r 2.0 cm, 2.0 cm beyond ... TRAINING PAD;
+  strike perturbation OFF, release OFF".
+- `ACP_RING_FACE_ALL=1`: face_contact_any_phase charges the horizontal force on ALL ring spheres (toe, heel, side) over 20 N, capped at
+  200 N, no toe-near-face gate (before: toe ring force only, gated on the toe within 3 cm of a face ahead, ACP_TOE_ONLY) - so heel and side
+  touches count, as the user's "keep obstacles away from the rings".
+- `ACP_FIX_STAIR_LAND_FWD=1` (defect fix): the earlier fix31 smoke at 31,000 FAILED "stair_land up-only: no pay on stairs_down" (3 paid
+  landings on down routes = back steps UP onto the tread just left; the per-episode latch let one pay per episode). A settled up-landing now
+  pays only when the touchdown is >= 5 cm ahead of that foot's lift-off along the walking direction.
+- Config (this run's copy): strike_perturbation training_enabled false, training_release false (the release acts only inside the
+  perturbation, zones._apply_pert). flags_fix31.env (earlier set) now carries SIM_REALISM_OVERRIDE for the perturbation and the true ring.
+**Flags** `flags_fix31_ring.env` (fix31_build/mkring.sh = flags_fix31.env + block): RING_PAD, RING_FACE_ALL, STAIR_LAND_FWD, STRIKE_PERT 0,
+RELEASE 0; ACP_APPROACH_W stance_near_face / planned_near_face / liftoff_distance 0 (the stance-gap multiplier scales stance_near_face,
+so it acts on nothing); STEP_OVER_W 0, TOP_EDGE_W 0, TOP_OK 0 + TOP_W empty (top landings full planner weight, code 3), CLEAR 0, BAND 0,
+CLOSE_W0 0. Kept: face_contact_any_phase (88 / s x lambda face_before_lift, start 2.0 from approach_state.json), clearance (2 per crossing),
+move2goal, pace_near_obstacle, stall / in-place 50 / s, descent terms, stair_land up-only 8, giant-step weight 0, W0_CLAUSES stance
+(strike / graze / trip / toe on face weight 0), r10 limits + std ceiling 1.6 x. Fallback `flags_fix31_ring_gentle.env` (s3_ft1 gentle limits).
+NOTE strike / trip penalty: zone stage 0 means S = 0 (as in the 31,000 recipe), so strikes cost only through face contact (+ the voided
+clearance pay); no separate strike / trip term exists in this run.
+**Face-contact cost** (88 x lambda x min(F / 200, 1) per s, F > 20 N): per 0.1 s of contact at lambda 2: 10 N 0, 30 N 2.6, 60 N 5.3,
+100 N 8.8, >= 200 N 17.6 (lambda 0.5: a quarter). Dev smoke at 31,000 (150 steps, 64 envs): ring-contact horizontal force quantiles
+p10 15.6 N, p25 30.6, p50 61.2, p75 110, p90 187, p99 491; 85 % over 20 N. A light padded touch (~30 N) costs ~1/7 of a hard one.
+**Watcher**: fix31_watch.sh takes F31_FALLBACK (ring: flags_fix31_ring_gentle.env) and F31_CLEAN_BASE=self (toe-on-face, strikes /
+crossing, stairs-down unsafe bases = this run's first window, since the padded ring touches faces 2 cm earlier than the true-ring 31,000
+base; success / fall / in-place / stall stay vs the 31,000 base). launch.sh sets both for the ring flags.
+**Reward-hacking notes (ring set):** standing far back: nothing pays distance now; stall / in-place -50 / s and move2goal decide; a far
+take-off risks a giant step (planner weight 0). Landing on tops (stable or edge): neither paid nor charged by the tracker any more, planner
+full weight - top landings may rise (watch pq3/top_* and the strict clean check). Sideways shuffle past a 4x4: the side ring touches -> face
+contact charges it. Leaning a padded toe on a riser for support: charged by force (17.6 per 0.1 s at >= 200 N, lambda 2). Hovering just
+outside 2 cm: free (no shaping), only time. Back step up on stairs: no longer pays stair_land (FWD rule).
+
+**Tread fit of the padded foot** (fix31_build/tread_fit.py, 40 tiles per family, box geometry along each route, band 1-5 cm above the
+tread kept free of nosings): one riser per tread when walking up or down, so free1 = usable - 0.24 m (0.22 outline + 2 cm pad at the riser
+end); free2 = usable - 0.26 (a face at both ends). Usable median / p05 and free1 p05 / share < 0: stairs_up 0.267 / 0.246, free1 p05 0.6 cm,
+0 % < 0; stairs_down 0.271 / 0.246, 0.6 cm, 2 %; ext_stairs 0.308 / 0.246, 0.6 cm, 1.5 %; ext_nosed_stairs 0.291 / 0.260, 2.0 cm, 1.1 %;
+ext_real_stairs 0.255 / 0.153, -8.7 cm, 39 % (many real-stair treads are shorter than 24 cm, some shorter than the true foot: full support
+there is only possible with the pad touching the riser, so face contact or heel overhang is forced on those treads). stairs_up / down
+treads are 25-30 cm (box spacing min 0.25 m), not 30 cm.
+**Ring smoke findings (2026-12-02 19:10):** (1) 1 ring contact 20 m from any box = an env in its reset step (world layout swapped, contacts
+from before): smoke now skips the reset step and the next (3 contacts skipped) - test artifact, not a defect. (2) the forward rule still
+paid 1 stair_land on a stairs_down route: the left foot stepped 0.40 m back UP the stairs while u pointed back up (u = (0.84, -0.54), the
+route runs -x): fixed by also requiring the current waypoint's ground height above the tread the foot left (patch_fix31r "target above")
+and no stair_land on pad-driven envs. The pay persisted: the clip is goal_stairs_down_L0_s9_mt, a multi-target down route whose waypoint
+1 sits mid-stairs at z 0.245 (the foot left a tread at 0.163), so that climb is a commanded, legitimate up-step. Not a defect; the smoke
+check now flags only pays without a higher target waypoint (or on pad envs).
+
+### fix31m: padded tips for rewards / grades, TRUE foot for metrics (2026-12-02)
+User: "strikes and toe-on-face still weight 0 - but these will be at the ring sphere tips right?" and "The metrics and evals should only
+consider the toe distances instead of the ring tips." Patch `fix31_build/patch_fix31m.py` (20 edits; active only with ACP_RING_FACE_ALL).
+Audit (run code lines after the patches) - what each "foot touched a face" signal reads:
+- face_contact_any_phase penalty: zones.py:762 fforce = padded ring horizontal force (physics) > 20 N. PADDED.
+- strike / graze onset: zones.py:640 hit = horizontal foot force (physics, padded ring included) & airborne & (toe geometrically within 3 cm
+  of a face ahead | sole at the top edge | any padded ring touch > 20 N); strike = toe at a face, else graze. Before: only the geometric
+  toe/edge test, so heel / side pad touches never counted. PADDED. Trip window (zones.py:705) now seeded by a strike OR a graze.
+- crossing grade / step marks / planner weight 0: hs (strike / graze / trip latch) -> g_bad zones.py:1002, w0_ zones.py:1010; toe on face
+  before lift-off fsn zones.py:841 (from fforce). PADDED. Stairs riser grade = hs (up: zones.py:463 pq3_hit). PADDED.
+- descent nosing flag d_nflag zones.py:385: heel-part force (F_part, includes the padded heel ring spheres) - drives desc_nosing reward,
+  the down-unsafe grade AND the stairs-down-unsafe metric: PADDED (not split, documented). Swing brush: off.
+- METRICS switched to the TRUE foot: a ring contact is real when its MuJoCo distance <= -(2 cm pad) + 2 mm (env.py:536, the outline at the
+  face); true foot forces = foot forces - padded ring + real ring; the original strike / graze / trip / grade-latch / toe-on-face rules
+  on those (zones.py:664, 727, 741, 846) feed zone/strikes, grazes, trips, strike_sev, grade_clean / grade_low (zone/strikes_per_crossing),
+  approach/rate_face_before_lift (logged true at train.py:859; the lambda still uses the padded rate) and its lead / trail split, liftbin hit
+  share (zones.py:1033). Padded counts: ring_pad/strikes, ring_pad/grazes, ring_pad/trips, ring_pad/rate_face_before_lift; true/strikes ...
+  Geometric toe-to-face distances (df_lift, edge_min, clearance margins, stair heel / toe) were always true-outline geometry.
+- NOT split (documented): walks.jsonl walk-score fields and pq3 grade-code metrics (they are the planner's signal), stairs up / down unsafe
+  (grades), d_nflag. The eval is untouched (true size, real contacts).
+- Watcher: with the true-size metrics the 31,000 base is comparable again, so launch.sh no longer sets F31_CLEAN_BASE=self for the ring run.
+- Tests: ring_test adds "toe 1 cm from a face: padded contact (dist -0.010) but no true contact (threshold -0.018)" and "outline 1 mm into
+  the face: true contact (-0.021)"; ring_sim_smoke checks every true contact has the outline within 3 mm of a box, none at >= 4 mm,
+  reward-only padded touches exist, face_contact fires on every padded touch > 20 N of a goal env, padded events >= true events.
+
+### fix31_1gpu HOW TO RESUME (2026-12-02 21:30 UTC node clock)
+- LAUNCHED 2026-12-02 21:25:31 UTC: fix31_1gpu from ckpt_031000 (sha d43e079a) with flags_fix31_ring.env (tmux fix31_train / fix31_export /
+  fix31_watch; fallback flags_fix31_ring_gentle.env; watcher uses the 31,000 base since the logged metrics are true-size). END 36,000.
+- Before it: all ring tests green (fix31_build/tests_summary_flags_fix31_ring.txt, DONE 21:24: unit tests, ring_test, pad_routes 25/25,
+  flags-off hash 5111b6847261 = smpf = recorded, all-on 0f9d91db4362, ring_sim_smoke ALL PASS, pq3_sim_smoke, realism gate stating the
+  training pad and the perturbation off). smpf_1gpu stopped by switch_to_fix31.sh at 21:25 (watchers' tmux first, TERM to the trainer PID;
+  smpf had already been rolled back by its r10 watcher at 20:23 to r10_start 35,099 with r9 limits, r10 ckpts in smpf_1gpu/rb_r10/, heartbeat
+  35,430). Backups added to backups/smpf_1gpu_20261202/ckpt (read-only, SHA256SUMS refreshed): ckpt_036750 / 037000 / 037250 (from rb_r10),
+  ckpt_035250_r9after_rollback.pt, latest_final.pt. Nothing in runs/smpf_1gpu deleted or written.
+- First numbers (its 31,001-31,008): lr ramps 5.6e-5 -> 1e-4, kl 0.013-0.020 (target 0.02), action std 0.2215 -> 0.2226 (ceiling 0.354), no
+  traceback; lambda face_before_lift 2.0. Padded (reward / grade) vs true (metric) at 31,008: toe on face before lift-off 0.28 vs 0.049 per
+  crossing; strikes 904 vs 35, grazes 541 vs 1, trips 718 vs 32 per iteration (2,513 crossings); zone/strikes_per_crossing (true) 0.013.
+- Watch next: the f31w window 31,000-31,500 (~1 h at the smpf pace) - success / fall vs base (0.492 / 0.383); padded trips are as many as
+  padded strikes + grazes (the trip rule fires after most pad touches) and put those steps at planner weight 0 - if success stalls, check
+  whether padded trips over-mark steps. Ring-pad contacts by family; ext_real_stairs treads (39 % shorter than 24 cm) force pad touches.
+- To relaunch from scratch: stop fix31 (TERM its trainer PID), restore latest.pt from the backup, `bash $T/runs/fix31_1gpu/launch.sh`.
+
+### fix31ol_1gpu HOW TO RESUME (2026-12-03 ~04:05 UTC node clock)
+- Scope (user 2026-12-03 via coordinator): "restart the training run from 31k with the overlift fixes only". LAUNCHED 2026-12-03 03:51:32 UTC
+  by the coordinator (user: "launch now", before the overlift sim smoke finished): runs/fix31ol_1gpu from ckpt_031000 (sha d43e079a) with
+  flags_fix31_ring_ol.env = flags_fix31_ring.env + ACP_OVERLIFT=1 W=3 M=0.10 (same limits, std 1.6x, arm weights 1/0.5/0.5). tmux fix31ol_train /
+  fix31ol_export / fix31ol_watch (fallback flags_fix31_ring_ol_gentle.env). END 36,000. fix31_1gpu stopped by the coordinator 03:27:36 UTC at
+  heartbeat 33,450; backup backups/fix31_1gpu_20261203 complete (ckpt_031250-033250, latest.pt, latest_final_033450.pt, DONE).
+- Tests: all unit tests green, flags-off hashes match (5111b6847261 / 0f9d91db4362), ring_sim_smoke ALL PASS. The 60-step on-flags hash
+  equalled the ring hash (no swing over 10 cm within 1.2 s of reset); 600-step rerun (fix31_build/hash600.sh): ring 3f75dc68cdf7 vs
+  overlift f1199264e49c, differs. In training the term pays from it 31,014: overlift/share 0.075, cost/swing 0.043, weighted -0.0115 / step.
+  Still running in tmux ol_tests: overlift_sim_smoke 31000 / newest, pq3_sim_smoke, realism gate -> tests_summary_flags_fix31_ring_ol.txt;
+  the ring-vs-overlift table is in tlog_flags_fix31_ring_ol/ol_smoke_31000.log ("padded face-contact cost per obstacle swing by peak bin").
+- Watcher (fix31_watch.sh, base frozen 31,000 0.533 / 0.378): window lines add overlift share and the curriculum level (mean, gain,
+  per family). Plateau (coordinator 2026-12-03) = success not +1 pt over the best AND level gain < +0.1 in the window; logged with a count,
+  PLATEAU_3 marker at three, never acted on. The success-drop rollback count also ignores a window whose level rose >= +0.1.
+  On fix31's windows the new rule gives plateau count 0 (level gains 0.81 / 0.29 / 0.17).
+- Desktop: unit eval-fix31-watch stopped; new transient unit eval-fix31ol-watch (eval/out/fix31ol_watch/watch_fix31ol.sh): pairs
+  pair_fix31ol_1gpu_*, every 500th 4x4+stair routes + strict + flat gait (flat_gait.py: stride / cadence / arm swing), table
+  eval/out/fix31ol_watch/table.txt. fix31 33,000 for reference: flat stride 0.121 m, cadence 5.56 /s, arm swing 0.062 rad.
+- Early gate at the 31,500 desktop eval (report, do not change the run): overlift <= 15 %, routes >= 133/156.
+- Parked, NOT in the run (scope change): fix31_build/fix31g_parked/ (gait.py, gait_test.py, patch_fix31g.py: ACP_GAIT_STRIDE, ACP_PQ_SHORT,
+  ACP_ARM_SWING, ACP_FT_STD_MULT_ARM/_LEG; default off, never applied, never run; gait_sim_smoke.py not written yet - the patch copies it).
+- Snapshot: models/acp/runs_code/fix31ol_1gpu/ (login scrubbed; no commit).
+
+## Queued for next run: metrics_v2 (2026-12-03, user: "fix the metrics to avoid such misleading interpretations")
+- Patch: `$T/dev/metrics_v2/patch_metrics_v2.py <code dir>` (desktop master copy `$HOME/acp_local_fs/metrics_v2/`), test
+  `metrics_v2_test.py` (copy into acp/, `python -m acp.metrics_v2_test`), parity `hash_test.sh` (rollout hash with / without the patch).
+- Metrics only (acp/overlift.py, acp/gait.py, acp/train.py): overlift/share_all, share_cross (crossings, strict_clean's definition),
+  share_evalgraded, excess_per_swing_all_m (0 under 10 cm), excess_over_only_m (the old excess_mean, renamed), peak p50/p90/p99 and
+  share over 10/15/20 cm (all and crossings), cost_per_swing_raw / _weighted (x W); gait/stride_p50_m, p90, share_stride_over_1m.
+  Old keys overlift/share, excess_mean, cost_per_swing, flat_share are removed (renamed); TensorBoard pages need the new names.
+- NOT applied to fix31ol_1gpu or gait2_1gpu. Apply it to the next run's code copy before launch and re-run the hash parity there.
+- Stride bookkeeping fault (2026-12-03, docs/FINDINGS.md D-metrics): rare ~150 m "strides" (the robot jumps mid-swing without a
+  reset) set the mean dbg_gait_stride / td (2.0 m median per iteration in gait2). Queued fix `$T/dev/metrics_v2/patch_stride_smax.py`
+  with ACP_GAIT_SMAX=1.0 for the next run (this one changes the reward of the outlier envs, so it needs a LEDGER row when used). Read the
+  stride from the median or p50, never the mean. Root-cause probe running on the desktop: `$HOME/acp_local_fs/stride_probe/probe.log`.

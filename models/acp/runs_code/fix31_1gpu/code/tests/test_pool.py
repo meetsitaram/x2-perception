@@ -305,7 +305,7 @@ def test_planner_batch_mix_and_weighted_loss():
 
 def _dist_worker(rank, world, d, port, q):
     import torch.distributed as dist
-    os.environ.update(MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port))
+    os.environ.update(MASTER_ADDR="<public-ip>", MASTER_PORT=str(port))
     dist.init_process_group("gloo", rank=rank, world_size=world)
     rep = _rep(cap=2000)
     _push(rep, [(rank, 1.0 + rank, 10), (rank, 2.0, 10), (2 + rank, 3.0, 10)])

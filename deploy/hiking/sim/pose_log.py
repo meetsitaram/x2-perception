@@ -23,7 +23,7 @@ def log(out, port):
     s = zmq.Context.instance().socket(zmq.SUB)
     s.setsockopt(zmq.CONFLATE, 1)
     s.setsockopt(zmq.SUBSCRIBE, b"robot_pose")
-    s.connect("tcp://127.0.0.1:%d" % port)
+    s.connect("tcp://<public-ip>:%d" % port)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     with open(out, "w", buffering=1) as f:
         f.write("wall,sim_time,x,y,z,yaw\n")
