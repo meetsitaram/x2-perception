@@ -18,6 +18,8 @@ Terrain data: PA_APPARATUS_DIR (terrain-park/apparatus/ours: our apparatus is it
 from __future__ import annotations
 
 import argparse
+import re
+import shutil
 import json
 import math
 import os
@@ -89,7 +91,11 @@ PARKS = {
                  (5 * TILE, ["tp:real_stairs:%d:%s" % (PARK_LEVEL, k) for k in ("home_nosed", "patio_wide", "spiral", "winder")]
                             + ["tp:loose_debris:%d:%s" % (PARK_LEVEL, k) for k in ("tile_yard", "paver_yard", "timber_yard", "mixed")] + ["tp:gauntlet:%d" % PARK_LEVEL]),
                  # ordinary sloping ground (user, 2026-11-27): driveway, hillside, lawn humps, a hill, berms - at the park level and two harder
-                 (6 * TILE, ["tp:slopes:%d:%s" % (PARK_LEVEL, k) for k in ("driveway", "cross_slope", "rolling_hills", "mound", "berms")] + ["tp:slopes:%d:%s" % (min(9, PARK_LEVEL + 4), k) for k in ("driveway", "cross_slope", "rolling_hills", "mound", "berms")])],
+                 (6 * TILE, ["tp:slopes:%d:%s" % (PARK_LEVEL, k) for k in ("driveway", "cross_slope", "rolling_hills", "mound", "berms")] + ["tp:slopes:%d:%s" % (min(9, PARK_LEVEL + 4), k) for k in ("driveway", "cross_slope", "rolling_hills", "mound", "berms")]),
+                 # the captured stairs (user, 2026-12-05: "add the captured garage and home stairs to the gamepad sim map"): terrain-park
+                 # extended_v5_train garage_stairs / home_stairs at real size (U-turn double flights with nosings, wall or guards,
+                 # handrail cylinders, their own materials); lane y = 56 m, x 4..36 m; named spawns at each foot (scene.json spawns)
+                 (7 * TILE, ["tp_train:%s:1:real_size_%s" % (t, v) for t in ("garage_stairs", "home_stairs") for v in ("wall", "rails_only")])],
     # the whole extended map to drive around in (user, 2026-11-26: "show me the full extended terrain map with x2 launched with our
     # model. i will use the xbox controller"): one tile of every section and kind of terrain-park extended_v5 at level PARK_LEVEL
     # (default 4) in four lanes, a lane with our apparatus and Hiking's paper types, and the nine original sections again at
@@ -130,19 +136,52 @@ APPARATUS = []                                    # world shifts of pasted appar
 APPARATUS_MODEL = os.environ.get("APPARATUS_MODEL", "eval")
 assert APPARATUS_MODEL in ("eval", "cad"), APPARATUS_MODEL
 VIS, MESHES = [], []                              # visual-only boxes; meshes (collide or not), world frame, from tp tiles
+# terrain-park's training set (extended_v5_train: garage_stairs, home_stairs, nosed_stairs with side supports), course prefix
+# 'tp_train:'; its tiles carry their own materials (materials.json + textures/ there), made as 'tpt_*' MuJoCo materials
+TRAIN_DIR = pathlib.Path(os.environ.get("PA_TERRAIN_V5_TRAIN", "")) if os.environ.get("PA_TERRAIN_V5_TRAIN") else None
+TPT_MATS = {}                                     # material name -> materials.json entry (rgba, texture), the ones used
+TILE_SURF = {}                                    # tile course name -> material of its floor raster (its floor:* label)
+TPT_LMAX = {}                                     # material name -> largest box side drawn with it (cube texture scale)
+_TPT_TABLE = []
+
+
+def train_dir():
+    if TRAIN_DIR is not None:
+        return TRAIN_DIR
+    v4k = pathlib.Path(os.environ.get("PA_TERRAIN_V4K", pathlib.Path(os.environ.get("PA_TERRAIN_DIR", ".")).parent / "extended_v4k"))
+    return v4k.parent / "extended_v5_train"
+
+
+def tpt_material(lab):
+    """the training set's own material of a box label (materials.json: first match in list order, label equal, or equal to the part
+    before ':', or a prefix of the label) -> MuJoCo material name 'tpt_<label>' (made in add_surfaces)"""
+    if not _TPT_TABLE:
+        _TPT_TABLE.extend(json.load(open(train_dir() / "materials.json"))["labels"])
+    for e in _TPT_TABLE:
+        L = e["label"]
+        if lab == L or lab.split(":")[0] == L or lab.startswith(L):
+            if e.get("rgba") is None:
+                break
+            name = "tpt_" + re.sub(r"[^A-Za-z0-9]+", "_", L)
+            TPT_MATS[name] = e
+            return name
+    return label_material(lab)
 
 
 class TPTile:
     """One extended-map tile (terrain-park terrains/<set>/<type>.npz, README there): the floor raster for physics, the boxes and
     meshes NOT in the raster as collision geometry, the ones in it drawn visual-only (crisp shapes and materials over the raster)."""
 
-    def __init__(self, ttype, level, variant=None):
+    def __init__(self, ttype, level, variant=None, train=False):
         d = pathlib.Path(os.environ.get("PA_TERRAIN_V4K", pathlib.Path(os.environ.get("PA_TERRAIN_DIR", ".")).parent / "extended_v4k"))
+        if train:                           # 'tp_train:': terrain-park extended_v5_train, its own materials
+            d = train_dir()
+        self.prefix, self.matf = ("tp_train:", tpt_material) if train else ("tp:", label_material)
         Z, meta = np.load(d / (ttype + ".npz")), json.load(open(d / (ttype + ".json")))["tiles"]
         cand = [m for m in meta if m["level"] == level] or meta
         pick = next((m for m in cand if variant and m.get("variant_kind") == variant), cand[0])
         i = pick["index"]
-        self.name, self.meta = "tp:%s:%d %s" % (ttype, pick["level"], pick.get("variant_kind") or ""), pick
+        self.name, self.meta = "%s%s:%d %s" % (self.prefix, ttype, pick["level"], pick.get("variant_kind") or ""), pick
         self.grid = np.asarray(Z["height"][i], float)
         self.res = float(Z["resolution"])
         self.x0, self.y0 = (float(v) for v in Z["cell0_center"][:2])
@@ -152,7 +191,7 @@ class TPTile:
         for k in range(b0, b1):
             lab = str(labels[Z["box_label"][k]])
             b = dict(center=Z["box_center"][k].tolist(), half=Z["box_half"][k].tolist(), quat=Z["box_quat"][k].tolist(),
-                     mat=label_material(lab), label=lab)
+                     mat=self.matf(lab), label=lab)
             if "box_mass" in Z.files and float(Z["box_mass"][k]) > 0 and os.environ.get("PARK_LOOSE", "0") == "1":
                 b.update(mass=float(Z["box_mass"][k]), friction=float(Z["box_friction"][k]), shape=int(Z["box_shape"][k]))   # a loose object (loose_debris)
             if not Z["box_in_raster"][k]:
@@ -165,7 +204,7 @@ class TPTile:
             lab = str(labels[Z["mesh_label"][m]])
             self.meshes.append(dict(verts=Z["mesh_vertices"][Z["mesh_vert_start"][m]:Z["mesh_vert_start"][m + 1]].astype(float),
                                     faces=Z["mesh_faces"][Z["mesh_face_start"][m]:Z["mesh_face_start"][m + 1]].astype(int),
-                                    collide=not bool(Z["mesh_in_raster"][m]), mat=label_material(lab), label=lab))
+                                    collide=not bool(Z["mesh_in_raster"][m]), mat=self.matf(lab), label=lab))
         self.route = {}
         if ttype == "stepping_stones":      # in a park the deck is the floor: run the start platform to the tile's -x edge (the pit lies below z = 0)
             H = float(pick["realised"]["drop_m"]); j = np.abs(self.y0 + self.res * np.arange(self.grid.shape[1])) <= 0.8
@@ -188,23 +227,31 @@ class TPTile:
         import solid_course as SC
         uid = "t%d" % len(TILE_SRC)
         TILE_SRC.append(self.name)
-        st, prims, loose = {}, [], []
+        st, prims, loose, cyls, look = {}, [], [], [], []
         labels = Z["labels"]
+        appear = set(self.meta.get("appearance_only_labels") or [])         # drawn only: the training collides their panel instead
         for k in range(Z["box_start"][i], Z["box_start"][i + 1]):
             lab = str(labels[Z["box_label"][k]])
-            if lab in ("ground", "stair_zone"):
+            if lab in ("ground", "stair_zone") or lab in (self.meta.get("marker_labels") or []):
+                continue
+            c, hh, q = Z["box_center"][k].astype(float), Z["box_half"][k].astype(float), [float(v) for v in Z["box_quat"][k]]
+            shp = int(Z["box_shape"][k]) if "box_shape" in Z.files else 0
+            if lab.startswith("floor:") and bool(Z["box_in_raster"][k]):   # the tile's floor slab (top at z 0, the raster's floor):
+                TILE_SURF[self.name] = self.matf(lab)                       # its material becomes the floor raster's
+                continue
+            if lab in appear:                                               # captured pickets / bars: drawn, not collided
+                look.append(dict(center=c.tolist(), half=hh.tolist(), quat=q, mat=self.matf(lab), label=lab, cyl=shp == 1))
                 continue
             key = "%s:b%d" % (uid, k)
             OBJECTS[key] = dict(family=self.ttype, label=lab, tile=self.name, geoms={})
-            c, hh, q = Z["box_center"][k].astype(float), Z["box_half"][k].astype(float), [float(v) for v in Z["box_quat"][k]]
-            base = dict(mat=label_material(lab), label=lab, src=key)
+            base = dict(mat=self.matf(lab), label=lab, src=key)
             if "box_mass" in Z.files and float(Z["box_mass"][k]) > 0 and os.environ.get("PARK_LOOSE", "0") == "1":
                 loose.append(dict(base, center=c.tolist(), half=hh.tolist(), quat=q, mass=float(Z["box_mass"][k]),
                                   friction=float(Z["box_friction"][k]), shape=int(Z["box_shape"][k])))
                 continue
-            if "box_shape" in Z.files and int(Z["box_shape"][k]) == 1:      # cylinder: radius hh[0], half length hh[2] along local z
-                prims += [dict(base, center=list(c_), half=list(h_), quat=list(q_)) for c_, h_, q_ in
-                          SC.SP.disc_boxes(c, SC.quat_R(q)[:, 2], float(hh[0]), float(hh[2]), 4 if hh[0] < 0.1 else 8)]
+            if shp == 1:        # a fixed cylinder along the box's own x, half length hh[0], radius hh[1] (terrain-park box_shape 1;
+                # eval/x2.py, eval/ladder.py 2026-12-05): one MuJoCo cylinder geom (build: 'cyl'), not in the raster
+                cyls.append(dict(base, center=c.tolist(), half=hh.tolist(), quat=q, cyl=True))
             else:
                 prims.append(dict(base, center=c.tolist(), half=hh.tolist(), quat=q))
         for mm_, m in zip(self.meshes, range(Z["mesh_start"][i], Z["mesh_start"][i + 1])):
@@ -219,13 +266,21 @@ class TPTile:
         g, new = SC.solidify(self.grid, self.x0, self.y0, self.res, boxes=loose, prims=prims, stats=st)
         self.grid = g
         surf = next((m for k_, m in SURFACE if ("tp:" + self.ttype).startswith(k_)), "concrete")
-        self.boxes, self.vis = list(loose), []
+        if self.prefix == "tp_train:":      # raster-only steps' risers: the tile's stair body material
+            surf = self.matf("stair_body:" + self.ttype.split("_")[0])
+        self.boxes, self.vis = list(loose) + cyls, list(look)
         for b in new:
             if b.get("label") in BEAM_LABELS:
                 self.vis.append(dict(b, noflat=True))                       # solidify_beams: beam_solid_* (strike perturbation)
             else:
                 self.boxes.append(dict(b, mat=b.get("mat") or (surf if surf not in ("grass", "floor", "asphalt", "paving", "dirt") else "concrete")))
-        self.solid_info = dict(objects=sum(1 for k_ in OBJECTS if k_.startswith(uid + ":")), boxes=len(self.boxes), beams=len(self.vis),
+        for b in self.boxes:
+            if str(b.get("mat", "")).startswith("tpt_"):
+                TPT_LMAX[b["mat"]] = max(TPT_LMAX.get(b["mat"], 0.0), 2 * max(float(v) for v in b["half"]))
+        if cyls or look:
+            print("  %s: %d cylinders (collide), %d appearance-only parts (drawn)" % (self.name, len(cyls), len(look)), flush=True)
+        self.solid_info = dict(objects=sum(1 for k_ in OBJECTS if k_.startswith(uid + ":")), boxes=len(self.boxes),
+                               beams=sum(1 for v in self.vis if v.get("label") in BEAM_LABELS), drawn_only=len(look),
                                risers=sum(1 for b in new if b.get("label") == "riser"), cell_boxes=st.get("cell boxes", 0))
         print("  solid %s: %s" % (self.name, self.solid_info), flush=True)
 
@@ -313,9 +368,9 @@ def label_material(lab):
 
 def course(name):
     """a course with every obstacle solid (TPTile: _solidify_all; the eval's courses: eval/solid_course.py, as the eval runs them)"""
-    if name.startswith("tp:"):
+    if name.startswith(("tp:", "tp_train:")):
         parts = name.split(":")
-        return TPTile(parts[1], int(parts[2]), parts[3] if len(parts) > 3 else None)
+        return TPTile(parts[1], int(parts[2]), parts[3] if len(parts) > 3 else None, train=parts[0] == "tp_train")
     return solid_eval_course(_course(name))
 
 
@@ -344,9 +399,9 @@ def solid_eval_course(crs):
 
 
 def _course(name):
-    if name.startswith("tp:"):
+    if name.startswith(("tp:", "tp_train:")):
         parts = name.split(":")
-        return TPTile(parts[1], int(parts[2]), parts[3] if len(parts) > 3 else None)
+        return TPTile(parts[1], int(parts[2]), parts[3] if len(parts) > 3 else None, train=parts[0] == "tp_train")
     if name.startswith("apparatus:"):
         from apparatus import Apparatus
         nm = name.split(":", 1)[1]
@@ -394,6 +449,7 @@ def paste(canvas, c0, res, crs, x_edge, y_mid, boxes):
     return dx, dy, dz
 
 
+SPAWNS = []                                         # named spawn points (scene.json 'spawns')
 STAIRS2 = ((1.5, 0.10, 0.30), (7.5, 0.15, 0.28))   # stairs2 flights: (first riser x, riser height, tread depth)
 
 
@@ -469,6 +525,12 @@ def terrain(scene):
             sh = paste(canvas, (x_lo, y_lo), res, crs, xe, y, boxes)
             n = crs.name if isinstance(crs, TPTile) else n
             placed.append(dict(course=n, lane_y=y, x_from=xe, x_to=xe + TILE, shift=list(sh)))
+            if isinstance(crs, TPTile) and crs.prefix == "tp_train:" and crs.meta.get("spawns"):
+                # a named spawn at the tile's own first spawn (the foot of its stairs), e.g. garage_wall_foot (spawn page, BRIDGE_SPAWN)
+                sp = crs.meta["spawns"][0]
+                kind = (crs.meta.get("variant_kind") or "").replace("real_size_", "").replace("rails_only", "rails")
+                SPAWNS.append(dict(name="%s_%s_foot" % (crs.ttype.replace("_stairs", ""), kind), x=round(sp["x"] + sh[0], 3),
+                                   y=round(sp["y"] + sh[1], 3), yaw_deg=round(math.degrees(sp.get("yaw", 0.0)), 1), tile=n))
             if n.startswith("apparatus:"):
                 APPARATUS.append(list(sh))
             if n in PROP_TILES:     # canvas cells of this tile, for the prop overlay
@@ -479,10 +541,10 @@ def terrain(scene):
     # the steps the tiles make against each other (a stepping-stone pit's rim, lane edges): solid too (eval/solid_course.seal_seams)
     import solid_course as SC
     st = {}
-    seam = SC.seal_seams(canvas, x_lo, y_lo, res, boxes + [v for v in VIS if v.get("label") in BEAM_LABELS], stats=st)
+    seam = SC.seal_seams(canvas, x_lo, y_lo, res, [b for b in boxes if not b.get("cyl")] + [v for v in VIS if v.get("label") in BEAM_LABELS], stats=st)
     boxes += [dict(b, mat="concrete") for b in seam]
     print("  seams between tiles: %s" % st, flush=True)
-    return canvas, x_lo, y_lo, res, boxes, dict(tiles=placed, seam_boxes=len(seam))
+    return canvas, x_lo, y_lo, res, boxes, dict(tiles=placed, seam_boxes=len(seam), spawns=list(SPAWNS))
 
 
 def in_apparatus(info, x, y):
@@ -507,6 +569,8 @@ def surface_at(info, scene, x, y):
         if t["x_from"] <= x < t["x_to"] and abs(y - t["lane_y"]) < TILE / 2:
             name = t["course"]
             break
+    if name in TILE_SURF:                   # a training-set tile: its own floor material
+        return TILE_SURF[name]
     for prefix, mat in SURFACE:
         if name.startswith(prefix):
             return mat
@@ -599,6 +663,37 @@ def add_surfaces(spec, out):
         tint = dict(cedar=[0.85, 0.80, 0.75, 1]).get(name, [1, 1, 1, 1])           # walls a shade darker than treads
         spec.add_material(name=name, textures=["", "tex_" + name], texuniform=True, rgba=tint,
                           texrepeat=[1 / size_m[name], 1 / size_m[name]], specular=0.1, shininess=0.1)
+    for name, e in sorted(TPT_MATS.items()):    # the training set's own materials (materials.json; texture tinted by nothing: its colours)
+        t = e.get("texture")
+        f = train_dir() / t["file"] if t else None
+        if f is not None and f.exists():
+            sx, sy = (float(v) for v in t["size_m"])
+            vertical = t.get("apply") != "top" and any(k in e["label"] for k in ("wall", "stair_body"))
+            if not vertical:        # floors, treads, strips: a 2D texture at its size in metres (right on the top faces)
+                shutil.copy(f, tex / ("%s.png" % name))
+                spec.add_texture(name="tex_" + name, type=mujoco.mjtTexture.mjTEXTURE_2D, file=str(tex / ("%s.png" % name)))
+                spec.add_material(name=name, textures=["", "tex_" + name], texuniform=True, rgba=[1, 1, 1, float(e["rgba"][3])],
+                                  texrepeat=[1 / sx, 1 / sy], specular=0.1, shininess=0.1)
+            else:                   # walls, stair bodies, risers: a 2D texture streaks on vertical box faces (MuJoCo maps it in
+                # the box's xy); a cube texture maps each face, one image over the box's largest side (texrepeat ignored), so the
+                # image is tiled square to that side at the texture's own size (blocks 0.4 x 0.2 m, oak boards 0.19 m)
+                from PIL import Image
+                im = Image.open(f).convert("RGB")
+                L = max(TPT_LMAX.get(name, max(sx, sy)), sx, sy)
+                nx_, ny_ = max(1, int(round(L / sx))), max(1, int(round(L / sy)))
+                big = Image.new("RGB", (im.width * nx_, im.height * ny_))
+                for a_ in range(nx_):
+                    for b_ in range(ny_):
+                        big.paste(im, (a_ * im.width, b_ * im.height))
+                side = min(2048, max(big.size))
+                big.resize((side, side), Image.LANCZOS).save(tex / ("%s.png" % name))
+                fn = str(tex / ("%s.png" % name))
+                spec.add_texture(name="tex_" + name, type=mujoco.mjtTexture.mjTEXTURE_CUBE,
+                                 cubefiles=[fn] * 6)
+                spec.add_material(name=name, textures=["", "tex_" + name], texuniform=False, rgba=[1, 1, 1, float(e["rgba"][3])],
+                                  specular=0.1, shininess=0.1)
+        else:
+            spec.add_material(name=name, rgba=[float(v) for v in e["rgba"]], specular=0.3 if "steel" in e.get("material", "") else 0.1)
 
 
 def add_apparatus_model(spec, shift, k):
@@ -782,7 +877,7 @@ def build(scene, out: pathlib.Path):
         # last resort, exactly as the scene audit reads the scene (config/sim_realism.check_mjcf_scene: per height-field piece, against
         # the colliding boxes): a step still outside every solid gets a box over its upper cell
         import solid_course as SC
-        coll = [b for b in boxes if not b.get("mass") and not (APPARATUS_MODEL == "cad" and APPARATUS and "mat" not in b
+        coll = [b for b in boxes if not b.get("mass") and not b.get("cyl") and not (APPARATUS_MODEL == "cad" and APPARATUS and "mat" not in b
                                                                 and in_apparatus(info, *b["center"][:2]))] + list(solid)
         allb, extra = SC.box_list(coll), []
         for i0, j0, n_, fa in (pieces if ("tiles" in info or "course" in info) else []):   # terrain built from courses / tiles only
@@ -838,6 +933,13 @@ def build(scene, out: pathlib.Path):
                 w.mass = b["mass"]; w.friction = [b["friction"], 0.005, 0.0001]; w.group = X.GROUP_WALL
                 _reg(b, "wall_%d" % i, None)                                # a free body: its pose moves, no rotation check
                 continue
+            if b.get("cyl"):                # a fixed cylinder along the box's own x (captured handrails): a MuJoCo cylinder, collides
+                qc = np.zeros(4); mujoco.mju_mulQuat(qc, np.asarray(b["quat"], float), np.array([0.7071068, 0, 0.7071068, 0]))
+                w = spec.worldbody.add_geom(name="wall_%d" % i, type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[float(b["half"][1]), float(b["half"][0]), 0],
+                                            pos=list(b["center"]), quat=qc.tolist(), material=b.get("mat") or "metal")
+                w.group = X.GROUP_WALL
+                _reg(b, "wall_%d" % i, qc.tolist())
+                continue
             if b.get("label") == "bush":    # a bush: solid as its box (the training's shape; 2026-11-30: an ellipsoid left the raster
                 # steps at the box's corners outside every solid), drawn as a leafy ellipsoid the size of its box with lumps
                 w = spec.worldbody.add_geom(name="wall_%d" % i, type=mujoco.mjtGeom.mjGEOM_BOX, size=list(b["half"]),
@@ -883,6 +985,12 @@ def build(scene, out: pathlib.Path):
             v.contype, v.conaffinity, v.group = 0, 0, 0
         info["beams_drawn"] = len(BEAMS)
         for k, v in enumerate(VIS):          # extended-map props already in the raster: visual only, 2 mm proud
+            if v.get("cyl"):                 # a drawn cylinder along the box's x (captured bars, appearance only)
+                qc = np.zeros(4); mujoco.mju_mulQuat(qc, np.asarray(v["quat"], float), np.array([0.7071068, 0, 0.7071068, 0]))
+                g = spec.worldbody.add_geom(name="vis_%d" % k, type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[float(v["half"][1]), float(v["half"][0]), 0],
+                                            pos=v["center"], quat=qc.tolist(), material=v["mat"])
+                g.contype, g.conaffinity, g.group = 0, 0, 0
+                continue
             g = spec.worldbody.add_geom(name="vis_%d" % k, type=mujoco.mjtGeom.mjGEOM_BOX, size=[h + 0.002 for h in v["half"]],
                                         pos=v["center"], quat=v["quat"], material=v["mat"])
             g.contype, g.conaffinity, g.group = 0, 0, 0
