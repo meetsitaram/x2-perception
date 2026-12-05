@@ -5,7 +5,7 @@ web page so i can pick specific spot where to spawn the robot").
 
 It shows the scene from above (the park's tiles from terrain-park, shaded by height; our apparatus and Hiking's types as labelled
 boxes), the robot's place (from the sim's pose log) and, on a click, a marker with a heading. "Place the robot here" tells the
-bridge (bridge_run.py, UDP <public-ip>:5691 "spawn x,y,yaw_deg") where the next reset goes and asks the pad (a flag file it
+bridge (bridge_run.py, UDP 127.0.0.1:5691 "spawn x,y,yaw_deg") where the next reset goes and asks the pad (a flag file it
 watches) to send that reset, exactly as View / Back held 1 s does: the deploy node stops commanding, the bridge hangs the robot
 on the gantry at the spot, and the stand-up sequence starts it again. Nothing here starts or stops the sim (run_sim.sh does).
 A published claude.ai page cannot do this: it is sandboxed and cannot reach this PC.
@@ -175,14 +175,14 @@ def main():
             try:
                 j = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
                 x, y, yaw = float(j["x"]), float(j["y"]), float(j["yaw_deg"])
-                sock.sendto(("spawn %.3f,%.3f,%.1f" % (x, y, yaw)).encode(), ("<public-ip>", 5691))
+                sock.sendto(("spawn %.3f,%.3f,%.1f" % (x, y, yaw)).encode(), ("127.0.0.1", 5691))
                 open("/tmp/x2_sim_pad_reset.flag", "w").close()      # the pad (hiking_deploy/pad.py) sends the reset, as View / Back held 1 s does
                 self.send(json.dumps(dict(ok=True)).encode())
             except Exception as e:
                 self.send(json.dumps(dict(ok=False, error=str(e))).encode())
 
     print("spawn page for scene '%s': http://localhost:%d" % (a.scene, a.port), flush=True)
-    ThreadingHTTPServer(("<public-ip>", a.port), H).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1", a.port), H).serve_forever()
 
 
 if __name__ == "__main__":

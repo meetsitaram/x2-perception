@@ -192,7 +192,7 @@ class HikingNode(Node):
         out = (a.relay_prefix.rstrip("/") + "/") if a.relay_prefix else PREFIX
         self.pubs = {g: self.create_publisher(JointCommandArray, out + g + "/command", qos_profile_sensor_data) for g in GROUPS}
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.sock.bind(("<public-ip>", a.pad_port))
+        self.sock.bind(("127.0.0.1", a.pad_port))
         self.sock.setblocking(False)
         # Every timer runs on the STEADY clock (docs/TROUBLESHOOTING_ROBOT.md 1, 2026-11-29): rclpy's create_timer defaults to the
         # node's clock = the system time of day, which time services step. On PC2 it was stepped back 0.5-2.4 s every 64 s; each
@@ -408,7 +408,7 @@ class HikingNode(Node):
             self.enter("INIT" if self.damped_start else "WAIT", "(reset)")
         if self.reset_at and time.monotonic() >= self.reset_at:
             self.reset_at = 0.0
-            self.sock.sendto(b"reset", ("<public-ip>", self.sim_reset_port))
+            self.sock.sendto(b"reset", ("127.0.0.1", self.sim_reset_port))
             self.reset_policy()
         if not have:
             return
@@ -521,7 +521,7 @@ class HikingNode(Node):
                     self.hold_from = None
             if self.sim_reset_port and self.damped_start and not self.band_released and not self.keep_band and el > 3.0:
                 self.band_released = True                # sim gantry: the held stand pose must stand on its own too
-                self.sock.sendto(b"release", ("<public-ip>", self.sim_reset_port))
+                self.sock.sendto(b"release", ("127.0.0.1", self.sim_reset_port))
                 self.get_logger().info("sim: asked the bridge to release the gantry band (holding the stand pose)")
             if gz > TILT_GZ:
                 self.enter("DAMP", "(tilt while standing)")
@@ -550,7 +550,7 @@ class HikingNode(Node):
             self.cmd_now = cmd
             if self.sim_reset_port and self.damped_start and not self.band_released and not self.keep_band and now - self.walk_t0 > 3.0:
                 self.band_released = True                # sim gantry: lower the robot once the policy has held it 3 s
-                self.sock.sendto(b"release", ("<public-ip>", self.sim_reset_port))
+                self.sock.sendto(b"release", ("127.0.0.1", self.sim_reset_port))
                 self.get_logger().info("sim: asked the bridge to release the gantry band")
         self.targets = targets
         limp = s in ("DAMP", "SAFE")

@@ -11,4 +11,4 @@ if [ -n "${NODE:-}" ] && [ -n "${NODE_RUN:-}" ]; then
   systemctl --user is-active --quiet acp-tb-sync || systemd-run --user --unit acp-tb-sync -p MemoryMax=1G bash -c \
     "while true; do rsync -a -e 'ssh -o BatchMode=yes -o ConnectTimeout=20' '$NODE:$NODE_RUN/tb/' '$NTB/'; sleep 180; done"
 fi
-echo "TensorBoard: http://<public-ip>:6006"
+echo "TensorBoard: http://127.0.0.1:6006"

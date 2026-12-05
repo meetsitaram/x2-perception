@@ -97,7 +97,7 @@ class Rec(Node):
     def zmq_loop(self):
         s = zmq.Context.instance().socket(zmq.SUB)
         s.setsockopt(zmq.SUBSCRIBE, b"robot_pose")
-        s.connect("tcp://<public-ip>:%d" % self.a.port)
+        s.connect("tcp://127.0.0.1:%d" % self.a.port)
         while True:
             if s.poll(1000):
                 p = json.loads(s.recv().split(b" ", 1)[1])

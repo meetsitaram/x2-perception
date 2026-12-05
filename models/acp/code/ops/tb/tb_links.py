@@ -13,7 +13,7 @@ with one-liner descriptions"): sections "Is the tracker improving?", "Step marks
 "Fine-tune limits", "Clean steps per window"; sections that only applied to s3_ft1 are marked in their titles."""
 import urllib.parse, html, sys, argparse
 ap = argparse.ArgumentParser()
-ap.add_argument("out"); ap.add_argument("--host", default="http://<public-ip>:6006/"); ap.add_argument("--run", default="node_smpf_1gpu")
+ap.add_argument("out"); ap.add_argument("--host", default="http://127.0.0.1:6006/"); ap.add_argument("--run", default="node_smpf_1gpu")
 ap.add_argument("--key", default="smpf_KEY_contacts"); ap.add_argument("--eval", default="ft1_EVAL_scores"); ap.add_argument("--tail", default="smpf_TAIL_placement"); ap.add_argument("--title", default="ACP training: TensorBoard views")
 ap.add_argument("--note", default="")
 ap.add_argument("--ab", action="store_true", help="A/B page: sections for run A, run B and the reference (2026-12-02); ignores --run/--key/--tail")

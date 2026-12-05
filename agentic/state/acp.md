@@ -2579,7 +2579,7 @@ still share 0.6 %; goal success 0.69. Per family: tools/zone_summary.py <run> --
 ## HOW TO RESUME (current at 2026-11-29 23:00 desktop clock = the 2026-11-30 plan night)
 - Desktop run s4x4 (straight 4x4s only, single 5090): `systemctl --user status acp-s4x4 acp-s4x4-score acp-tb`; run folder ~/acp_local_runs/s4x4
   (train.out, metrics.jsonl, supervisor.log, tb/, pairs/, scores/, deploy_scores.jsonl); stop: `bash models/acp/code/ops/desk_run.sh stop`.
-- TensorBoard http://<public-ip>:6006 (ops/tb_serve.sh; node sync with NODE= NODE_RUN= set in the shell, never in files).
+- TensorBoard http://127.0.0.1:6006 (ops/tb_serve.sh; node sync with NODE= NODE_RUN= set in the shell, never in files).
 - Progress: models/acp/straight4x4_progress.md + straight4x4_progress_metrics.png / _training.png (re-drawn by score_summary.py per export);
   baseline release in models/acp/straight4x4_baseline/ (4 good / 4 mixed / 22 bad of 30).
 - What went wrong today: 2-rank data-parallel deadlock at iteration 2 (planner recorder per-family sums ran on one rank only; fixed in

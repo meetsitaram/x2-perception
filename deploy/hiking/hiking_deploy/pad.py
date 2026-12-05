@@ -1,4 +1,4 @@
-"""Pad -> Hiking deploy node over UDP JSON (50 Hz, <public-ip>:5690). Runs on the host in sim and on PC2 on the robot.
+"""Pad -> Hiking deploy node over UDP JSON (50 Hz, 127.0.0.1:5690). Runs on the host in sim and on PC2 on the robot.
 The node answers each pad with its state line, which the pad prints.
 
     python3 pad.py [--source gamepad|terminal|script] [--script FILE] [--port 5690]
@@ -258,7 +258,7 @@ class ZmqPad(Gamepad):
     AX = dict(LEFTX=0, LEFTY=1, TRIGGERLEFT=2, RIGHTX=3, RIGHTY=4, TRIGGERRIGHT=5)
     BTN = dict(A=0, B=1, X=2, Y=3, LEFTSHOULDER=4, RIGHTSHOULDER=5, BACK=6)
 
-    def __init__(self, host="<public-ip>", port=5569, rumble_port=5570):
+    def __init__(self, host="127.0.0.1", port=5569, rumble_port=5570):
         import zmq
         ctx = zmq.Context.instance()
         self.sub = ctx.socket(zmq.SUB)
@@ -309,7 +309,7 @@ class Burst(Script):
         import zmq
         self.s = zmq.Context.instance().socket(zmq.SUB)
         self.s.setsockopt(zmq.CONFLATE, 1); self.s.setsockopt(zmq.SUBSCRIBE, b"robot_pose")
-        self.s.connect("tcp://<public-ip>:%d" % port)
+        self.s.connect("tcp://127.0.0.1:%d" % port)
         self.dist, self.T, self.beams, self.done_b, self.until, self.x = dist, T, list(beams), set(), 0.0, None
         self.log = []
 
@@ -335,7 +335,7 @@ def main():
     ap.add_argument("--script")
     ap.add_argument("--burst", default="0.8,1.0", help="burst source: DIST,T (m before a beam, s of stick off)")
     ap.add_argument("--burst-beams", default=",".join("%.1f" % (1.0 + 1.5 * k) for k in range(10)), help="beam x positions (m)")
-    ap.add_argument("--host", default="<public-ip>")
+    ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=5690)
     a = ap.parse_args()
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

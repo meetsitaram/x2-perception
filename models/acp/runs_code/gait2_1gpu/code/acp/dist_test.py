@@ -213,7 +213,7 @@ def flatw(*mods, buffers=True):
 
 
 def worker(rank, ranks, port, out):
-    os.environ.update(MASTER_ADDR="<public-ip>", MASTER_PORT=str(port), RANK=str(rank), WORLD_SIZE=str(ranks), ACP_DIST_BACKEND="gloo")
+    os.environ.update(MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port), RANK=str(rank), WORLD_SIZE=str(ranks), ACP_DIST_BACKEND="gloo")
     D.ON = True
     torch.set_num_threads(2)
     D.init()

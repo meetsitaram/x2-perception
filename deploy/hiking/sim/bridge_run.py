@@ -3,7 +3,7 @@
 1. Torso IMU in the body frame: the bridge's torso gyro comes from mj_objectVelocity(mjOBJ_BODY, local), the body's inertial
    frame (rotated on the X2); the real IMU and the Hiking adapter use the body frame (mjOBJ_XBODY). Local-frame calls are
    redirected to XBODY; world-frame calls are untouched.
-2. Robot reset (sim only; the bridge has none, its scene_reset moves scene objects): a UDP datagram "reset" on <public-ip>:5691
+2. Robot reset (sim only; the bridge has none, its scene_reset moves scene objects): a UDP datagram "reset" on 127.0.0.1:5691
    stands the robot up in its --init-pose where it fell (user: "reset only where it falls, or at least some flat terrain near
    that place"): same heading, on the nearest flat patch within 2.5 m (0.5 m square, floor within 1 cm, nothing taller),
    at rest, physics frozen until the next deploy command, as at start. The deploy node sends it after it has stopped
@@ -41,7 +41,7 @@ if _spawn:
 
 def _listen():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.bind(("<public-ip>", RESET_PORT))
+    s.bind(("127.0.0.1", RESET_PORT))
     while True:
         msg = s.recv(128).strip()
         if msg == b"reset":

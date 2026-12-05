@@ -88,7 +88,7 @@ def main():
     sub = zmq.Context.instance().socket(zmq.SUB)
     sub.setsockopt(zmq.CONFLATE, 1)
     sub.setsockopt(zmq.SUBSCRIBE, b"robot_pose")
-    sub.connect("tcp://<public-ip>:%d" % a.pose_port)
+    sub.connect("tcp://127.0.0.1:%d" % a.pose_port)
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     ev, seq = {"y": 0, "b": 0, "reset": 0}, 0
 
@@ -97,7 +97,7 @@ def main():
         pk = dict(vx=vx, vy=0.0, wz=wz, deadman=deadman, estop=False, ev=ev, seq=seq, hud=hud)
         if goal is not None:
             pk["goal"] = [float(v) for v in goal]
-        sock.sendto(json.dumps(pk).encode(), ("<public-ip>", a.port))
+        sock.sendto(json.dumps(pk).encode(), ("127.0.0.1", a.port))
         seq += 1
 
     def eval_goal(w, x, y, yaw, hold):

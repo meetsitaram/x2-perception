@@ -89,7 +89,7 @@ def main():
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
-    threading.Thread(target=ThreadingHTTPServer(("<public-ip>", a.port), Hd).serve_forever, daemon=True).start()
+    threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", a.port), Hd).serve_forever, daemon=True).start()
     print("web view: http://localhost:%d/stream (%dx%d, %.0f fps)" % (a.port, W, H, a.fps), flush=True)
     last = time.monotonic()
     while True:
