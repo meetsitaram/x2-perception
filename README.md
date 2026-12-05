@@ -8,7 +8,7 @@ held-out MuJoCo eval on an apparatus that never appears in training. Simulation-
 
 [![AgiBot X2 walking up and down concrete-block steps](docs/media/x2_concrete_block_steps.gif)](docs/media/x2_concrete_block_steps.mov)
 
-The AgiBot X2 stepping up onto concrete-block steps, along the top and back down, on a safety harness ([full video](docs/media/x2_concrete_block_steps.mov)).
+A clean walk by the latest deployed model (ACP planner and tracker from run C at 32,500, with the waist depth-camera student C_c_a; 4 December 2026): the AgiBot X2 steps up onto concrete-block steps, walks along the top and back down, on a safety harness ([full video, raw and uncut](docs/media/x2_concrete_block_steps.mov)).
 
 ## Approaches and results
 
