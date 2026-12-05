@@ -14,7 +14,7 @@ import numpy as np
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent
-_RD = pathlib.Path(os.environ.get("PA_ROBOT_DIR") or (pathlib.Path.home() / "Projects/gwbc-x2/gear_sonic/data/assets/robot_description"))
+_RD = pathlib.Path(os.environ.get("PA_ROBOT_DIR") or (lambda o: str(o) if (o / "mjcf/x2_ultra.xml").exists() else str(pathlib.Path.home() / "Projects/gwbc-x2/gear_sonic/data/assets/robot_description"))(REPO / "third_party/x2_robot_description"))   # config/x2p_paths.py order
 os.environ.setdefault("PA_ROBOT_DIR", str(_RD))
 for p in (HERE, REPO / "eval", REPO / "deploy" / "hiking" / "sim", REPO / "models" / "acp" / "code"):
     sys.path.insert(0, str(p))

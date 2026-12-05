@@ -1,8 +1,8 @@
 // x2p_cmd_relay: the joint command writer for the x2-perception deploy node, in C++.
 //
 // Why (docs/FINDINGS.md X9, X10): the Python deploy node's own 500 Hz writer reached the bus at 208 Hz with gaps up to 21 ms,
-// and the real legs then delivered ~0.65 of the commanded stiffness, against 0.96-0.98 under the vendor MC's steady ~490 Hz
-// stream. This node takes that job away from Python, as SONIC's C++ deploy does with its dedicated 500 Hz writer thread: the
+// (FINDINGS X11: with this relay the legs deliver 0.98 of the commanded stiffness, the same as under the vendor MC's steady
+// ~490 Hz stream; the earlier ~0.65 estimate for the Python writer was a misaligned fit and is withdrawn). This node takes that job away from Python, as SONIC's C++ deploy does with its dedicated 500 Hz writer thread: the
 // Python node publishes each new command once per 50 Hz control step on <in_prefix>/<group>/command, and this node republishes
 // the latest one of every group to <out_prefix>/<group>/command at a steady rate with a fresh stamp.
 //

@@ -341,7 +341,11 @@ class ACPDepth(ACPHandover):
             if self.mode != "record":
                 self._estimate(z, view)                    # the old frame with the proprioception and cam_T of now
         self.true, self.given = {}, {}
-        if self.hold_fix and cmd.hold and cmd.target_heading is None and cmd.dist < 0.15:
+        # 2026-12-03: with ACP_HOLD_LATCH=1 (default) the shared ACP adapter latches the hold heading for the whole station
+        # (eval/adapters/acp.py); this older copy would clear it whenever the robot drifts over 0.15 m, so it only runs with the latch off.
+        if os.environ.get("ACP_HOLD_LATCH", "1") != "0":      # 1 or 2 (2026-12-04: 2, opt-in, also latches stations with a heading)
+            pass
+        elif self.hold_fix and cmd.hold and cmd.target_heading is None and cmd.dist < 0.15:
             # holding on a waypoint with no heading: the eval adapter turns to the bearing of the point, which swings wildly once
             # the robot stands on it (it span 200-490 deg at the end of the ladder courses, 2026-11-16): keep the arrival heading
             if self.hold_yaw is None:

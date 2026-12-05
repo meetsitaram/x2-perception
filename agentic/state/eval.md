@@ -1667,8 +1667,67 @@ nearest fair spot (any distance) or kept if none.
 - Eval code changed (not committed): eval/ladder.py (override spawn + beams follow the override), eval/dress.py (_tile_of lookup),
   eval/tools/station_audit.py (tread rule covers ext_captured_stairs, nosed_stairs_sup).
 ### HOW TO RESUME (v3 stairs, 2026-12-05 ~01:30 UTC)
-- If STAGE2.DONE is missing: read tools/STAGE2_STATUS and $HOME/acp_gate_mirror/dev/v3stairs_gate/gate.log; rerun tools/stage3_gate.sh.
-- After the gate: tools/stage_fs.sh (STAGE_FS.DONE, STAGED_SHA256.txt). Switch = coordinator: cfg data/cfg/ft_s3_df_v5zb_app_rs_v3.json,
+- DONE 01:57 UTC: gate EXIT 0; staged on acp2 (STAGED_SHA256.txt; goal 1f3c100a, cfg 48432871). Nothing running.
+- Switch = coordinator: cfg data/cfg/ft_s3_df_v5zb_app_rs_v3.json,
   add ext_captured_stairs:<w> to ACP_GOAL_FAM_W (unlisted = weight 1).
 - Open: importer / audit_objects / ladder cylinder axis convention; audit_objects tile ids without "_L"; 2 home near-side eval copies
   refused by the eval seen-map gate (scan vs physics at a post).
+
+## 2026-12-05 ~02:20-03:30 UTC: v3b (exact cylinders), restart package, wedge flicker (coordinator brief, user ~12:15 am PT)
+- Cylinder fix (FINDINGS 2026-12-05 "Cylinder axis bug"): repo code (not committed) models/acp/code/tools/import_extended_v5.py
+  (stamp_tile_solid: disc_boxes about R[:,0], radius half[1], half length half[0]), models/acp/code/tools/audit_objects.py (sample points
+  along x), eval/ladder.py (shape "cylinder" on fixed cylinders; in-raster cylinders along x), eval/x2.py (fixed cylinders = MuJoCo
+  cylinders). The run's code copy (runs/M_main_1gpu/code) is untouched and needs no change: training reads tile_walls boxes only.
+- v3b build: eval/out/v3b_cyl_20261205/ (tools/build_v3_stairs.py = v3 build + stamp_at_cyl / cyl_top; tools/build.sh, stage2b.sh,
+  objaudit_captured.py / objaudit_cache.py on the fixed audit, stage_fs_v3b.sh, restart_v3.sh template, chain.sh). Gate mirror
+  $HOME/acp_gate_mirror/data_v3b, dev/v3b_gate. vs v3: only tile_walls of the 4 captured tiles and 2,158 scan cells differ; phys raster
+  identical (cfg v3b keeps hmap_ext_v5zb_app_v3_phys_40mm.npz).
+- Restart package: acp2 dev/m_main_1gpu/restart_v3.sh (VER=v3b default, VER=v3 possible; END 39000; DRY=1). Checks: GPU process table
+  (compute AND graphics: the student's EGL collectors are type G, invisible to --query-compute-apps), no acp.train, STUDENT_DONE, staged
+  hashes, latest.pt it == 37000 (latest.pt and ckpt_037000.pt differ in bytes, same content), venv /var/tmp/acp2home (login home has none).
+  Writes cfg copy, labels_<cfg>.pt, flags_M_main_v3.env (+ ACP_GOAL_FAM_W ... ,ext_captured_stairs:2), train_args_v3.txt, run_v3.sh
+  (gate on the run's cfg copy, then acp.train), tmux M_main_train4. New family on resume: train.py carries levels by family name, new
+  family starts at level 0 (not exercised on this checkpoint).
+- Wedge flicker (FINDINGS "Render flicker on wedge tiles"): eval/dress.py flips inward-wound meshes. Re-rendered wedge_field_L7_v0_r14.
+- Gate trouble on the way (fixed): the object-audit cache needs ACP_APP_AUDIT_DIR (else 296 apparatus tiles "dropped"), and the stamp's
+  goal_file must carry the v3b name (the gate finds the goal by it). stage2b.sh now guards both. Desktop gate EXIT 0 03:51 UTC.
+- Staged on acp2 (new names; v3 kept): goal v3b 939b47f9, stamp 41d74094, objaudit cache f50e1892 (same bytes as v3's), scan v3b
+  0b649727, phys = v3 91e3721b, cfg v3b 1a661fe8, dev/m_main_1gpu/restart_v3.sh 4de6565f. Full: eval/out/v3b_cyl_20261205/STAGED_SHA256.txt.
+- restart DRY=1 (dry_run.txt, 03:52 UTC): all hash / cfg / iteration (37,000) checks pass; refused only by the GPU python process
+  (student collectors) and STUDENT_DONE missing; flags diff = 1 line ACP_GOAL_FAM_W ...,ext_rs_wedges:2,ext_captured_stairs:2; train args
+  diff = --data cfg/ft_s3_df_v5zb_app_rs_v3b.json, --iters 39000.
+### HOW TO RESUME (v3b + restart, 2026-12-05 03:55 UTC)
+- Nothing of mine running. Restart = coordinator, after STUDENT_DONE: `bash /mnt/filesystem-g4/tracks/acp/dev/m_main_1gpu/restart_v3.sh`
+  (DRY=1 first; VER=v3 for the square-bar build). It launches tmux M_main_train4 (gate on the run's cfg copy, then train to 39,000).
+- After the first v3b checkpoints: score captured-stairs routes and the apparatus as usual; eval now has real cylinders (eval/x2.py).
+- Not committed: repo code changes listed above, eval/dress.py winding fix, FINDINGS entries.
+
+## 2026-12-05 ~05:30-06:30 UTC: why the waist students fail on the apparatus but not on routes (user ~9:25 pm PT)
+- Renders (checked): eval/out/student_app_gap_20261205/{C_d_fixed_2000_stairs, C_d_pad_2042_rampstart_turn, c_a36_fixed_2006_rampstart_turn,
+  teacher_fixed_2006_rampstart_turn}.mp4 + _sheet.png (tools/rend3.sh). The teacher re-run on fixed 2006 succeeds, 32/32 in 71.3 s. Its overlay is a full
+  grid around and behind the robot; the students' overlay after the station turns is patchy (gaps, grey memory cells beside and behind).
+- Ablation already on disk, C_d fixed n=50: student planner + true tracker 44; true planner + student tracker 40; student on both 41; teacher 48.
+  The tracker scan (9x7, x -0.2..0.6 m, mostly under the feet, inside the camera's blind zone) costs more than the planner map.
+- Data gap: the student's collection ACPD_TYPES (kit_C/flags_C.env, watch_rounds) has no apparatus training tiles (ext_app_nist / ext_app_ours). The teacher
+  trains on them.
+- Running (detached nohup): tools/analyse.py writes failures.csv (per student-only failure: section, heading, wall distance, time since the last
+  in-place turn, error of the student map against the truth by region behind / under / ahead / unseen, and at the planned footholds) + baseline.json.
+  It also checks the offline truth (app.scan_height after seen_gate) against the teacher's recorded maps. Then tools/fig.py makes the 3-example
+  picture.
+### HOW TO RESUME (student apparatus gap)
+- Read eval/out/student_app_gap_20261205/failures.csv vs baseline.json; quantify (a) side / back after a turn, (b) ramp slope, (c) other; per tread on
+  the stairs; c_a36 vs C_d/C_e. Then fig.py OUT.png "run|seed|s0|0.5|video|window_start|title" x3 (window starts in windows.txt).
+- 06:40 UTC: analyse.py finished. 45 student-only failure rows in failures.csv, 411 baseline frames in baseline.json. Caveat: the offline truth check
+  against the teacher's recorded maps gives a max abs diff of 0.14 m over 36 frames. The difference is probably ACP's floor clamp or the stamp-time
+  root, and must be explained before the errors per region are used.
+
+### 2026-12-05 ~06:40 UTC: M_main_1gpu v3b restart died at load -> v3c (HOW TO RESUME)
+- What went wrong: restart_v3 (v3b) passed the node realism gate, then acp.train exited 1 at 06:17:45 UTC: acp/data.py:320 _goals
+  `self.goal_wp[c, :len(r)] = r` on an empty route. Evidence: 12 of 7,513 tiles in goal_tiles_v5zb_app_rs_v3b.json have route [] (all
+  ext_slopes, all the LAST piece of a split route; already empty in the pre-audit goal, so the build, not the station audit). The desktop
+  gate (other code copy) did not catch it. Reproduced locally with the run's code (logs/loadtest_v3b.log).
+- Fix: eval/out/v3c_20261205/: tools/build_v3c.py (7,513 -> 7,501, earlier pieces kept), tools/loadtest.py (run code load_sets +
+  Dataset._goals: v3c OK, 7,501 goal clips, min 1 waypoint, no NaN), tools/stage2c.sh (stamp, cfg, objaudit, desktop gate; systemd unit
+  v3c_stage2c, status tools/STAGE2C_STATUS, marker STAGE2C.DONE/FAILED), tools/stage_fs_v3c.sh (stage; FS restart_v3.sh kept as .v3b),
+  tools/restart_v3.sh (v3c case, default VER=v3c, keeps run files as *.v3b_attempt).
+- Next: STAGE2C.DONE -> stage_fs_v3c.sh -> on acp2 DRY=1 VER=v3c bash dev/m_main_1gpu/restart_v3.sh -> real -> watch train.out for it 37010.

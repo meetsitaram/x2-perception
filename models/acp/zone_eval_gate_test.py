@@ -19,7 +19,7 @@ import pytest
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "eval")); sys.path.insert(0, str(REPO / "config")); sys.path.insert(0, str(HERE))
-os.environ.setdefault("PA_ROBOT_DIR", str(pathlib.Path.home() / "Projects/gwbc-x2/gear_sonic/data/assets/robot_description"))
+os.environ.setdefault("PA_ROBOT_DIR", (lambda o: str(o) if (o / "mjcf/x2_ultra.xml").exists() else str(pathlib.Path.home() / "Projects/gwbc-x2/gear_sonic/data/assets/robot_description"))(REPO / "third_party/x2_robot_description"))   # config/x2p_paths.py order
 HAVE_ROBOT = (pathlib.Path(os.environ["PA_ROBOT_DIR"]) / "mjcf" / "x2_ultra.xml").exists()
 
 

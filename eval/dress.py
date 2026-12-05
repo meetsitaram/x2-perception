@@ -401,6 +401,11 @@ def tile(spec, course):
             continue
         if f.max() >= len(v):                               # faces stored with global vertex indices
             f = f - int(z["mesh_vert_start"][mth])
+        # faces wound inward (terrain-park wedge_field: all 8 faces of every wedge, 2026-12-05): the renderer culls the top, the
+        # inside of the bottom face shows at z = 0 and z-fights the ground box (a tan wedge outline flickering with the grass)
+        vf = v[f]
+        if float(np.einsum("ij,ij->i", vf[:, 0], np.cross(vf[:, 1], vf[:, 2])).sum()) < 0:     # 6 x signed volume < 0: inward
+            f = f[:, ::-1].copy()
         mesh = "dress_mesh_%d" % mth
         spec.add_mesh(name=mesh, uservert=v.ravel().tolist(), userface=f.ravel().tolist())
         _geom(spec, "dress_m%d" % mth, mujoco.mjtGeom.mjGEOM_MESH, [1, 1, 1], [0, 0, 0], [1, 0, 0, 0], rgba=rgba_of(lab), mesh=mesh)

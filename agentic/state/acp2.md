@@ -211,3 +211,95 @@ Run B stopped 12:30 UTC (user). acp2 now carries two jobs of ours: CPU apparatus
 - ETA c_a full row (robot + clean): ~17:30-18:00 UTC if the lock is free; c_b after the chain finishes (data_d2 + 100 epochs, ~19-21 UTC).
 - Next check: post_pkg checks.txt on acp2 (ONNX parity, deploy parity); first c_a robot route numbers ~16:00 UTC.
 - Nothing committed (student stays uncommitted until proven).
+
+## Student chain C_d on acp2 (2026-12-05 UTC; user 2026-12-04 ~11:45 pm PT: "fine-tune the depth student on the Nebius node")
+- Plan: wait for M_main_1gpu to end by itself at 37,000 (not stopped, not continued) and for the export of 37,000; then ONE GPU job:
+  data_e1 (DAgger of the robot's student C_c_a = runs/student_C_1gpu/c_a/student_last.pt, D435 noise, seed 44, teacher
+  pair_M_main_1gpu_036000) -> C_d (fine-tune from c_a/last_state.pt, 100 epochs on data_r1 + d1 + d2 of the C chain + data_e1; labels
+  are true terrain scans, teacher-independent) -> post_pkg.sh (ONNX parity, deploy parity) -> students/C_d/checks.txt + PKG_DONE.
+  Same kit (kit_C/repo), camera, noise and flags (flags_C.env) as C_c_a; collect workers at nice 10. New folders only:
+  runs/student_Cd_1gpu, students/C_d. Teacher file kit_C/teacher_Cd.txt.
+- Scripts (node kit_C, repo copies models/acp_depth/kit_C/, uncommitted): gate_Cd.sh (tmux studCd_gate: opens when a NEW "train exit"
+  line + M_main DONE/FAILED, no acp.train process, pair_M_main_1gpu_037000 DONE or .fail, no compute app; ALERT after 4 h),
+  run_Cd.sh (tmux studCd_train; teacher check: the first 3 summary.json files must name "pair_M_main_1gpu_036000, iteration 36000",
+  else collect is killed and FAILED), watch_Cd.sh (tmux studCd_watch; ALERT on FAILED or 3 h without change).
+- Desktop scoring: unit eval-studentCd-watch.service (MemoryMax 24G, Nice 10, CPUWeight 30), script eval/out/student_Cd/watch_student_Cd.sh,
+  table eval/out/student_Cd/table.txt (table_Cd.py). Starts when status.txt says "C_d: trained"; copies the student to
+  ~/acp_students/C/C_d/ (+ checks.txt / student.onnx after PKG_DONE). Scores C_d and the baseline c_a36 (= C_c_a with the same new pair,
+  to measure the fine-tune) in order C_d robot, c_a36 robot, C_d clean, c_a36 clean: 161 + 144 routes (6 workers) and apparatus ours_v3
+  latch v1 slope gate strict, fixed / vary / pad one after another (6 processes), each job under the shared CPU eval lock.
+  Teacher row: M_main 36,000 perfect maps, routes 138/156 (M_main_watch), apparatus ours_v3 fixed 48/50, vary 44/50, pad 41/50 (acp2 apparatus_v3).
+- Log:
+  - 01:28 UTC gate started (trainer at ~36,950; previous "train exit 0" at 22:46 UTC was the 36,000 segment, gate counts only new lines).
+  - 01:30 UTC desktop watcher started (idle until C_d trained); smoke 1 trial c_a36 robot ours_v3 (unit studCd-smoke) started.
+  - 01:35:12 UTC M_main_1gpu "train exit 0" at 37,000 (by itself); 01:58:22 export 37000 ok; main-run watchers untouched.
+  - 01:59:00 UTC gate open (compute apps 0) -> chain C_d started (tmux studCd_train, studCd_watch); studCd_gate exited.
+  - 02:00:00 UTC TEACHER CHECK ok: 3/3 summary.json load "pair_M_main_1gpu_036000, iteration 36000 (stage 1)"; card iteration 36000.
+  - Smoke (desktop): c_a36 robot mode, ours_v3 latch v1 strict, seed 2000: success, 72 s. First smoke attempt failed (exit 127:
+    systemd-run started a relative script path from $HOME); rerun with an absolute path. EGL errors at exit are the known harmless ones.
+  - ETA: data_e1 ~02:45 UTC, C_d trained ~03:30, post_pkg ~03:45; desktop C_d robot row ~06:00-07:00 UTC, all four rows (C_d, c_a36 x
+    robot, clean) ~12:00-13:00 UTC depending on the shared CPU eval lock.
+
+## HOW TO RESUME (chain C_d, 2026-12-05 02:05 UTC)
+- acp2: `tail $T/runs/student_Cd_1gpu/status.txt watch.log`; ALERT file there = act. tmux studCd_train / studCd_watch. Resume after a
+  stop: `tmux new -d -s studCd_train 'bash $T/students/kit_C/run_Cd.sh >> $T/runs/student_Cd_1gpu/run_Cd.out 2>&1'` (finished steps skipped).
+  Package: $T/students/C_d/checks.txt + PKG_DONE (log $T/students/C_d.pkg.log). The main run M_main_1gpu ended (DONE); GPU is the chain's only job.
+- Desktop: `systemctl --user status eval-studentCd-watch`; log eval/out/student_Cd/watch.log; table eval/out/student_Cd/table.txt; student
+  ~/acp_students/C/C_d/ (student.pt, sha256, checks.txt, student.onnx). Markers *.DONE, app/*/DONE|FAILED, <s>_<mode>.MODE_DONE, ALL_DONE.
+- Next: when ALL_DONE, compare C_d vs c_a36 vs teacher (robot mode first), fill the FINDINGS entry "ACP depth student C_d", report.
+- Nothing committed; nothing on the robot.
+
+## DAgger rounds after C_d (2026-12-05 02:25 UTC; user 2026-12-05 ~12:15 am PT: "get the student fine tune to do good close to the perfect map results, get checkpoints to local and evaluate them")
+- Target (coordinator's brief): robot-mode student within ~3 routes of the teacher per set (138/156, 138/144) and within ~3/50 per apparatus
+  variant (48 / 44 / 41). Stop at the target, after two rounds without gain, or ~10 am PT (18:00 UTC) at the latest.
+- acp2 tmux `studRounds`: models/acp_depth/kit_C/run_rounds.sh (node copy $T/students/kit_C/run_rounds.sh). Waits for chain C_d "DONE",
+  then rounds C_d -> C_e (data_e2, seed 45) -> C_f (e3) -> C_g -> C_h: DAgger with the previous student, same teacher (checked), fine-tune
+  from the previous last_state.pt, 100 epochs on ALL data (r1, d1, d2, e1..ek), post_pkg in the background -> students/<s>/PKG_DONE.
+  Control without restart: $R/STOP_ROUNDS (stop before the next round), $R/round_<s>.env (EXTRA / PER / EPOCHS / SEED /
+  DATA_REPEAT_NEW=1); no round starts after 14:30 UTC. Apparatus courses stay held out of collection (no apparatus-heavy data by design).
+- Desktop: unit eval-studentRounds-watch (eval/out/student_Cd/watch_rounds.sh, MemoryMax 34G, 10 route workers) replaced
+  eval-studentCd-watch at 02:22 UTC (it was idle, nothing scored). Order: robot routes 161 + 144 + apparatus fixed for c_a36, C_d, C_e..
+  as each appears; then vary / pad and clean for the robot leader (r161 + r144 + fixed); then c_a36 / C_d vary, pad, clean
+  (skipped if eval/out/student_Cd/LEADER_ONLY exists). Table eval/out/student_Cd/table.txt + scores.json (table_rounds.py).
+  Students copied to ~/acp_students/C/<s>/ (student.pt = student_last.pt, student_best.pt, checks.txt, student.onnx).
+- Log:
+  - 02:22 UTC c_a36 robot routes started (lock free; the GPU on acp2 is on data_e1, ~300/512 courses).
+  - 02:41 UTC data_e1 DONE (1010 episodes, 1.55 GB, 7 failed courses); C_d training (100 epochs, ~13 s each).
+  - 02:56 UTC c_a36 ROBOT: routes 138/156 (teacher 138), extra 137/144 (teacher 138), strict 19/156 (teacher 18), apparatus fixed 42/50
+    (teacher 48). Routes are at the teacher already; the gap is the apparatus. c_a36 fixed failures: ramps 4 (3 falls, 1 stall), landing 2,
+    stairs 1 stall, 4x4s 1. Teacher's own failures (perfect maps) are also ramps: fixed 2/2, vary 5/7, pad 7/9 (teacher vary file says 43/50).
+  - 03:00 UTC decision: round C_e collects more ramp-like courses ($R/round_C_e.env: + slopes:30, wedges:20, wedge_field:20 on top of the
+    4x4 / stair extras); same teacher, labels are true scans. table_rounds.py strict column re-parsed (strict_clean output format changed).
+  - 03:07 UTC C_d trained; round 2 (C_d -> C_e, data_e2 ramp-heavy) started 03:07 (teacher check ok 03:08).
+  - 03:42 UTC C_d ROBOT: routes 141/156, extra 138/144 (both at/above the teacher), strict 17/156, apparatus fixed 41/50 (c_a36 42,
+    teacher 48). c_a36 robot vary 40/50 (teacher 43-44). Failure seeds of C_d and c_a36 are almost disjoint (C_d: 5 on stairs; c_a36: 4 on
+    ramps), i.e. ~16-18 % failures spread over the sections, not one obstacle.
+  - 03:59 UTC C_d CLEAN (no noise, no delay) apparatus fixed 39/50: no better than robot mode -> the gap is the student's map itself,
+    not the D435 noise / latency. Diagnostic running (one_job.sh, outside the queue, not training data): ACPD_MODE=student_plan (student
+    map for the planner only) and student_track (for the tracker only), robot noise, apparatus fixed, to see which input costs success.
+  - 04:24 UTC C_e trained (ramp-heavy data_e2) and packaged (PKG_DONE); round 3 (C_e -> C_f, data_e3, default extras) started 04:24.
+  - 04:42 UTC DIAGNOSTIC (C_d, robot noise, apparatus fixed): student map for the planner only (true tracker scan) 44/50; for the tracker
+    only (true planner map) 40/50; both 41/50; clean 39/50; teacher 48/50. -> the tracker's scan (63 points under / around the feet, which
+    the waist camera only sees from memory) costs most of the gap.
+  - 04:45 UTC decision: train_fine.py (node kit copy; original train_fine.py.orig_rounds) reads TRACK_W (tracker-scan loss weight, default
+    1.0 = unchanged). Round C_g ($R/round_C_g.env) trains with TRACK_W=4 (stays exported for C_h). C_f (already running) is plain DAgger.
+  - 05:03 UTC C_e ROBOT (round 2, ramp-heavy): routes 136/156, extra 140/144, strict 17/156, apparatus fixed 41/50. c_a36 robot pad 34/50
+    (teacher 41). Plain DAgger rounds bring no apparatus gain (42 -> 41 -> 41) = the "two rounds without gain" stop rule for plain DAgger.
+  - 05:05 UTC decision: one more recipe, aimed at the diagnosed cause: C_f trains with TRACK_W=4 on data_e3 (switch_Cf.sh stops the driver
+    right after data_e3, deletes the unstarted C_f, writes round_C_f.env, restarts as run_rounds_v2.sh = skips trained rounds). If C_f
+    does not gain either, rounds stop (STOP_ROUNDS). table_rounds.py score parsing fixed (the leader rule had read no numbers);
+    LEADER_ONLY set (no more vary / pad / clean for non-leaders).
+  - 05:36 UTC C_f trained (TRACK_W=4; val track 0.82 cm vs 0.89); round C_g's data_e4 had started. 05:40 coordinator (user ~10 pm PT): bundle
+    now, no rounds after C_f -> STOP_ROUNDS, driver and data_e4 collect killed (partial, unused). GPU free (no compute app, no student tmux).
+  - 06:00 UTC STUDENT_DONE written (C_d, provisional on C_f). 06:14 C_f ROBOT: 136/156, 139/144, fixed 41/50 -> not better; C_d stays.
+  - Bundle ~/acp_deploy_bundles/student_C_d_pair36000_20261205 (build script ~/acp_deploy_bundles/build_student_bundle.sh): ONNX parity
+    4.2e-05 m PASS (desktop) / 8.2e-05 (node), A1 deploy parity PASS (COURSE_SLOPE_GATE=off), pair interfaces identical to the 12-03 bundle.
+    Deploy-sim ROS dry run NOT run: x2hiking stack up since 2026-12-03 18:59 PT, idle in DAMP, not ours to stop.
+  - Desktop watcher eval-studentRounds-watch stops after the current job (STOP file).
+
+## HOW TO RESUME (DAgger rounds, 2026-12-05 06:30 UTC)
+- Done. Chosen student C_d (runs/student_Cd_1gpu/C_d/student_last.pt; desktop ~/acp_students/C/C_d/). Scores in eval/out/student_Cd/table.txt
+  and docs/FINDINGS.md "ACP depth student C_d". Bundle ~/acp_deploy_bundles/student_C_d_pair36000_20261205 (not on the robot).
+- acp2: no student job, no student tmux; STUDENT_DONE written; the coordinator's after_student_restart.sh owns the GPU now.
+- Open: deploy-sim ROS dry run of the bundle (bash dry_run/run_dry_run.sh once the idle x2hiking stack is stopped by its owner);
+  apparatus gap = tracker-scan memory of the student (see FINDINGS). Nothing committed (student uncommitted until proven on the robot).

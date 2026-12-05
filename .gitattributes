@@ -1,2 +1,5 @@
 models/** text eol=lf
 *.sh text eol=lf
+# Robot model files kept byte-identical to the copies the ACP training run loads (CRLF line ends): no conversion
+third_party/sonic/x2_description_variants/** -text
+third_party/x2_training_robot/*.xml -text

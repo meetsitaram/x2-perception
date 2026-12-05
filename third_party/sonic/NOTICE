@@ -1,0 +1,34 @@
+Files in third_party/sonic/ come from the AgiBot X2 port of NVIDIA GR00T-WholeBodyControl (SONIC):
+
+  Origin   https://github.com/meetsitaram/GR00T-WholeBodyControl-X2  (the user's X2 port of NVIDIA's GR00T-WholeBodyControl)
+  Upstream https://github.com/NVlabs/GR00T-WholeBodyControl
+  License  source code: Apache License 2.0 (LICENSE here, copied verbatim; its Part 2, the NVIDIA Open Model License, covers
+           model weights, none of which are copied here). Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES; X2 port
+           changes by the port's author.
+
+Files, source commit and changes (copied 2026-12-05):
+
+  pc2/pc2_pad_daemon.py          gear_sonic/scripts/pc2_pad_daemon.py   @ 29066c7ca41126ad5299f0515fbb01d9f982bb65  unmodified
+  pc2/x2_pad_autopair.py         gear_sonic/scripts/x2_pad_autopair.py  @ 29066c7c...                                 unmodified
+  pc2/x2-pad-autopair.service.sonic  x2_pc2/x2-pad-autopair.service     @ 29066c7c...  unmodified (reference only; ours is
+                                 deploy/acp/robot/x2-pad-autopair.service)
+  pc2/x2_face.sh                 gear_sonic_deploy/scripts/x2_face.sh of github.com/meetsitaram/GR00T-WholeBodyControl
+                                 @ d2eb47ecbff255ac509f66eb4131e5792cfb29ae (installed on PC2 as interact/x2_face.sh)  unmodified
+  x2_description_variants/mjcf/x2_ultra.xml                          gear_sonic/data/assets/robot_description/...  @ cd899c8
+  x2_description_variants/urdf/x2_ultra/x2_ultra.urdf                  (added 2026-09-21 "Add AgiBot X2 Ultra as a second
+  x2_description_variants/urdf/x2_ultra/x2_ultra_sphere_feet.urdf       embodiment"; unchanged up to 29066c7c)
+  x2_description_variants/urdf/x2_ultra/x2_ultra_sphere_feet_cams_calibrated.urdf
+       Taken byte for byte from the copy the ACP training run loads (shared FS tracks/acp/code/gear_sonic/data/assets/
+       robot_description, CRLF line ends); same text as the 29066c7c files (only the line ends differ). These are the user's
+       X2 model: derived from AgiBot's X2_URDF v1.3.0 (MIT, see third_party/agibot/x2_description) with the vendor torque
+       specs (waist pitch / roll 24 N m instead of AgiBot's 48, wrist pitch / roll 6 instead of 4.8), wrist velocity limits,
+       sphere-feet collision, calibrated head cameras, and a MuJoCo model (armature classes, 12 sole spheres per foot,
+       waist ranges from the real-robot capture, IMU sites). The meshes they reference are AgiBot's, fetched by
+       setup/fetch_x2_description.sh (byte-identical to the ones SONIC and the training use).
+
+Version doubt: the PC2 copies (/home/run/gear-sonic/{pc2_pad_daemon.py,x2_pad_autopair.py,interact/x2_face.sh}) were not read
+for this copy (no robot access). Three local versions of pc2_pad_daemon.py / x2_pad_autopair.py exist; they differ only in
+how the install prefix is spelled in a docstring and in defaults (PC2_PREFIX env vs a fixed /home/run/gear-sonic). Our service
+passes --python and --pad-daemon explicitly, so either version behaves the same. Compare sha256 on the robot before the switch
+(deploy/acp/robot/STANDALONE_SWITCH.md, dry-run checklist).
+- x2_face.sh: the hard-coded PC3 default address was replaced by a required X2_PC3_HOST (set in robot_env.env), so no network address is stored in this repo (2026-12-05).

@@ -131,6 +131,8 @@ def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, bac
             if "box_mass" in z.files and float(z["box_mass"][k]) > 0:      # a loose object: its own body with this mass (eval/x2.py)
                 boxes[-1].update(mass=float(z["box_mass"][k]), friction=float(z["box_friction"][k]), cls="loose",
                                  shape="cylinder" if int(z["box_shape"][k]) == 1 else "box")
+            elif "box_shape" in z.files and int(z["box_shape"][k]) == 1:   # a fixed cylinder along the box's x (captured handrails, bars;
+                boxes[-1]["shape"] = "cylinder"                             # eval/x2.py: a MuJoCo cylinder; was a square bar until 2026-12-05)
     wedge_pts, src_meshes = [], []
     mlab = [labels[int(v)] for v in z["mesh_label"]]
     for mth in range(int(z["mesh_start"][i]), int(z["mesh_start"][i + 1])):
@@ -257,7 +259,7 @@ def tile(name, ttype, tile_id, route=0, upto=None, reverse=False, skip=None, bac
             q_ = [float(v) for v in z["box_quat"][k]]
             if "box_shape" in z.files and int(z["box_shape"][k]) == 1:
                 src += [dict(center=c_, half=h_, quat=qq, label=lab) for c_, h_, qq in
-                        SC.SP.disc_boxes(z["box_center"][k], SC.quat_R(q_)[:, 2], float(z["box_half"][k][0]), float(z["box_half"][k][2]), 8)]
+                        SC.SP.disc_boxes(z["box_center"][k], SC.quat_R(q_)[:, 0], float(z["box_half"][k][1]), float(z["box_half"][k][0]), 8)]   # along the box's x, radius half[1] (2026-12-05; was a disc about z)
             else:
                 src.append(dict(center=z["box_center"][k].tolist(), half=z["box_half"][k].tolist(), quat=q_, label=lab))
     for v_, lab in src_meshes:

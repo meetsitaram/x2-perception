@@ -1,6 +1,7 @@
 """The X2 Ultra in MuJoCo (CPU) on an apparatus, for the common eval. Same model files for every track.
 
-Robot files: PA_ROBOT_DIR, else the desktop copy (ssr-x2/assets/robot), else /mnt/filesystem-g4/data/robots/x2_ultra.
+Robot files: PA_ROBOT_DIR, else this repo's third_party/x2_robot_description (setup/fetch_x2_description.sh), else the desktop
+copy (ssr-x2/assets/robot), else /mnt/filesystem-g4/data/robots/x2_ultra, else ~/Projects/gwbc-x2's robot_description.
 Physics: SIM_DT, implicitfast, PD inside the simulator (affine position actuators, torque-limited). The gains come from
 the adapter (each track trains against its own plant); the default is config/x2_plant.json, the X2 deploy plant.
 Collision: the robot's own collision geoms (12 sole spheres per foot, convex meshes elsewhere) against the walk raster
@@ -30,7 +31,9 @@ STAND_Z = 0.68                            # m: pelvis height of the MJCF's stand
 
 
 def robot_dir() -> pathlib.Path:
-    for p in (os.environ.get("PA_ROBOT_DIR"), "C:/Users/PC/projects/ssr-x2/assets/robot", "/mnt/filesystem-g4/data/robots/x2_ultra"):
+    own = pathlib.Path(__file__).resolve().parents[1] / "third_party/x2_robot_description"   # setup/fetch_x2_description.sh
+    gwbc = pathlib.Path.home() / "Projects/gwbc-x2/gear_sonic/data/assets/robot_description"   # fallback used until 2026-12-05
+    for p in (os.environ.get("PA_ROBOT_DIR"), own, "C:/Users/PC/projects/ssr-x2/assets/robot", "/mnt/filesystem-g4/data/robots/x2_ultra", gwbc):
         if p and (pathlib.Path(p) / "mjcf" / "x2_ultra.xml").exists():
             return pathlib.Path(p)
     raise FileNotFoundError("X2 model not found; set PA_ROBOT_DIR to the folder holding mjcf/x2_ultra.xml")
@@ -254,8 +257,13 @@ def build(app=None, plant_override: dict | None = None, friction: float = 1.0, r
             w.group, w.contype, w.conaffinity = GROUP_WALL, 1, 1
             w.friction = [float(b.get("friction", friction)), 0.005, 0.0001]
             continue
-        w = spec.worldbody.add_geom(name="wall_%d" % i, type=mujoco.mjtGeom.mjGEOM_BOX, size=list(b["half"]), pos=list(b["center"]),
-                                    quat=list(b["quat"]), material="wall")
+        if b.get("shape") == "cylinder":      # a fixed cylinder along the box's own x (captured handrails / bars; 2026-12-05, was a square bar)
+            qc = np.zeros(4); mujoco.mju_mulQuat(qc, np.asarray(b["quat"], float), np.array([0.7071068, 0, 0.7071068, 0]))
+            w = spec.worldbody.add_geom(name="wall_%d" % i, type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[float(b["half"][1]), float(b["half"][0]), 0],
+                                        pos=list(b["center"]), quat=qc.tolist(), material="wall")
+        else:
+            w = spec.worldbody.add_geom(name="wall_%d" % i, type=mujoco.mjtGeom.mjGEOM_BOX, size=list(b["half"]), pos=list(b["center"]),
+                                        quat=list(b["quat"]), material="wall")
         w.group, w.contype, w.conaffinity = GROUP_WALL, 1, 1
         if str(i) in _nocontact_walls() or i in plates:     # test variant / solid floor: a box drawn but not in contact (see model_note)
             w.contype, w.conaffinity = 0, 0

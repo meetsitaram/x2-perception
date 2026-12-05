@@ -188,9 +188,9 @@ class Source:
             if L in NOT_OBJECT:
                 continue
             c, h, R = z["box_center"][k].astype(float), z["box_half"][k].astype(float), quat_R(z["box_quat"][k])
-            if "box_shape" in z.files and int(z["box_shape"][k]) == 1:          # cylinder: radius h[0], half length h[2]
-                rr = np.sqrt(G[:, 0] ** 2 + G[:, 1] ** 2) <= 0.9
-                loc = G[rr] * np.array([h[0], h[0], h[2]])
+            if "box_shape" in z.files and int(z["box_shape"][k]) == 1:          # cylinder along local x: half length h[0], radius h[1]
+                rr = np.sqrt(G[:, 1] ** 2 + G[:, 2] ** 2) <= 0.9                  # (until 2026-12-05 read as radius h[0] about local z)
+                loc = G[rr] * np.array([h[0], h[1], h[1]])
             else:
                 loc = G * h
             P = c + loc @ R.T

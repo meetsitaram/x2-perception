@@ -111,3 +111,9 @@ Must finish before launch:
 - Idea: while approaching, the depth camera sees the gap under the overhang from the side. Keep that in the map as an extra layer (e.g. clear height under each cell, or an "overhang" flag), and give the planner that layer.
 - Needs: an extra map channel in the sim's perfect maps and in the depth student, then retraining the planner and student. Not scheduled.
 - 2026-12-04 ~11:45 pm PT (decided without you, recommendation): student fine-tune teacher = 36,000 (latest reviewed; 35,500 is best apparatus 136 vs 132/150, within noise). Say if you want 35,500 or 37,000.
+
+## Future work (user, 2026-12-05 ~10 pm PT): teacher trained on what the robot can see
+"should we make a teacher fine tune hiding some of these details sometimes and let it learn ways that can work in this blindspot scenarios?? ... anyway, that is future todo work."
+- Idea: fine-tune the ACP teacher (planner + tracker) with the cells the waist camera could not have seen replaced by aged memory (last seen value) or a neutral fill, in part of the episodes. Unseen = outside the camera's view so far, or hidden by the legs. The teacher learns to act in the blind spots: careful turns next to unseen edges, footholds it has seen.
+- First version without a "seen" flag (keeps the network, fine-tune only); a flag channel needs a longer retrain.
+- Decide after the student apparatus-gap diagnosis (2026-12-05): if failures come from unseen cells after turns, this is the fix.

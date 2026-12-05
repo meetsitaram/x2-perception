@@ -26,7 +26,7 @@ ENV = dict(EVAL_REGRESSION="0", ACPD_MODE="record", ACPD_RENDER="gpu", MUJOCO_GL
            ACP_GOAL_R="0.2", ACP_LOOKAHEAD="0.3", X2_EXCLUDE_PAIRS="hip",
            ACP_HANDOVER_DIR=str(next((d / "release/ckpt/acp" for d in (REPO, *REPO.parents) if (d / "release/ckpt/acp").exists()),
                                      HOME / "projects/x2-perception/release/ckpt/acp")),
-           PA_ROBOT_DIR=str(HOME / "Projects/gwbc-x2/gear_sonic/data/assets/robot_description"),
+           PA_ROBOT_DIR=os.environ.get("PA_ROBOT_DIR") or (lambda o: str(o) if (o / "mjcf/x2_ultra.xml").exists() else str(pathlib.Path.home() / "Projects/gwbc-x2/gear_sonic/data/assets/robot_description"))(REPO / "third_party/x2_robot_description"),   # config/x2p_paths.py order
            PA_TERRAIN_DIR=str(HOME / "Projects/terrain-park/terrains/extended_v4k"))
 TYPES = ("single_beams", "beam_fields", "blocks", "wedges", "log_corridors", "stairs", "tight_spots", "homes", "street_front")
 TYPES = tuple(os.environ["ACPD_TYPES"].split(",")) if os.environ.get("ACPD_TYPES") else TYPES   # e.g. the extended_v5 additions
@@ -34,10 +34,14 @@ TYPES = tuple(os.environ["ACPD_TYPES"].split(",")) if os.environ.get("ACPD_TYPES
 
 def courses(levels, per_type, rng, extra=None):
     D = pathlib.Path(os.environ.get("PA_TERRAIN_DIR", ENV["PA_TERRAIN_DIR"]))
+    # ACPD_EXCLUDE=<routes plan json> (2026-12-01): every tile used by the route eval (extended_v5 quick check) is left out whole
+    held = set()
+    if os.environ.get("ACPD_EXCLUDE"):
+        held = {c[1] for c in json.load(open(os.environ["ACPD_EXCLUDE"]))["courses"]}
     out = []
     for t in TYPES:
         J = json.load(open(D / (t + ".json")))
-        tiles = [x for x in (J if isinstance(J, list) else J["tiles"]) if x["level"] in levels]
+        tiles = [x for x in (J if isinstance(J, list) else J["tiles"]) if x["level"] in levels and x["tile_id"] not in held]
         pool = [(t, x["tile_id"], r) for x in tiles for r in range(len(x.get("routes", [])))]
         rng.shuffle(pool)
         out += pool[:per_type + (extra or {}).get(t, 0)]

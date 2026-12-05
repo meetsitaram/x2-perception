@@ -8,8 +8,10 @@ PC3="${X2_PC3_HOST:-$(cat ~/.x2_pc3_host)}"   # PC3 address: kept on PC2, out of
 DEST_DIR=/opt/x2_interact/media
 CLIP_S="${CLIP_S:-0}"         # 0 = the newest frame as a 1 s still, refreshed as fast as copy + play allow
 WORK=/tmp/x2p_face
-PY=/home/run/gear-sonic/venv/bin/python
-FACE=/home/run/gear-sonic/interact/x2_face.sh
+. "$HERE/../../../config/x2p_paths.sh" 2>/dev/null || X2P_PY=/home/run/gear-sonic/venv/bin/python X2P_FACE=/home/run/gear-sonic/interact/x2_face.sh X2P_ROBOT_ENV=/home/run/gear-sonic/robot_env.env   # (fallback: the file not synced yet)
+# X2P_PY, X2P_FACE: this repo's venv / face script, else SONIC's
+PY=$X2P_PY
+FACE=$X2P_FACE
 export LD_LIBRARY_PATH=/opt/ros/humble/lib:${LD_LIBRARY_PATH:-}
 export PYTHONPATH=/opt/ros/humble/local/lib/python3.10/dist-packages:/opt/ros/humble/lib/python3.10/site-packages
 mkdir -p "$WORK"

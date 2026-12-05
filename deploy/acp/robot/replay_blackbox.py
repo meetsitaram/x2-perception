@@ -21,8 +21,10 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "hiking"))
 import hiking_deploy.core as hcore  # noqa: E402
 from hiking_deploy.core import WAIST, pelvis_from_torso  # noqa: E402
 
-MJCF = os.environ.get("X2_MJCF", os.path.expanduser(
-    "~/Projects/sonic-final-cut/astra/worktrees/runtime/gear_sonic/data/assets/robot_description/mjcf/x2_ultra.xml"))   # needs its meshes
+MJCF = os.environ.get("X2_MJCF") or next((str(p / "mjcf/x2_ultra.xml") for p in (   # needs its meshes; same file content in all three
+    os.environ.get("PA_ROBOT_DIR"), os.path.join(HERE, "..", "..", "..", "third_party", "x2_robot_description"),
+    os.path.expanduser("~/Projects/sonic-final-cut/astra/worktrees/runtime/gear_sonic/data/assets/robot_description"))
+    if p and os.path.exists(os.path.join(p, "mjcf", "x2_ultra.xml"))), "x2_ultra.xml")
 
 
 def quat_wxyz_to_mat(w, x, y, z):

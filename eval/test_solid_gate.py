@@ -20,7 +20,7 @@ import pytest
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / "config"))
-os.environ.setdefault("PA_ROBOT_DIR", str(pathlib.Path.home() / "Projects/gwbc-x2/gear_sonic/data/assets/robot_description"))
+os.environ.setdefault("PA_ROBOT_DIR", (lambda o: str(o) if (o / "mjcf/x2_ultra.xml").exists() else str(pathlib.Path.home() / "Projects/gwbc-x2/gear_sonic/data/assets/robot_description"))(HERE.parent / "third_party/x2_robot_description"))   # config/x2p_paths.py order
 import solid_course as S  # noqa: E402
 import sim_realism as SR  # noqa: E402
 from ladder import Course, wp  # noqa: E402

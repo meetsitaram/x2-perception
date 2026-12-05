@@ -11,7 +11,8 @@
 #   x2p_deploy  ACP node: limp, straight into the leaky assist (the ritual was the start sequence), then the policy
 #   x2p_face    the depth image on the face screen (PC3), as interact/face_camera_feed.sh
 # Stop: the pad e-stop (A+X, then pump L2 and R2) makes the robot limp; x2perception_stop.sh ends the sessions.
-# Nothing here installs anything: SONIC's venv (onnxruntime, numpy, pyzmq, cv2) plus the system ROS, paths spelled out.
+# Nothing here installs anything: our venv (setup/pc2_env.sh; SONIC's venv until it exists) plus the system ROS; paths in
+# config/x2p_paths.sh.
 set -u
 X2P=/home/run/x2-perception
 # Camera mount: the environment, else the one-word file ~/.x2p_cam_mount on the robot (waist | chest), else waist (2026-11-29:
@@ -25,7 +26,9 @@ case "$GOAL_LEN" in 0.[5-9]*|1|1.0) ;; *) GOAL_LEN=1.0 ;; esac
 case "$X2P_CAM_MOUNT" in waist|chest) ;; *) X2P_CAM_MOUNT=waist ;; esac
 export X2P_CAM_MOUNT
 LOG=$X2P/log/ritual_fired.log
-PY=/home/run/gear-sonic/venv/bin/python
+. $X2P/config/x2p_paths.sh 2>/dev/null || X2P_PY=/home/run/gear-sonic/venv/bin/python X2P_FACE=/home/run/gear-sonic/interact/x2_face.sh X2P_ROBOT_ENV=/home/run/gear-sonic/robot_env.env   # (fallback: the file not synced yet)
+# X2P_PY: ~/x2p_venv once setup/pc2_env.sh passed (.x2p_ok), else SONIC's venv; X2P_ROBOT_ENV (PC1 host)
+PY=$X2P_PY
 AIMDK=/agibot/software/housekeeper/bin/aimdk_msgs
 ROSENV="source /opt/ros/humble/setup.bash && export AMENT_PREFIX_PATH=$AIMDK:\$AMENT_PREFIX_PATH \
   && export LD_LIBRARY_PATH=$AIMDK/lib:\$LD_LIBRARY_PATH \
@@ -117,7 +120,7 @@ else
   # MC runs on PC1: its environment manager's HTTP API first (as SONIC's deploy_x2.sh mc_em_post), else the aima CLI, which
   # only knows PC2's own apps on this firmware (2026-11-19: "app mc does not exist"). PC1's address: ~/.x2_pc1_host (not in
   # the repo), else PC1_HOST from SONIC's robot_env.env.
-  PC1="$(cat ~/.x2_pc1_host 2>/dev/null || (. /home/run/gear-sonic/robot_env.env >/dev/null 2>&1; echo "${PC1_HOST:-}"))"
+  PC1="$(cat ~/.x2_pc1_host 2>/dev/null || (. "$X2P_ROBOT_ENV" >/dev/null 2>&1; echo "${PC1_HOST:-}"))"
   rc=1
   if [ -n "$PC1" ]; then
     curl -fsS -X POST -H 'Content-Type: application/json' --connect-timeout 3 --max-time 8 -d '{"app_name":"mc"}' \

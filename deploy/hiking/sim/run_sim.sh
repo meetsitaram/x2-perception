@@ -19,7 +19,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEP="$(cd "$HERE/.." && pwd)"
 REPO="$(cd "$DEP/../.." && pwd)"
-GWBC="${GWBC:-$HOME/Projects/gwbc-x2}"
+GWBC="${GWBC:-$HOME/Projects/gwbc-x2}"   # still needed: its MuJoCo bridge (x2_mujoco_ros_bridge.py) runs in the gr00t-x2sim image
+. "$REPO/config/x2p_paths.sh"            # X2P_ROBOT_DESC / X2P_PY: this repo's copies, else gwbc-x2's (env wins)
 TP="${TERRAIN_PARK:-$HOME/Projects/terrain-park}"
 MODEL="$(readlink -f "${MODEL:-$DEP/models/x2-hiking-in-the-wild}")"
 PYDEPS="${PYDEPS:-$HOME/.cache/x2-hiking-pydeps}"
@@ -83,7 +84,7 @@ for p in "$GWBC/gear_sonic_deploy/scripts/x2_mujoco_ros_bridge.py" "${NEED[@]}" 
 done
 docker ps -q --filter "name=^${NAME}(_view|_web)?$" | grep -q . && { echo "stack already running ($0 --stop first)" >&2; exit 1; }
 
-RD="$GWBC/gear_sonic/data/assets/robot_description"
+RD="$X2P_ROBOT_DESC"
 S="$DEP/logs/$(date +%Y%m%d_%H%M%S)"; mkdir -p "$S"
 SC="$HERE/scenes/$SCENE"
 # sim realism (config/sim_realism.yaml; user 2026-11-30 "make it a hard requirement"): this run's settings must equal the config's;
@@ -95,7 +96,7 @@ python3 "$REPO/config/sim_realism.py" check deploy_sim deploy_sim_enabled=$([ "$
 # built before the gate). The exact scene.xml about to be loaded is audited on EVERY launch (no trust in an old record): any
 # height-field step outside a solid box, a source object without collision geometry (objects.json) or a lost tilt refuses the run (exit 3). Only SIM_REALISM_OVERRIDE="solid_obstacles=off" lets it through, printed in red.
 if [[ -f "$SC/scene.xml" ]]; then
-  "${PAD_PYTHON:-$GWBC/.venv/bin/python}" "$REPO/config/sim_realism.py" scene "$SC/scene.xml" --record "$S/realism.txt" || {   # needs mujoco (system python3 has none: refused every scoring run 2026-11-30)
+  "${PAD_PYTHON:-$X2P_PY}" "$REPO/config/sim_realism.py" scene "$SC/scene.xml" --record "$S/realism.txt" || {   # needs mujoco (system python3 has none: refused every scoring run 2026-11-30)
     echo -e "\e[31mREFUSED: scene $SCENE has obstacles that are not solid (see $S/realism.txt). Rebuild it with make_scene.py.\e[0m" >&2; exit 3; }
 fi
 DOCK=(docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$HOME:$HOME" -w "$DEP"
@@ -167,7 +168,7 @@ done
 docker ps -q --filter "name=^${NAME}$" | grep -q . || { echo "container exited; see $S/*.log" >&2; exit 1; }
 ln -sfn "$S" "$DEP/logs/latest"
 
-PY="${PAD_PYTHON:-$GWBC/.venv/bin/python}"
+PY="${PAD_PYTHON:-$X2P_PY}"
 "$PY" "$HERE/pose_log.py" --out "$S/pose.csv" > "$S/pose_log.log" 2>&1 &   # ground-truth pelvis pose (sim only); --stop ends it
 echo $! > "$DEP/logs/pose_log.pid"
 case "$PAD" in

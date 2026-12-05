@@ -91,7 +91,9 @@ def _docker_ok():
 def test_make_scene_refuses_raster_step():
     out = pathlib.Path.home() / ".cache" / "x2_scene_gate_test"
     shutil.rmtree(out, ignore_errors=True); out.mkdir(parents=True)
-    rd = pathlib.Path(os.environ.get("GWBC", pathlib.Path.home() / "Projects" / "gwbc-x2")) / "gear_sonic/data/assets/robot_description"
+    own = pathlib.Path(__file__).resolve().parents[3] / "third_party/x2_robot_description"   # config/x2p_paths.py order
+    rd = pathlib.Path(os.environ.get("PA_ROBOT_DIR") or (own if (own / "mjcf/x2_ultra.xml").exists() else
+                      pathlib.Path(os.environ.get("GWBC", pathlib.Path.home() / "Projects" / "gwbc-x2")) / "gear_sonic/data/assets/robot_description"))
     base = ["docker", "run", "--rm", "-u", "%d:%d" % (os.getuid(), os.getgid()), "-e", "HOME=/tmp", "-v", "%s:%s" % (pathlib.Path.home(), pathlib.Path.home()),
             "-e", "PA_ROBOT_DIR=%s" % rd]
     cmd = ["gr00t-x2sim:latest", "python3", str(REPO / "deploy/hiking/sim/make_scene.py"), "--scene", "test_raster_step", "--out", str(out / "a")]

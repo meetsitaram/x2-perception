@@ -224,8 +224,9 @@ def stamp_tile_solid(z, i):
         if lab == "ground" or lab in (NOT_GEOMETRY_SOLID if SOLID_EVERYTHING else NOT_GEOMETRY):
             continue
         c, hh, q = z["box_center"][k], z["box_half"][k], [float(x) for x in z["box_quat"][k]]
-        if "box_shape" in z.files and int(z["box_shape"][k]) == 1:      # cylinder: radius hh[0], half length hh[2] along its local z
-            prims += SP.disc_boxes(c, SP.quat_R(q)[:, 2], float(hh[0]), float(hh[2]), 4 if hh[0] < 0.1 else 8); st["box_cylinders"] = st.get("box_cylinders", 0) + 1
+        if "box_shape" in z.files and int(z["box_shape"][k]) == 1:      # cylinder along the box's own x (terrain-park README): half length hh[0],
+            # radius hh[1]; until 2026-12-05 read as radius hh[0] about local z (a garage handrail became a 1.4 m disc, 4 cm thick)
+            prims += SP.disc_boxes(c, SP.quat_R(q)[:, 0], float(hh[1]), float(hh[0]), 4 if hh[1] < 0.1 else 8); st["box_cylinders"] = st.get("box_cylinders", 0) + 1
         else:
             prims.append((c.astype(float).tolist(), hh.astype(float).tolist(), q))
     small = []

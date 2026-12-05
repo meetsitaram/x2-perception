@@ -13,7 +13,9 @@ this way, and the bugs found on the way: `docs/findings/real_robot_instability_i
 | `ws_robot/` | colcon workspace for the C++ command relay: `cmd_relay/` in `ws_robot/src`, then `colcon build --packages-select x2p_cmd_relay` |
 | `log/` | launch log `ritual_fired.log`, black boxes, camera recordings (`video/run_*`) |
 
-Python: SONIC's venv (`/home/run/gear-sonic/venv`) and the system ROS 2 Humble with AgiBot's `aimdk_msgs`.
+Python: SONIC's venv (`/home/run/gear-sonic/venv`) and the system ROS 2 Humble with AgiBot's `aimdk_msgs`, until the
+switch to this repo's own venv, pad daemon and face script ([STANDALONE_SWITCH.md](STANDALONE_SWITCH.md); paths in
+`config/x2p_paths.sh`).
 
 ## Start and stop
 
