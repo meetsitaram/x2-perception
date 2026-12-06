@@ -2152,3 +2152,219 @@ point (31,000 recommended) and the std ceiling before it.
 - Likely causes (being quantified): (1) cells beside, behind and under the robot have no fresh view after an in-place turn, because the waist camera
   sees ~0.25-1.15 m ahead only; (2) the student was never trained on the apparatus training tiles (no ext_app_* in ACPD_TYPES).
 - Open: failures.csv shares; fix recommendation. Owner: eval monitor.
+
+## 2026-12-05 Persistent failures at M_main 36,000 / 37,500 / 38,000: learnable or limitation (eval monitor; eval/out/persistent_failures_20261205/index.md)
+- Routes: 9 fail at all three checkpoints. 4 are route artefacts (nosed L3_v0_r6 and real L9_v4_r2 start spots; real L5_v8_r8 fixed plan 5/5 at 38,000; slopes L8_v2_r15 fixed plan 3/5 at 38,000, down from 5/5 at 36,000: 2 new model failures at the moved station / end stand).
+- Model failures, 5 seeds at 38,000, renders at 38,000 (39,000 not scored yet), all reproduced, all the same spot as at 36,000: beam_pile L9_v2_r11 3/5 (passes at 38,500), nosed L3_v1_r3 3/5 (stance foot 0.09 m from the open edge): LEARNABLE. nosed L4_v2_r6 0/5: toe into the 3.4 cm slot under the first nose, then off the open side; LEARNABLE (same slot in training) but the height map draws a nosed riser like a plain one, so the fix is a higher toe at every riser. wedge_field L8_v1_r14 0/5, all at a ~160 deg turn station on a 15 deg wedge 6 cm from its edge (4/5 without that station): LEARNABLE, rare in training (26 such stations).
+- Eval-rule defect: wedge_field L6_v1_r14 0/5 at turn station wp6; training's v3 station audit dropped this exact station (4 cm raster: 20.7 deg, unfair) while the eval audit kept it (2 cm grid: 14.2 deg + edge); without it the route is 5/5. The two audits must use one surface. Open: owner eval monitor + coordinator (move the eval station or restore it in training; needs the user since it changes a held-out course).
+- Apparatus (ours_v3): 7 of 150 trials fail at both 37,500 and 38,000 (3 also at 38,500); 11 of their 14 failures are at the ramp stations B2 (7) and B1 (4). Renders (fixed 2013 B2, pad 2030 B1): the robot drifts or overshoots on the 15 deg ramp cells, leaves the 0.20 m station disc, and the eval then steers to the point's bearing (120-180 deg away): spin and fall, or 40 s of hold flips and a stall. Both seeds pass with ACP_HOLD_LATCH=2, which is not a fix (cost 15 of 50 on C_app 35,500, 2026-12-04). Open: a station rule that neither faces the bearing nor walks backward up the ramp (with the user since 2026-12-04).
+- Addendum (user's visual review of nosed_stairs L4_v2_r6 at 38,000, 2026-12-05): "The tracker stepped a bit deep into the stair step than what planner commanded and then tripped." Measured (traj FK vs the planner's foothold targets, seed 6510): the first-riser right step was commanded to ankle x -2.457, which puts the toe (14.6 cm ahead of the ankle) 1.5 cm inside the riser body (nose tip 1.002, riser face 1.034 along the route); the foot stopped 3.5 cm short of the target (blocked by the riser), toe 1.2 cm under the nose in the 3.2 cm slot; the left foot then swung up into the nose underside and the robot slid off the open side. So the planner's target, not tracker overshoot, put the toe under the nose: it places the foot by the ankle point with no margin for toe length at a riser, and the map shows the edge at the nose tip. (An earlier note here wrongly analysed apparatus seed 2013 for this remark; there the right foot did land 8.4 cm past target on the ramp during the B2 turn, a separate tracker observation.) Fix candidates: drop toe-under-nose contacts from the planner's hindsight labels (the planner has no reward); swing-height near mapped edges. Owner: coordinator, for the next restart.
+- Addendum 2 (user, apparatus fixed 2013 at 38,000, 2026-12-05): "This is a really unsafe place to step and planner should never recommend to step in such places which sharp rises on two sides where a foot will find it hard to recover." Measured on the planner's own map (rec plan_h): from 52.16 s the right-foot target sits at (3.92-3.96, 0.39-0.43) in the corner pocket between two ramp blocks, with a 28-39 cm rise within 16 cm on two sides; 30 such two-sided-rise targets in the last 3.5 s. The foot landed in the pocket at 52.2 s and the right knee hit the block at 52.43 s; fall at 53.9 s. Planner fault (foothold choice), not tracker. Fix candidate (the planner has no reward: it learns from hindsight labels of the tracker's successful walks): keep pocket footholds out of its training labels, e.g. ACP_CLEAN_HINDSIGHT (off in the main run) or a pool quality penalty (for targets with a rise > ~10 cm within the foot's half-length on two or more sides, or any such rise in front of the toe), measured on a sample first. Needs the user's go for a training run.
+- Tight-spot failure rates at M_main 39,000 (2026-12-05, teacher, perfect maps, short training-tile routes; eval/out/tight_spots_20261205/meas/M_main_039000/summary.txt): nosed stairs 10/110 (9 %): ascents 10/84 (12 %), rail-less ascents 6/11 (55 %), railed/walled ascents 4/73 (5 %), descents 0/26; twin corners 2/40 (5 %): wedge / wedge-field tiles 0/30, NIST-layout training apparatus tile 2/10 (both stopped before the pocket waypoint, possibly route faults). Only 6 of 30 nosed training tiles are rail-less. The one-off T_tight test was NOT started (below the user's 10-15 % bar); 3,087 routes built and kept. Open: user's call on a narrowed test.
+
+## 2026-12-05 Route / eval-rule artefacts fixed on the route plans (eval monitor; eval/out/route_fix_20261205/)
+- What went wrong: 55 of the 300 eval routes had route artefacts no policy can pass or that the eval scored unfairly: stations on
+  stair treads / blend band / > 20 deg (31, station audit 2026-12-04), beam crossings < 0.25 m from a beam end (10; 5 < 8 cm, scored
+  "went round a 4x4" with every waypoint reached), spawns on a step (16; nosed_stairs_L3_v0_r6 raised h0 0.98 m so no ground waypoint
+  counted), spawns in a < 0.20 m lane (2), waypoints 0.10-0.14 m from a bench (1), and a station-audit mismatch (training's 4 cm audit
+  dropped wedge_field_L6_v1_r14 wp6 at 20.7 deg, the eval's 2 cm audit kept it at 14.2 deg; the policy never trained on it).
+- Evidence: fail_review_36000/index.md, persistent_failures_20261205/index.md, station_audit_20261204/rule_artefacts.txt.
+- Done: v2 plans (docs/EVAL.md 2026-12-05; changes.md lists every route, reason, old -> new). Re-score, changed routes only, same
+  seeds, old -> v2: 36,000 42 -> 51 / 55, 38,000 44 -> 51, 39,000 42 -> 51 (fail->pass 10 / 7 / 9; pass->fail 1 / 0 / 0, nosed_stairs_L7_v0_r7
+  at 36,000, station moved off a tread). New 300 baseline at 39,000: 283 / 300 (4x4+stairs 143 / 156, extra 140 / 144); old plans 274.
+  Watcher switched (watch_M_main.sh, old script kept as watch_M_main_oldplans_20261205.sh). route_table.py now counts `_fix` courses.
+- Training goal file v3c (report only, unchanged): train_scan.json - beam crossings < 0.25 m from an end 368 (single_beams 41,
+  beam_fields 41, beam_pile 286 where stepping onto beams is allowed), start on a step 485, start lane < 0.20 m 58, <= 1 waypoint 818
+  (slopes 373 split pieces, corridor 120, street_front 89), spawn in a solid 65, waypoint in a solid 141, station < 0.15 m from a wall 43,
+  station facing a wall < 0.35 m 138, leg over a step > 0.30 m 499 (real_stairs 261, wedges 106). First pass, not hand-checked.
+- Open: user OK for the held-out course changes (all 55; in particular the dropped wedge station and the real_stairs_L9_v4_r2 rewrite);
+  5 real_stairs routes never scored (sim-realism refusal of the tile); whether to clean the training goal file with the same rules.
+
+## 2026-12-05 Apparatus turn-station rule: ACP_HOLD_LATCH=3 tested, not adopted (eval monitor; eval/out/station_rule_20261205/index.md)
+- What went wrong: 11 of 14 persistent apparatus failures (M_main 37,500-38,500) start at the B1/B2 ramp turn stations: the robot drifts
+  out of the 0.20 m circle on the 15 deg ramp and the eval steers it to the circle's bearing, 120-180 deg off its heading (spin, fall or stall).
+- Done: latch 3 (eval/adapters/acp.py, opt-in; latch 1 default unchanged, 67 re-run trials identical): after reaching the circle, a drift
+  out to 0.35 m keeps the hold command (station heading + slow step back); scoring unchanged (0.20 m, 20 deg, full hold). Persistent
+  failures 0/17 -> 13/17; 38,000 50-seed: fixed 41 -> 45, vary 48 -> 46, pad 42 -> 45, all 131 -> 136 / 150 (+10 / -5 paired, p 0.30).
+- Open: user decides; new modes (stall inside the band once, drift past 0.35 m still spins, falls while turning at B2); students not covered.
+- Bleacher route real_stairs_L9_v4_r2 (2026-12-05, eval/out/bleacher_route_20261205/): the ORIGINAL spawn is 0.15 m from a bench in a 0.51 m lane; at t = 0.003 s the left thigh / knee are inside the bench (69,600 N contact), the robot is thrown over the lower bench and leaves the course at 1.32 s (the log rounds to 0 s) - no policy could pass it (set aside, category F). The v2 route (aisle start) succeeds at 39,000 in 10.9 s, 4/4, but not clean: 20 toe hits on aisle risers (14 in swing, penalty 14.3) and 5 arm brushes on the handrail - same low-toe-at-risers fault as the nosed stairs.
+- Student C39 (2026-12-05, eval/out/student_C39/table.txt; robot mode, D435 noise + delay): one DAgger round from C_d with teacher pair 39,000. Routes at the teacher's level for every student (C39 142/156 + 140/144 on v2; teacher 143 + 140). Apparatus fixed / vary / pad: teacher 39,000 perfect maps 46 / 48 / 44 = 138; C39 41 / 34 / 31 = 106; c_d39 (C_d + pair 39,000) 35 / 39 / 35 = 109; C_d + pair 36,000 (robot bundle) 41 / 41 / 38 = 120. Pair 39,000 costs any student 11-14 apparatus runs against C_d + 36,000, although the 39,000 teacher is better on perfect maps (138 vs 133); C39's failures are mostly falls on the ramps (9 on vary, 9 on pad). No bundle built; the robot bundle stays student_C_d_pair36000_20261205. Open: why the 39,000 pair depends more on the perfect map at the ramps (lead: the tracker scan under the feet, as diagnosed for C_d).
+- Captured garage / home stairs eval (2026-12-05, eval/out/captured_stairs_20261205/table.md; 19 routes x 3 seeds = 57 trials per model: up-turn-down, up, down, varied starts): teacher 36,000 55/57, teacher 39,000 57/57, robot bundle C_d + 36,000 56/57, c_d39 56/57, C39 + 39,000 57/57; garage 30/30 for every model, all failures on the narrower home stair (1.1 m) by drifting to the inner rail side; no stalls, no falls at the top turn. Differences are within noise. Home-stair arm contacts with the guard 1.3-2.3 per trial (bundle 2.33). Open: terrain-park home_stairs_real_size_wall has one height-map cell at (-1.17, 0.05) reading 2.52 m with no physics under it (seen-map gate refuses routes there) - fix in terrain-park.
+
+## 2026-12-05 T_tight export 39,500 failed: hand-over timeout grows with the goal-tile count (fixed; acp2 state, T_tight section)
+- Evidence: export.log "handover failed", handover.out ends after "[data] armfix" with no traceback, 18:50 -> 19:19 UTC = the 1,800 s
+  `timeout` in code/ops/export_pair.sh; no OOM (198 GB free). The hand-over's route_seen_maps step took 1,217 s for M_main's 7,501 goal
+  tiles (total hand-over 1,259 s, 41 s under the limit); T_tight's goal file has 9,955 tiles, so it crossed the limit.
+- Done: limit now `${HANDOVER_TIMEOUT:-3600}` (run snapshot and shared code), partial pair moved to _trash, 39,500 re-exported by the
+  running watcher; training untouched. Open: route_seen_maps is ~20 min of CPU per export; cache it per goal file if exports must be faster.
+  Any run with a larger goal file than M_main's would have hit the same silent limit.
+- T_tight diagnostic verdict, nosed stairs (2026-12-05; eval/out/tight_spots_20261205/ttight/meas/*/summary.txt): 1,500 iterations from 39,000 with ~66 % of goal envs on rail-less nosed ascents + apparatus pockets. Rail-less nose ascents, trained tiles: 18 / 22 / 14 / 18 % fail at 39,000 / 39,500 / 40,000 / 40,500; held-out tiles 16 / 17 / 16 / 21 %; railed 4 % throughout; eval nosed_stairs_L4_v2_r6 0/5 at every checkpoint. -> NOT a lack of training: more training time does not fix the toe-under-nose fault (model / representation limit: the top-surface map draws the edge at the nose tip; the planner places the ankle with no toe margin). Apparatus pockets: trained 41 / 39 / 44 / 41 %, held-out 51 / 46 / 35 / 34 % (mostly stalls at turn stations) - mixed. Apparatus ours_v3 (open risers = the official NIST stair): 138 -> 126 -> 134 -> 131 (42 / 46 / 43 at 40,500). 300-route eval at 40,500 running.
+- Apparatus stair = official NIST open-riser stair (2026-12-05, eval/out/nosed_stairs_20261205/): ray tests show ours_v3 physics has only the CAD tread boards (3 x 2x4, 3.8 cm, 3.1 cm overlap), cleats and side panels (rails both sides), open under the treads; the map shows a plain staircase. So existing ours_v3 scores are open-riser results. Failures on the flight / landing per 50 (fixed / vary / pad): teacher 39,000 0/1/0, teacher 36,000 0/1/0, T_tight 40,000 0/3/2, robot bundle C_d + 36,000 6/3/2 (11 of its 30 failures), C39 4/4/4. 27 of 30 stair failures start with the toe striking the front face / edge of the next tread board, then a fall backward; none with the toe going under a tread. The stair is a student (camera map) problem: the teachers almost never fail there. ours_v3_nosed (closed risers 2.5 cm behind the nose) built and gated; scoring queued behind a deadlocked desktop job.
+
+## 2026-12-05 Robot-bundle stair failures come from open risers in the camera map (ACP student C_d; agentic/state/acp2.md "Open-riser stair")
+- Evidence: on identical teacher walks (shadow mode, 50 + 50 trials) the student's map on the open-riser stair (ours_v3) has tread tops
+  biased low (tracker -2 to -3 cm, planner -7 to -10 cm ahead), the far tread front dragged down (-13 vs -6 cm tracker, -25 vs -7 cm planner)
+  and smeared 3-5 cm toward the robot; the same stair with closed risers (ours_v3_nosed) shows almost none of it. The camera sees 18-25 % of
+  the flight's pixels under the boards on the approach (closed: 0-1 %). The tracker scan carries the failures (tracker-only student map
+  6 stair failures / 50, planner-only 1, teacher 0). C_d's data held 18 open-riser courses of 2,048.
+- Done: open_riser_stairs tile family (60 tiles, gate 180/180 PASS), smoke collect ok, DAgger round C_or prepared (run_or.sh), not launched.
+- Open: GPU go for C_or (~1.3 h) and its apparatus scoring; closed-riser counterfactual Cd36 on ours_v3_nosed (desktop queue).
+  Detail: eval/out/open_riser_student_20261205/.
+- Closed-riser control confirms the open-riser diagnosis (2026-12-05, eval/out/nosed_stairs_20261205/table.md): robot bundle C_d + 36,000, robot mode, on ours_v3_nosed (same stair, closed risers 2.5 cm behind the nose) 46 / 44 / 39 = 129 with stair / landing failures 1 / 0 / 1, against 41 / 41 / 38 = 120 with 6 / 3 / 2 on ours_v3 (open risers = the NIST CAD). Closing the risers removes 9 of the student's 11 stair failures: the open risers cost the student ~9 apparatus runs, the ceiling for the C_or fix. Teacher 39,000 nosed 46 / 48 / 44, no stair failures.
+- Gamepad sim depth camera ran at 8-16 Hz (2026-12-05; user saw a fall and poor stair walks): root cause = the CPU ray cast (mj_multiRay, no GPU in the sim container) tests every triangle of any robot mesh a ray enters; the robot's visual meshes total 2.3M triangles, so frames with the legs in view took 50-115 ms (13-21 ms without them; MuJoCo 3.17 no faster). The student map followed the camera rate (13-16 Hz vs the 25 Hz it trained and runs with on the robot). Fix: the sim container gets the GPU and the camera renders the depth with OpenGL like the student's training camera (SIM_DEPTH_GPU=1 default, deploy/hiking/sim/run_sim.sh + deploy/acp/sim/acp_depth_pub.py): 3.7 ms a frame, 25 Hz; GPU vs ray cast on 10 recorded poses: median |diff| 0.03-0.5 cm (edges only). The robot is not affected (real D435 frames). Gamepad sim runs before 17:17 PT 12-05 had the slow camera.
+- Tracker's foothold reward is nearly flat (2026-12-05, user: "who is going to learn from this error?"): track_planned_contact = exp(-sum |p - p_plan|^2 / (SIG_C^2 n)) with SIG_C = 1.0 m (models/acp/code/acp/env.py lines 45, 909-910), weight 1.5 vs move2goal 40 / standatgoal 20. A 5 / 10 / 30 cm miss keeps 99.75 / 99.0 / 91 % of the term, so the tracker has almost no incentive to land on the planned foothold; foothold error is not logged anywhere. Checked (survey, docs/findings/WALKING_QUALITY_METRICS_SURVEY_20261205.md): the paper itself uses sigma_c = 1 (SI, metres), weight 1.5 - our port matches; the looseness is the paper's choice. Sharper alternatives in the literature: DTC 2309.15462 -ln(err^2 + 1e-5); BeamDojo 2502.10363 foothold penalty = sole samples over a drop; SSR support ratio. Fixed as a setting: ACP_SIG_PLANNED_C (default 1.0 = unchanged), 0.10 m planned for the next run (user, 2026-12-05).
+
+## 2026-12-05 Gamepad sim walks the garage stair worse than the eval: the sim's pelvis - hip_roll contact and the pad goals (eval/out/pad_replay_20261205/)
+- **Question (coordinator, user drives 171719 / 172539):** C39 + 39,000 passes 57/57 captured-stair routes in the eval but stumbles in the
+  gamepad sim (eval cap_garage_up tilt p95 5 deg, lateral p95 0.16 m/s; sim 11-13 deg, 0.44-0.56 m/s, re-steps and step-backs).
+- **Method:** the user's sticks (trail cmd, 50 Hz) replayed open-loop in the eval harness through the deploy node's own PadGoal class
+  (exec'd from node.py), garage tile, 5 seeds; models T39 (teacher, perfect maps), C39r (C39 robot mode), C39c (C39 clean, 80 ms), Cd36r;
+  the eval's waypoint route and its pad driver (APP_PAD) on the same tile; physics variants of the eval model: hip = pelvis - hip_roll
+  contact on (as the bridge scene and training), bridge = 1 ms Euler with explicit PD (as the bridge), bridge_hip = both. New tool
+  eval/tools/stair_quality.py (steps per tread, re-steps, step-backs, edge stances, lean, tilt, lateral p95; docs/EVAL.md). Model diff of
+  the two stacks: eval/out/pad_replay_20261205/model_diff.md (solver, masses, inertias, armature, gains, sole spheres, stair boxes equal).
+- **Straight climb (user's 172539 sticks, flight 1, no turning):** every model in the eval harness walks it perfectly: 1.00 steps per
+  tread, 0 re-steps, clean 5/5 (T39, C39r, C39c; Cd36r 4/5). The same sticks with the hip contact on: teacher 1.50 steps per tread,
+  4.2 re-steps, clean 1/5, lateral p95 0.30 m/s; bridge_hip 1.31, 2.8 re-steps, lean down to -12.7 deg; bridge physics alone = eval
+  (1.00, clean 5/5). The trail itself (deploy sim): 1.12, 2 re-steps, 1 step-back, lateral p95 0.51. **So on a straight climb the
+  student map, the pad goal and the integrator are not the cause; the pelvis - hip_roll hull contact that the bridge scene keeps is.**
+  The eval excludes it since 2026-11-12 (user's card test: the real parts never touch; the contact stops hip roll at 0.057 rad).
+  Waypoint route utd, teacher: eval 1.01 / 0.4 re-steps / lean min -12.9; bridge_hip 1.32 / 8.0 re-steps / lean -24.6 / lateral 0.26.
+- **Pad goals (independent second cause):** the eval's own pad driver on the up-turn-down route: 0/5 for every model (T39, C39r, C39c,
+  Cd36r) with eval physics; all falls on flight 2 just after the top turn (descending with the target 1 m ahead on a route that folds
+  back), against 5/5 with the waypoint goal. The user's 171719 sticks (two full turn-stick pushes while climbing, landing U-turn):
+  flight 1 alone degrades every model even with eval physics (1.47-1.66 steps per tread, 2.4-5 re-steps); over the whole drive the
+  teacher never falls (5/5) but the students fall often (C39r 0-1/5, C39c 3/5, Cd36r 2-4/5), mostly on flight 2 and the descent.
+- **Training pad routes vs the deploy PadGoal (mismatches):** (1) training's walk bearing points at a carrot on the route (refreshed
+  every 0.1 s, look-ahead shortened on bends so the line stays within 4 cm of the route), so on stairs |b| is small; the pad gives b =
+  stick x 1 rad straight away, with a full 1 m goal while turning (walk-turn up to 57 deg off the heading on a tread); (2) training
+  turn phases are in place, |b| 0.3-1.0 for 2-6 s, drawn at walk-segment ends, on flat_turns / corridor / ext_slopes and level 0-4
+  goal families; never at a top edge or mid-flight; (3) heading hold: the node holds the torso yaw (waist yaw swings it each step),
+  training holds the base yaw; (4) the pad's stick ramps (pad.py ACC_W 2 rad/s^2, ACC_V 0.5 m/s^2) delay turns by up to 0.5 s and keep
+  the walk goal on up to ~1 s after the stick is released (the node walks while vx > 0.05) - overshoot at a top edge; training stops at
+  once; (5) sim turn settings (expo 1, dead 0.05) vs robot (expo 2, dead 0.12): full stick still gives 1 rad either way; (6) stick speed
+  is ignored in both (match); stop = (0, 0, held error) in both (match).
+- **Done:** tool, replays, model diff; a prepared scene patch adds the two exclusions (eval/out/pad_replay_20261205/tools/
+  hip_exclude_scene.py -> deploy/hiking/sim/scenes/park_all/scene.xml.hipfix; not swapped in, the live sim is the user's).
+- **Open:** (a) swap the hip exclusion into the gamepad sim at the next restart and re-drive the garage (user slot); (b) the policy
+  was trained WITH the contact (card: "pelvis - hip_roll hull contact ACTIVE") yet walks better without it - training should drop it
+  too (ACP track); (c) pad goals on stairs: train pad phases on stair families at all levels (turns at landings and top edges, descents)
+  or have the node send a shorter / route-like goal; open-loop stick replays cannot score a mapping change (the user would steer
+  differently), so mapping fixes need a closed-loop pad user. (d) stair_quality edge band (5 cm) flags about half of good touchdowns on
+  28 cm treads; support ratio is the discriminating measure there.
+  (e) Student vs true planner map in these replays (C39r / C39c, route vs the user's sticks; turning vs straight; edge cells): computed
+  by eval/out/pad_replay_20261205/tools/map_err.py -> sq/map_err.txt (finished after hand-back). NOT VALIDATED: errors of 11 cm mean on the passing waypoint route and p95 67-180 cm mean the comparison is misaligned (frame, height clipping of the planner map, or wall cells), so it says nothing yet; the error ratio pad-sticks / route (about 4x) and turning / straight (about 1.5-2x) is suggestive only. Physics
+  variants for C39r confirm the teacher: straight climb eval 1.00 / 0 re-steps / clean 5/5, hip 1.51 / 3.8 / 1/5, bridge_hip 1.48 /
+  3.8 / 3/5, lateral p95 0.15 -> 0.34 m/s.
+- Planner-to-tracker contact miss over training (2026-12-05; docs/media/foothold_miss_by_run_20261205.png; from raw/goal/track_planned_contact with sigma 1 m: miss = sqrt(-ln r), RMS lower bound): ~31 -> 27 cm in stage 2 (s2_v5), ~31-33 cm s3_v2, 25-27 cm s3_ft1, 21-29 cm in the 31,000 restarts, ~24-25 cm M_main 33,377-39,000, 24 cm T_tight. Essentially flat for 28,000 iterations: the tracker never got much closer to the planner's contacts (user: "if it is flat, our tracker is not learning as much as planner asked for"). Caveat: the term is computed every step for the bodies the planner marks in contact, so part of the ~25 cm is a foot still in swing toward its next target; the touchdown-only miss is not logged (hand measurements: 0-6 cm clean steps, 8+ cm bad ones). Fix in place: ACP_SIG_PLANNED_C; add a touchdown-only miss metric to training logs.
+- Gamepad-sim stair stumbles traced (2026-12-05, eval/out/pad_replay_20261205/): the deploy sim's bridge scene kept the pelvis / hip_roll hull contact that training and the eval exclude (X2_EXCLUDE_PAIRS=hip in the main run's flags; the real parts never touch, card test 2026-11-12). The user's straight-climb sticks replayed in the eval harness through node.py's PadGoal: eval physics 1.00 steps / tread, 0 re-steps, 5/5 clean, lateral p95 0.15 m/s for teacher and students; with the hip contact 1.5 steps / tread, ~4 re-steps, 1/5 clean, lateral 0.30-0.34. Everything else in the model is identical (model_diff.md). Fixed: deploy/hiking/sim/scenes/park_all/scene.xml now has the two exclusions (old file scene.xml.orig_hip_20261205); make_scene.py now adds them too (rebuilds keep the fix). The error was in every gamepad-sim session since the sim was built. Second cause: pad goals on stairs (full 1 m goal at up to 57 deg bearing while turning on treads, turns at landings / top edges never trained, stick ramps keep walking ~1 s after release) - pad-driven up-turn-down 0/5 for every model in eval physics. The student map is not the cause on straight climbs (students = teacher). Stair quality tool: eval/tools/stair_quality.py.
+- Student C_or (open-riser stair tiles in one DAgger round from C_d, teacher pair 36,000; 2026-12-05, eval/out/student_Cor/table_app.md): apparatus ours_v3 (the NIST open-riser stair), robot mode, 50 seeds: 48 / 47 / 42 = 137 vs C_d 41 / 41 / 38 = 120 (+17); stair / landing failures 2 / 0 / 0 vs 6 / 3 / 2 (both remaining: nose-edge falls going up); failures elsewhere 11 vs 19. Also above C_d on closed risers (129). Baseline re-run reproduced C_d 41/50 with the same seeds. Routes, map error, stair_quality and the nosed course still running.
+
+## 2026-12-05 Real-robot gantry test C39 + 39,000 at the concrete-block steps the earlier set climbed (detail docs/findings/ROBOT_LIVE_C39_20261205.md)
+- User: "very unstable", "broke a concrete step", "first it refused to walk on the step". These are the same blocks that C 32,500 + C_c_a climbed on 2026-12-04 (11 stick-held climbs found in black boxes run_20261205_041854 / _051451). Blocks: rise 19.4 cm, tread 19.4 cm, second tier 38.8 cm.
+- Main difference: the approach. On 2026-12-04 the first foot was on the step 0.5-3.3 s after the stick went forward (stall 0.8-2.5 s, approach targets 0.19-0.29 m ahead). Today two of three bouts stalled 0.24-0.40 m short for 6.7-9 s: no lift, targets 0.08-0.10 m. The map is the same (step 0.20-0.27 against 0.20-0.23 m). Swapping planners on the same logged inputs changes little (today 0.09 against 0.11 m; 2026-12-04 0.21-0.29 against 0.22-0.29 m; 32,500 reproduces its own log exactly). So the stall sits in the 39,000 tracker / C39 student closed loop: a stronger form of the 2026-12-03 start-from-rest stall.
+- Falls: both began within 0.5 s of the stick being released with one foot on the step. Release came 1.2 / 2.0 s after the first foot went up today, against 2.5-4.6 s on 2026-12-04. Attempt 1 (from near rest 0.19 m from the riser): the right toe hit the edge, the robot pitched 44.7 deg and the gantry caught it.
+- Broken block: loads not worse than on 2026-12-04. Fastest landings per climb 1.3-3.9 m/s, knee up to 120 N m, tilt 11-18 deg on 2026-12-04; today's step-up touchdowns were 0.36-1.71 m/s and the 5 m/s landings came when falling off. Likely cause: the front-lip stance (left sole centre 0-9 cm behind the edge for 1.3 s) and slide-off in attempt 2, on possibly pre-damaged shells. Timing, depth, relay and gains were normal.
+- Open (owners): the deploy-sim tile with these block dimensions, C39 + 39,000 against C_c_a + 32,500, scored on goal-on to first foot up from rest and from walking, with the 2026-12-04 numbers as the bar (ACP track / eval monitor). Keep the walk goal while the feet differ in height (deploy, gamepad sim first). Operator until then: hold the stick through the climb, start walking from 0.7 m or more, replace the cracked block, run the camera recorder.
+- Correction (user, 2026-12-05 ~7:50 pm PT, measured): the block steps rise 0.19 m with treads 0.25 / 0.28 / 0.25 m, so the 21-22 cm foot fits each tread; the 'tread 19.4 cm shorter than the foot' assumption in ROBOT_LIVE_C39_20261205.md was wrong (being corrected by the block-step sim agent).
+
+## 2026-12-06 Q_stairs phase 1 launched: planned-contact sigma 0.10 vs 1.0 on a garage-focused mix (ACP; agentic/state/acp2.md "Q_stairs phase 1")
+- **Design (user, 2026-12-05 evening):** one change, ACP_SIG_PLANNED_C=0.10, tested against a sigma 1.0 control, both from M_main 39,000 with
+  86.6 % of goal envs on the 56 garage stair routes (ext_garage_stairs split out of ext_captured_stairs by flag; goal file unchanged), 1,500 it each.
+  The rest of the quality batch (sole-support term, clean hindsight, face terms, flat-only anchor) was dropped from this phase by the user.
+- **Baseline 39,000 on the garage stair (eval/out/q_stairs_20261205/table.md; 10 routes x 5 seeds, teacher, perfect maps):** 50/50 success, 13/50
+  clean. Climbs (up) 13/15 clean, support ratio 0.95, 1.2 stances < 75 % per walk. **Descents (down) 0/15 clean**: support ratio 0.76, sfr 0.51,
+  17.5 stances < 75 % per walk, every walk has a stance < 50 %; up-turn-down 0/20 clean (19.2 edge stances per walk, from the descent half).
+  This agrees with the user's corrected gamepad-sim drive (climbs clean, descents need work).
+- **Smoke (20 it, sigma 0.10):** touchdown miss on the garage routes mean 15.7 cm, p90 43 cm (flat_turns 9.9 / 22 cm); track_planned_contact
+  raw 0.11 (about 0.94 at sigma 1). Training-side support at contact onset reads low (garage 0.65, flat_turns 0.93 with 15 % "edge"):
+  the foot is still rolling in at onset, so fh/td_support is a relative test-vs-control signal, not the eval's settled support.
+- **Open:** verdict = test vs control on the garage descents (support, stances < 75 / < 50 %), clean success and fh/td_miss; owner ACP; scores
+  arrive by themselves (desktop unit q-stairs-watch). Next candidate (coordinator, not in this run): pad phases on stair families (turns at
+  landings and top edges, descents), since pad-driven up-turn-down is 0/5 for every model (eval/out/pad_replay_20261205/).
+
+## 2026-12-05 Real-robot single-step test C_or + 36,000: camera and student read the step right; the learned lift has no toe clearance (detail docs/findings/ROBOT_LIVE_C39_20261205.md "Session 2")
+- Found: raw depth (deploy camera model) reads the 0.19 m block at 20.3 cm (97 % valid pixels, no riser holes); the tracker scan reads 20.1 cm on the same frames, low only in the first 0.2-0.4 s after the step comes into view, and 19.3-21.0 cm in the 0.5 s before every lift-off. Toe height passing the riser: median 19.5 cm tonight (margin -4.0 to +1.9 cm), median 19.7 cm on the 2026-12-04 clean climbs (margin -5.6 to +4.5 cm). Both sets lift the toe only to the step height at the edge.
+- Not a regression: step-up/down tilt, gyro, re-steps after release, tracking, torque and control timing match 2026-12-04; flat walking is calmer. The bad look came from full-stick (0.5 m/s) up-and-over passes of a 0.8 m top, a climb while turning, and one angled approach (584 s, 20:09:30 PT) where the right foot landed on the lip, slid off (knee 120 N m, pitch 19.9 deg) and the operator e-stopped.
+- Open (owner: ACP track, sim): toe-at-riser margin for C_or + 36,000 and C_c_a + 32,500 in sim with perfect maps at 0.25 / 0.5 m/s, square and 30 deg. Near 0 in sim -> training fix (swing clearance over edges or +-2 cm riser noise); 4-6 cm in sim -> robot loses it (swing ankle lag -0.3 to -0.45 rad peaks at 11-33 N m) -> tracker / gains.
+- Operator until then: square approach, 0.25-0.3 m/s, stop on the top before stepping down. Scripts eval/out/robot_20261205/cor/, figure eval/out/robot_20261205/cor_step.png.
+
+## 2026-12-05 Block-step sim test: no stall in sim; the 32,500 tracker lifts the toe 5-6 cm higher over a 0.19 m riser than 36,000 / 39,000 (detail docs/findings/ROBOT_LIVE_C39_20261205.md "Sim reproduction")
+- Built: `eval/tools/block_step_test.py`, which drives the robot through node.py's own PadGoal with the robot's turn settings. Courses: the single 0.19 m step (1.0 m top), and 3 x 0.19 m with treads 0.25 / 0.28 / 0.25 (user's measurement). Students in robot mode, teachers on perfect maps, pairs 39,000 / 36,000 x students C39 / C_or / C_d (off-pair runs are diagnostic only), plus C_c_a + 32,500. Gamepad-sim scene `deploy/hiking/sim/scenes/park_all_next` has both steps and spawns block_step_* / block_one_*; it passed the realism gate and keeps the hip exclusion. Not swapped in while the user's sim runs.
+- Found: single step, 1,500 runs: every set climbs from rest (first foot up 0.7-2.5 s) and from walking; 0 falls, 0 stalls. 3-step so far (600 runs): all reach the top; 1 fall (C39 + 39,000, standing on the top 3.8 s after a release). Releasing with one foot up never caused a fall in sim (0/480).
+- Toe height at the riser: 36,000 / 39,000 trackers 0.20-0.21 m median (min 0.18), 32,500 0.25-0.27 m from 0.7 m and walking. The robot measured 19.5 cm (C_or + 36,000) tonight. The tracker sets it; every student matches its pair's teacher. This is the best lead for the robot stall and lip landings: a 0-2 cm margin that the eval physics forgives.
+- Not reproduced: the stall itself. The release-hold candidate (`node.py --release-hold`, default off, `deploy/acp/acp_deploy/release_hold.py`) showed no effect in sim. It is not for the robot.
+- Recommendation for the next robot try: C_c_a + 32,500 (`~/acp_deploy_bundles/student_C_c_a_20261203`), a square approach walking from at least 0.7 m at a moderate stick, the stick held until both feet are on the top, a stop on the top before stepping down.
+- Open (owner: ACP track): a swing-clearance fix for 36,000 / 39,000 over edges (training: riser-height noise or an edge clearance term, which needs the reward-hacking table first). Still running: the 3-step remaining sets, the cores geometry, and the single step under the bridge's 1 ms Euler physics (`eval/out/block_step_20261205/main_bridge`).
+
+## X4 (2026-12-05) Waist mount wiggle: v1 finger 1.1 mm short of the 13.0 mm vent window; v2 built
+- **Evidence:** a fine ray scan of the robot's waist mesh shows each vent window is 13.0 mm tall (z 29.6-42.6) in a 2.5 mm skin. The v1 finger was 11.9 mm, leaving 1.1 mm of play before print shrink. In the live wiggle test the user's hand moved the read step height by 1.5 cm and changed the robot's posture.
+- **Done:** v2 (`docs/hardware/waist_camera_mount/build_waist_mount_v2.py`): a body without teeth plus two separate jaws on 2 x M3 inserts each; finger 8.75 mm wide (section x2.0, bending x2.3-3.6), 1.5 mm root fillet, height SLOT_H-0.2 with crush ribs; camera pose unchanged (88.4, 22.0, 18.06 mm; 65 deg). The v1 README pose (92.8, 17.5, 17.2) was stale and is corrected. New fitting order: jaws first, then slide the body in, then 4 screws.
+- **Open:** the user's caliper measurement of the window (and optionally a printed v1 finger) before printing; after fitting, a floor-plane check for camera pitch (floor read 3-4 deg tilted, 5-7 cm low under the feet).
+
+## X5 (2026-12-05) C_or student: better on open risers, possibly worse on closed/nosed risers
+- **Evidence** (robot mode, pair 36,000, 50 seeds per cell; `eval/out/student_Cor/`):
+  - Open-riser apparatus: 137 vs C_d 120; stair failures 2 vs 11.
+  - Nosed apparatus: 133 vs 129, but stair failures 6 vs 2.
+  - Routes: nosed_stairs 19/28 vs 22/28. Paired routes: lost 14, won 6 (p 0.12).
+  - Tracker-scan tread bias: -0.6 to +0.2 cm (C_d -1.6 to -3.2). The planner map still reads 4-5 cm low at 0.45-1.0 m ahead.
+- **Open:**
+  - A DAgger round mixing open-riser, closed-riser and nosed courses.
+  - The acp2 package check kit lacks the apparatus route.json and has no pair recording. Owner: ACP track.
+  - Whether `student.pt` is the best epoch or the last is not recorded.
+
+## X6 (2026-12-05) Short toe clearance on the robot is not a stiffness gap
+- **Evidence** (C_c_a + 32,500 session, 21:35 PT; `docs/findings/ROBOT_LIVE_C39_20261205.md`, Session 3):
+  - Applied kp/kd equal the trained values.
+  - No leg joint is near its torque limit in swing (ankle pitch >= 97 % in 0.6 % of samples, the same as sim).
+  - Hip pitch lags its target by 162-182 ms on the robot (196-200 ms in the deploy sim with the same gains); the targets lead the joints by design.
+  - Toe margin at the riser: -4 to +2.5 cm, the same as C_or + 36,000.
+  - The big rise the user saw (21:37:23 PT, right foot) peaked after the edge; the toe still crossed the riser 4.1 cm low.
+- **Open:**
+  - Deploy-sim block test with leg kp x1.0 vs x1.15 before any robot gain change.
+  - Clearance from training (swing-clearance reward or riser-height noise).
+
+## X7 (2026-12-05) Landing loads: C_c_a + 32,500 lands softest on step-ups; step-downs drive the ankle pitch to its limit
+- **Evidence** (robot, 50 Hz blackbox; `docs/findings/ROBOT_LIVE_C39_20261205.md`, Session 3; `eval/out/robot_20261205/cca/land2.py`):
+  - **Step-ups:** C_c_a stays at <= 1.0 body weight and no joint reaches its limit. C_or and C39 put the ankle at its limit on 43-50 % of step-ups and the knee near its limit. C39 is the session where the block cracked.
+  - **Step-downs:** all 7 C_c_a step-downs hold the ankle pitch at >= 97 % of 36 N m for up to 120 ms; touchdown speed -1.3 to -1.6 m/s.
+  - **Recovery steps:** force p95 1.75 vs 1.27 body weights for normal steps; knee p95 47 % of its limit.
+- **Open:** a slower step-down (training, or a lower speed before stepping off).
+
+## X8 (2026-12-05) Low toe at the riser comes from the policy on near starts, not from the robot
+- **Evidence:** C_c_a + 32,500, lead toe at the 19 cm riser; robot vs sim at matched starts. `docs/findings/ROBOT_LIVE_C39_20261205.md`, Session 3.
+  - Robot step-ups started 0.39-0.51 m out at 0.16-0.23 m/s; toe 14.9 / 15.7 / 22.0 / 22.6 cm.
+  - Sim from rest: 0.4 m out 19.0-20.0 cm (margin 0 to +1); 0.2 m out +1.3 to +5.6.
+  - Sim from farther: 0.7 m out or walking, 24.6-26.7 cm (+5.6 to +7.7). The trailing foot clears by 5-13 cm in every case.
+  - The student read the step at 19.3-21.0 cm (truth 19), so the map is not the cause.
+  - Gyro and joint efforts at 50 Hz show one probable contact (13.7 s) and no strong strike elsewhere. Light scrapes can't be ruled out: the log lacks acceleration and runs at 50 Hz.
+- **Open:**
+  - Lead-foot clearance from near or slow starts: training (step-ups from rest near a riser).
+  - Operating rule until then: start 0.7-1 m back and walk on.
+  - Sim face-contact count (block agent).
+  - Faster log with acceleration on the robot (needs the user's OK).
+
+## X9 (2026-12-05) The sim bumps too: its toe is a 2 cm sphere that rolls up faces, so bumps cost nothing; toe_single.md withdrawn
+- **Evidence:** block-step sim replay (`eval/out/block_step_20261205/face_*.md`, tools/face_contacts.py).
+  - From rest 0.2-0.4 m: the lead toe hits the riser face below the top in 4-5/5 runs for C_c_a + 32,500 and 3-5/5 for the 36k/39k sets. Forward speed drops to ~0 for up to 0.13 s, then the toe rolls up.
+  - Corrected toe heights at the riser: C_c_a 14.1-14.5 cm from 0.2-0.4 m, the same as the robot's 14.9-15.7. From 0.7 m or walking: 27-28 cm.
+  - toe_single.md measured 0.85 cm behind the collision front and read the height after the slide-up. X8's "0-1 cm margin at 0.4 m" is replaced by these numbers.
+  - The eval course has no strike perturbation: the block is a solid prim, not a stair/4x4 class.
+- **Implication:** in sim a face hit is nearly free (sphere toe, no perturbation on this class), so training has no reason to keep a buffer. The clearance penalty (ACP_ZONE) has been at stage 0 (W 0) in every deployed run since 2026-11-30.
+- **Open:**
+  - Toe collision shape in training vs the real blunt cap.
+  - Strike perturbation on all risers.
+  - A gentle zone stage.
+
+## X10 (2026-12-05) Why the tracker and planner stopped learning: the anchor pins the action std; planner loss flat in every stage-3 run
+- **Evidence** (metrics.jsonl on acp2, 20-30 iteration windows):
+  - **Anchored runs** (M_main, Q_s010, s3_ft1, pqv2_*): action std is frozen at 0.2215-0.2228 for thousands of iterations. In M_main and Q_s010 the anchor KL to 23,000 stays at 0.18-0.20 and the adaptive LR sits at 5-6e-5 (update KL 0.0147 > target 0.01). The std cap (ACP_FT_STD_CAP) is off in M_main, so the anchor alone holds the std at 23,000's value (0.2217).
+  - **Runs without anchor or cap** (s3_all8, s3_v5/v6, s3_z4_*, gaitall_tg): std moves 0.22 -> 0.29-0.34 and LR stays at 1e-4.
+  - **Planner:** affordance loss sits at 3.1-3.2 in every stage-3 run, anchored or not, from shortly after each start to the end. It is lower (1.8-2.3) only in the first window after a start.
+- **Decision (user, 2026-12-05):** anchor only on flat ground; learn freely before, on and after obstacles.
+- **Open:**
+  - Implement the flat-only anchor mask.
+  - Find out why the planner loss does not fall: labels copied from bumped walks, ACP_CLEAN_HINDSIGHT off.
+
+## X11 (2026-12-05) 19 cm slab investigation opened (user: no anchor, slab contacts first)
+- Doc: `docs/findings/SLAB_19CM_INVESTIGATION_20261205.md` (where we are, causes, target swing arc and pass marks, plan, sigma).

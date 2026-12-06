@@ -450,6 +450,8 @@ def paste(canvas, c0, res, crs, x_edge, y_mid, boxes):
 
 
 SPAWNS = []                                         # named spawn points (scene.json 'spawns')
+BLOCK_STEP_X = 38.0                                 # park_all: riser 1 of the block step (lane y = 56 m, past the captured stairs)
+TOE_OFF = 0.13                                      # toe ahead of the pelvis in the default pose (m; eval/tools/block_step_test.py)
 STAIRS2 = ((1.5, 0.10, 0.30), (7.5, 0.15, 0.28))   # stairs2 flights: (first riser x, riser height, tread depth)
 
 
@@ -544,6 +546,26 @@ def terrain(scene):
     seam = SC.seal_seams(canvas, x_lo, y_lo, res, [b for b in boxes if not b.get("cyl")] + [v for v in VIS if v.get("label") in BEAM_LABELS], stats=st)
     boxes += [dict(b, mat="concrete") for b in seam]
     print("  seams between tiles: %s" % st, flush=True)
+    if scene.startswith("park_all"):
+        # the concrete-block step of the 2026-12-05 robot test (user, 2026-12-05: "Yes, build it"; measured "step height 19, tread 25,
+        # 28, 25"): 3 solid steps of 0.19 m, treads 0.25 / 0.28 / 0.25 m and a 1.0 m top landing, 1.18 m wide, riser 1 facing -x at
+        # BLOCK_STEP_X on the free end of the captured-stairs lane (y = 56). Same geometry as eval/tools/block_step_test.py (solid);
+        # the open block cores are not modelled here. Named spawns: at rest with the toes 0.2 / 0.4 / 0.7 m from riser 1, and 2 m out.
+        bx, by, xs = BLOCK_STEP_X, 7 * TILE, [0.0, 0.25, 0.53, 0.78 + 1.0]
+        for k in range(3):
+            z1 = 0.19 * (k + 1)
+            boxes.append(dict(center=[bx + (xs[k] + xs[3]) / 2, by, z1 / 2], half=[(xs[3] - xs[k]) / 2, 0.591, z1 / 2], quat=[1, 0, 0, 0],
+                              mat="concrete", label="block step %d" % (k + 1)))
+        for d_ in (0.2, 0.4, 0.7, 2.0):
+            SPAWNS.append(dict(name="block_step_%s" % ("%.1f" % d_).replace(".", "p"), x=round(bx - d_ - TOE_OFF, 3), y=by, yaw_deg=0.0,
+                               tile="block_step"))
+        # the single-step platform (user, 2026-12-05 ~8:10 pm PT: "Reduced the difficulty level to just one step"): one 0.19 m rise, a 1.0 m
+        # deep flat top, 1.18 m wide, riser at BLOCK_STEP_X + 5 m; spawns block_one_0p2 .. block_one_2p0
+        bx1 = BLOCK_STEP_X + 5.0
+        boxes.append(dict(center=[bx1 + 0.5, by, 0.095], half=[0.5, 0.591, 0.095], quat=[1, 0, 0, 0], mat="concrete", label="block platform"))
+        for d_ in (0.2, 0.4, 0.7, 2.0):
+            SPAWNS.append(dict(name="block_one_%s" % ("%.1f" % d_).replace(".", "p"), x=round(bx1 - d_ - TOE_OFF, 3), y=by, yaw_deg=0.0,
+                               tile="block_one"))
     return canvas, x_lo, y_lo, res, boxes, dict(tiles=placed, seam_boxes=len(seam), spawns=list(SPAWNS))
 
 
@@ -844,6 +866,11 @@ def build(scene, out: pathlib.Path):
         if cand.exists():
             spec.meshdir = str(cand)
             break
+    # the pelvis / hip-roll hull contact does not exist on the robot (convex hulls overlap up to 1 cm; the real parts clear by ~5 mm,
+    # card test 2026-11-12). Training and the eval exclude it (X2_EXCLUDE_PAIRS=hip); the gamepad sim kept it until 2026-12-05 and
+    # walked stairs measurably worse (1.5 vs 1.0 steps per tread on the user's own sticks, eval/out/pad_replay_20261205).
+    for side in ("left", "right"):
+        spec.add_exclude(bodyname1="pelvis", bodyname2="%s_hip_roll_link" % side)
     for g in spec.geoms:            # the soles as the eval scored Hiking (eval/x2.py build)
         if g.type == mujoco.mjtGeom.mjGEOM_SPHERE and g.parent.name.endswith("ankle_roll_link"):
             g.pos = [g.pos[0], g.pos[1], g.pos[2] + X.SOLE_R - g.size[0]]

@@ -27,6 +27,7 @@ from hiking_deploy import node as hnode  # noqa: E402
 from hiking_deploy.pad import WZ_MAX  # noqa: E402
 
 from . import core  # noqa: E402
+from .release_hold import ReleaseHold  # noqa: E402
 
 
 class PadGoal:
@@ -81,6 +82,9 @@ class ACPNode(hnode.HikingNode):
         self.goal_near = tuple(float(v) for v in a.goal_near.split(",")) if a.goal_near else None
         self.goal_pause = tuple(float(v) for v in a.goal_pause.split(",")) if a.goal_pause else None
         self.pause_until, self.pause_armed = 0.0, True
+        # --release-hold (2026-12-05, default off, sim-tested only): keep the last walk goal after a stick release while one foot is up
+        # a step (ankles > DZ_ON apart in height) until level (< DZ_OFF) or TIMEOUT s; release_hold.py. Not for the robot before a dry run.
+        self.release_hold = ReleaseHold(*(float(v) for v in a.release_hold.split(","))) if a.release_hold else None
         self.seq_used = 0
         self.goal_now = np.zeros(3)
         self.truth, self.true_scans = a.truth_scans, None
@@ -115,6 +119,8 @@ class ACPNode(hnode.HikingNode):
         self.core.reset(keep_scans=True)     # the policy's own state; the student thread restarts its memory at the next frame
         self.student_reset = True
         self.pad_goal.reset()
+        if self.release_hold is not None:
+            self.release_hold.reset()
 
     def policy_fields(self):
         n = len(self.core.joints)
@@ -171,6 +177,16 @@ class ACPNode(hnode.HikingNode):
     def policy(self, imu, q, qd, cmd, depth, now):
         R_t = imu[0]
         goal = self.pad_goal(cmd, math.atan2(R_t[1, 0], R_t[0, 0]))     # torso yaw: the heading hold needs only its change
+        if self.release_hold is not None:
+            u = max(-1.0, min(1.0, float(cmd[2]) / WZ_MAX))
+            turning = abs(u) ** self.pad_goal.expo > self.pad_goal.dead
+            iw = [q[n] for n in core.WAIST], [qd[n] for n in core.WAIST]
+            R_p, _ = core.pelvis_from_torso(imu[0], imu[1], *iw)
+            goal = self.release_hold(goal, now, R_p, q, turning)
+            ev = self.release_hold.events
+            if ev and ev[-1] is not getattr(self, "_rh_last", None):
+                self._rh_last = ev[-1]
+                self.get_logger().info("release-hold %s (ankle dz %.3f m)" % (ev[-1][1], ev[-1][2]))
         g = self.pad.get("goal") if self.goal_from_pad else None
         if g is not None and self.pad.get("deadman"):                  # sim test: the eval's own goal (route_pad.py --eval-goal)
             goal = np.asarray(g, float)
@@ -252,6 +268,10 @@ def _args(ap):
     ap.add_argument("--student-hz", type=float, default=25.0, help="student rate in the policy (the trained camera rate)")
     ap.add_argument("--student-idle-hz", type=float, default=25.0,
                     help="student rate outside the policy (default the trained 25 Hz too: the screen shows what the policy would get)")
+    ap.add_argument("--release-hold", default="",
+                    help="SIM TEST 'DZ_ON,DZ_OFF,TIMEOUT' (e.g. 0.08,0.03,3.0): after a stick release with the ankles more than DZ_ON m apart "
+                         "in height, keep the last walk goal until they are within DZ_OFF or TIMEOUT s (2026-12-05; release_hold.py). "
+                         "Default off. Not for the robot before a sim run and a dry run")
     ap.set_defaults(depth_topic="/x2_acp/depth")
 
 

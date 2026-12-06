@@ -1,0 +1,113 @@
+{
+ "screw_access": [
+  {
+   "screw": "camera screw 1 (from behind the seat)",
+   "clear_mm": 24.8,
+   "first_hit": "waist_yaw_link"
+  },
+  {
+   "screw": "camera screw 2 (from behind the seat)",
+   "clear_mm": 84.8,
+   "first_hit": "torso_link"
+  },
+  {
+   "screw": "jaw screw 1 (left jaw, from the side)",
+   "clear_mm": 14958.8,
+   "first_hit": "floor"
+  },
+  {
+   "screw": "jaw screw 2 (left jaw, from the side)",
+   "clear_mm": 14975.9,
+   "first_hit": "floor"
+  },
+  {
+   "screw": "jaw screw 3 (right jaw, from the side)",
+   "clear_mm": 14958.8,
+   "first_hit": "floor"
+  },
+  {
+   "screw": "jaw screw 4 (right jaw, from the side)",
+   "clear_mm": 14975.9,
+   "first_hit": "floor"
+  }
+ ],
+ "frames": 27352,
+ "share_of_frames_touching": {
+  "mount_body": 0.0095,
+  "mount_jaw": 0.0014,
+  "mount_jaw2": 0.0015,
+  "camera": 0.0099,
+  "usb_plug_left": 0.0123,
+  "usb_bend_left": 0.0204,
+  "usb_plug_right": 0.0037,
+  "usb_bend_right": 0.0097,
+  "ra_plug_left": 0.0113,
+  "ra_cable_left": 0.01,
+  "ra_plug_right": 0.0024,
+  "ra_cable_right": 0.0031
+ },
+ "min_clearance_mm": {
+  "mount_body": [
+   -43.3,
+   "left_wrist_roll_link @ x2_hard300v3.pkl Dancing__dance_western_country_one_step_ f68"
+  ],
+  "mount_jaw": [
+   -37.4,
+   "left_wrist_roll_link @ x2_hard300v3.pkl Dancing__dance_western_country_one_step_ f76"
+  ],
+  "mount_jaw2": [
+   -37.0,
+   "right_wrist_roll_link @ x2_hard300v3.pkl Dancing__dance_western_country_one_step_ f316"
+  ],
+  "camera": [
+   -36.6,
+   "left_wrist_roll_link @ x2_hard300v3.pkl Dancing__dance_western_country_one_step_ f68"
+  ],
+  "usb_plug_left": [
+   -32.9,
+   "left_wrist_roll_link @ x2_hard300v3.pkl Dancing__dance_western_country_one_step_ f128"
+  ],
+  "usb_bend_left": [
+   -44.2,
+   "left_wrist_roll_link @ x2_hard300v3.pkl Dancing__dance_western_country_one_step_ f112"
+  ],
+  "usb_plug_right": [
+   -27.2,
+   "right_wrist_roll_link @ x2_hard300v3.pkl Dancing__dance_western_country_one_step_ f116"
+  ],
+  "usb_bend_right": [
+   -36.6,
+   "right_wrist_roll_link @ x2_hard300v3.pkl Dancing__dance_hiphop_padeburee_square_R f188"
+  ],
+  "ra_plug_left": [
+   -30.7,
+   "left_wrist_roll_link @ x2_hard300v3.pkl Dancing__dance_western_country_one_step_ f144"
+  ],
+  "ra_cable_left": [
+   -34.8,
+   "left_wrist_roll_link @ x2_hard300v3.pkl Dancing__dance_western_country_one_step_ f128"
+  ],
+  "ra_plug_right": [
+   -26.1,
+   "right_wrist_roll_link @ x2_hard300v3.pkl Dancing__dance_western_country_one_step_ f116"
+  ],
+  "ra_cable_right": [
+   -34.0,
+   "right_wrist_roll_link @ x2_hard300v3.pkl Dancing__dance_western_country_one_step_ f328"
+  ]
+ },
+ "closest_limbs": {
+  "usb_bend_left - left_wrist_roll_link": -44.2,
+  "usb_bend_left - right_wrist_roll_link": -43.4,
+  "mount_body - left_wrist_roll_link": -43.3,
+  "usb_bend_left - left_wrist_yaw_link": -39.9,
+  "mount_jaw - left_wrist_roll_link": -37.4,
+  "mount_jaw2 - right_wrist_roll_link": -37.0,
+  "camera - left_wrist_roll_link": -36.6,
+  "usb_bend_right - right_wrist_roll_link": -36.6,
+  "mount_body - right_wrist_roll_link": -35.4,
+  "ra_cable_left - left_wrist_roll_link": -34.8,
+  "ra_cable_right - right_wrist_roll_link": -34.0,
+  "usb_plug_left - left_wrist_roll_link": -32.9
+ }
+}

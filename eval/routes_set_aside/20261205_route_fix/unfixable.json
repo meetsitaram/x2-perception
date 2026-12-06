@@ -1,0 +1,26 @@
+{
+ "real_stairs_L2_v11_r7": [
+  "sim-realism gate refuses it: 4 height-field steps outside solid boxes",
+  "add solid boxes for those steps in terrain-park"
+ ],
+ "real_stairs_L4_v10_r12": [
+  "sim-realism gate refuses it: 2 height-field steps outside solid boxes",
+  "add solid boxes for those steps in terrain-park"
+ ],
+ "real_stairs_L9_v10_r1": [
+  "sim-realism gate refuses it: 2 height-field steps outside solid boxes",
+  "add solid boxes for those steps in terrain-park"
+ ],
+ "real_stairs_L6_v6_r8": [
+  "sim-realism gate refuses it: 4 height-field steps outside solid boxes (its tread stand stop was also dropped, category A)",
+  "add solid boxes for those steps in terrain-park"
+ ],
+ "real_stairs_L9_v11_r1": [
+  "sim-realism gate refuses it: the height scan differs from the physics",
+  "rebuild the tile's physics from the same solids"
+ ],
+ "wedges_L5_v0_r19": [
+  "starts on a wedge slope; no flat spot within 4 m",
+  "spawn on a slope-aware stance, or a new route from flat ground"
+ ]
+}

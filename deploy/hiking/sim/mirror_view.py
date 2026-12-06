@@ -51,6 +51,13 @@ def main():
         v.cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
         v.cam.trackbodyid = mir.m.body("pelvis").id
         v.cam.distance, v.cam.elevation, v.cam.azimuth = 3.5, -15.0, 150.0
+        # walls between the camera and the robot turn see-through (user, 2026-12-05: "make walls translucent if they come in my
+        # view"): wall-group geoms (group 5) whose bounding sphere comes within 0.4 m of the camera-robot line are drawn with alpha
+        # 0.15 and no texture; everything else keeps its look. Only this viewer's copy of the model changes (physics unaffected).
+        wall = np.where(mir.m.geom_group == 5)[0]
+        wall_rgba, wall_mat = mir.m.geom_rgba[wall].copy(), mir.m.geom_matid[wall].copy()
+        wall_col = mir.m.mat_rgba[np.maximum(wall_mat, 0), :3] * (wall_mat >= 0)[:, None] + wall_rgba[:, :3] * (wall_mat < 0)[:, None]
+        cam_off = [0.0]      # the user's chosen camera angle relative to the robot's heading (R1 + right stick); kept until changed
         while v.is_running():
             t = time.monotonic()
             with v.lock():
@@ -71,6 +78,9 @@ def main():
                 with v.lock():
                     v.cam.azimuth -= 120.0 * rx * dt
                     v.cam.elevation = float(np.clip(v.cam.elevation + 60.0 * ry * dt, -85.0, -2.0))
+                if mir.root is not None:     # remember the angle relative to the robot, so the chase keeps it (user, 2026-12-05)
+                    w, qx, qy, qz = mir.root[3:7]
+                    cam_off[0] = v.cam.azimuth - math.degrees(math.atan2(2 * (w * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz)))
             elif SIDE and mir.root is not None:              # WEB_VIEW_CAM=side: locked on the robot's right side at foot height (2026-11-30)
                 w, qx, qy, qz = mir.root[3:7]
                 yaw = math.degrees(math.atan2(2 * (w * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz)))
@@ -81,10 +91,23 @@ def main():
             elif t - cam_t[1] > 1.5 and mir.root is not None:   # idle: ease in behind the robot, as in games
                 w, qx, qy, qz = mir.root[3:7]
                 yaw = math.degrees(math.atan2(2 * (w * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz)))
-                err = (yaw - v.cam.azimuth + 180.0) % 360.0 - 180.0
+                err = (yaw + cam_off[0] - v.cam.azimuth + 180.0) % 360.0 - 180.0
                 with v.lock():
                     v.cam.azimuth += err * min(1.0, 1.5 * dt)
             cam_t[0] = t
+            if len(wall) and mir.root is not None:
+                az, el = math.radians(v.cam.azimuth), math.radians(v.cam.elevation)
+                look = np.array(mir.d.subtree_com[v.cam.trackbodyid]) if v.cam.type == mujoco.mjtCamera.mjCAMERA_TRACKING else np.array(v.cam.lookat)
+                eye = look - v.cam.distance * np.array([math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)])
+                ab = look - eye
+                c = mir.d.geom_xpos[wall]
+                tt = np.clip((c - eye) @ ab / (ab @ ab), 0.0, 1.0)
+                occ = np.linalg.norm(eye + tt[:, None] * ab - c, axis=1) < mir.m.geom_rbound[wall] * 0.5 + 0.4
+                occ &= tt < 0.97
+                with v.lock():
+                    mir.m.geom_matid[wall] = np.where(occ, -1, wall_mat)
+                    mir.m.geom_rgba[wall, :3] = np.where(occ[:, None], wall_col, wall_rgba[:, :3])
+                    mir.m.geom_rgba[wall, 3] = np.where(occ, 0.15, wall_rgba[:, 3])
             if t - hud_t[1] > 5.0:
                 hud_t[1] = t
                 print("hud: status age %.1f s, fields %d, pad %s" % (t - status[1], len(st), "parsed" if pad else repr(hud[:40])), flush=True)

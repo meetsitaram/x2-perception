@@ -1731,3 +1731,105 @@ nearest fair spot (any distance) or kept if none.
   v3c_stage2c, status tools/STAGE2C_STATUS, marker STAGE2C.DONE/FAILED), tools/stage_fs_v3c.sh (stage; FS restart_v3.sh kept as .v3b),
   tools/restart_v3.sh (v3c case, default VER=v3c, keeps run files as *.v3b_attempt).
 - Next: STAGE2C.DONE -> stage_fs_v3c.sh -> on acp2 DRY=1 VER=v3c bash dev/m_main_1gpu/restart_v3.sh -> real -> watch train.out for it 37010.
+- 07:55 UTC: done. Desktop gate EXIT 0 (07:07); staged with hashes (eval/out/v3c_20261205/STAGED_SHA256.txt); DRY rc 0; launched 07:08:19 UTC
+  (tmux M_main_train4); node gate ok 07:39:44; "it 37010" in train.out, no new traceback, GPU 91 %. First window term 0.628 / finish 0.190
+  (37000: 0.254 / 0.679) - the first 10 iterations on new data; next check: term/finish back toward 37000 values by ~37200, gs100 line for 37100.
+
+### 2026-12-05 ~13:20-14:10 UTC: persistent-failure review (HOW TO RESUME)
+- Done, nothing running: eval/out/persistent_failures_20261205/index.md (9 routes failing at 36,000/37,500/38,000: 4 artefacts, 5 model;
+  5 route + 2 apparatus renders at 38,000; 5-seed re-scores; latch-2 check). FINDINGS entry 2026-12-05 "Persistent failures".
+- Went wrong / open: (1) wedge_field L6_v1_r14 station kept by the eval audit but dropped by the training audit (different rasters):
+  fix the audit to one surface, then move or restore (user decision, held-out course). (2) slopes L8_v2_r15 fixed plan fell from 5/5
+  (36k) to 3/5 (38k). (3) apparatus B1/B2 station rule (disc exit -> bearing steering) still open with the user.
+- Next: when M_main_039000_routes exists, re-check the 5 model routes at 39,000 (plan eval/out/persistent_failures_20261205/rescore_plan.json, tools/rescore.sh with the handover dir changed).
+
+### 2026-12-05 13:30-14:10 UTC: apparatus turn-station rule test, ACP_HOLD_LATCH=3 (opt-in, NOT adopted; user decides)
+- Went wrong: 11 of 14 persistent apparatus failures (M_main 37,500/38,000) are at the B1/B2 ramp turn stations: drift just out of
+  the 0.20 m disc, latch 1 then steers to the bearing of the centre (120-180 deg off) -> spin/fall or hold flips -> stall.
+- Done: `eval/adapters/acp.py` latch 3 = command-only hysteresis band: after the disc was entered, out to 0.35 m (ACP_HOLD_HYST) the
+  in-disc hold command is kept (station heading, slow step back |goal| <= dist/0.35); beyond it latch 1. Scoring unchanged (harness.py
+  untouched; station counts only inside 0.20 m + 20 deg for the hold time; checked on trajectories). Latch 1 = 67/67 trials identical to acp2.
+- Evidence (`eval/out/station_rule_20261205/index.md`): 17 persistent failures 0 -> 13; 38,000 x50 fixed 41 -> 45, vary 48 -> 46,
+  pad 42 -> 45 (150: 131 -> 136, +10 / -5 paired, p 0.30). Band 0.50 m: 108/150 (stalls); full-strength goal in the band: 130/150.
+- Open: new modes (stall in the band, 1 at 37.5k A1; drift past 0.35 m still spins, vary/pad 2027; falls while turning in the band at
+  B2). Not tested on other checkpoints/tracks or on acp_depth students (acp_depth.py has its own latch code). Adoption is the user's call.
+
+### 2026-12-05 14:00-14:45 UTC: route / eval artefacts fixed -> v2 plans (user ~5:40 am PT; HOW TO RESUME)
+- Went wrong (evidence: fail_review_36000, persistent_failures_20261205, station_audit_20261204/rule_artefacts.txt): 55 of 300 routes had
+  route artefacts (stations on treads / band / steep 31, beam crossings < 0.25 m from an end 10, spawn on a step 16, lane < 0.20 m 2,
+  waypoints by a bench 1, station-audit mismatch 1 - wedge_field_L6_v1_r14 wp6 20.7 deg on training's 4 cm raster, 14.2 on eval's 2 cm).
+- Done: eval/out/route_fix_20261205/ - station_audit.py --res4 (one audit on the 4 cm raster for train and eval; 1 verdict change),
+  tools/route_fix.py (b / c / d / walls + degenerate scan), tools/finalize.py (v2 plans, changes.md, changed_*.json sub-plans with the
+  full-plan seeds), tools/rescore.sh (unit route-fix-rescore, done), tools/compare.py (rescore_table.md), tools/train_scan.py
+  (train_scan.json). v2 plans: models/acp_depth/routes_plan_20261205_4x4_stairs_v2.json, eval/out/M_main_watch/routes_plan_20261205_extra_v2.json.
+- Results (changed routes, same seeds, old -> v2): 36,000 42 -> 51 / 55; 38,000 44 -> 51; 39,000 42 -> 51. 39,000 full v2: 143/156 +
+  140/144 = 283/300 (old 274/300). 5 real_stairs routes are refused by the sim-realism gate in both (tile, not route).
+- Watcher eval-mmain-watch restarted 14:2x UTC (idle) on the v2 plans: outputs M_main_<it>_v2_routes / _v2_extra_routes, rows
+  "v2 plans"; old script watch_M_main_oldplans_20261205.sh; 39,000 v2 rows appended under the old rows. route_table.py strips "_fix".
+- Apparatus station rule (sub-agent): ACP_HOLD_LATCH=3 opt-in; entry above; FINDINGS 2026-12-05.
+- Not committed: station_audit.py --res4, route_table.py, acp.py latch 3, v2 plans, watcher script.
+- Open (user): OK for the 55 held-out route changes (esp. the dropped wedge station, real_stairs_L9_v4_r2 by hand); latch 3; clean
+  the training goal file by the same rules (counts in train_scan.json; first pass, not hand-checked).
+- Next: first M_main checkpoint after 39,000 (if the run continues) is scored on v2 only.
+
+### 2026-12-05 ~15:00 UTC: bleacher route render (real_stairs_L9_v4_r2, M_main 39,000, seed 6450) - done
+- eval/out/bleacher_route_20261205/: bleacher_route_map.png, bleacher_fix_M_main_039000_1.5x{,_small.mp4,_sheet.png},
+  bleacher_orig_M_main_039000_0.5x{,_small.mp4,_sheet.png}; tools/ (run_rec_fix.py = run_rec.py + FIX_PLAN override, rend_fix.py, route_map.py, job.sh).
+- Replays reproduce the eval: v2 success 10.94 s, 4/4, penalty 14.32 (20 stair-riser toe hits, arm brushes on the rail); original left the course 1.32 s, 0/6.
+- Went wrong (finding): the original spawn is 0.15 m from a bench face; at t = 0.003 s the left thigh and knee are inside the bench
+  (69,600 N wall contact), the robot is thrown back over the lower bench. The original route cannot be passed by any policy.
+
+### 2026-12-05 19:05 UTC (11:05 am PT): captured-stairs scoring (user: "39,000 student isn't better, what about on the garage and nosed home stairs?") - DONE 19:22 UTC
+- eval/out/captured_stairs_20261205/: plan.json (20 tagged routes, extended_v5_train garage_stairs_real_size_wall + home_stairs_real_size_wall;
+  kinds utd = up both flights + turn 180 on top + down, up, down, vary = 7 spawn offsets/yaws per stair), routes_check.txt, station_audit/.
+- tools/run.sh = desktop unit cap-stairs-eval: models Cd36 (robot bundle C_d + 36,000), C39, cd39 (robot mode, D435 noise + 60-120 ms), T39, T36
+  (perfect maps), 3 seeds, shared CPU lock, MemoryMax 40G scope, nice 10. STATUS / <model>.DONE / ALL_DONE. tools/table.py -> table.md, failures.txt, contacts.txt.
+- tools/probe_cap.py = copy of student_C39/probe_routes_student_v2.py + tagged names + PROBE_ADAPTER. tools/rend_cap2.py = render of one trial.
+- Results (table.md; 57 trials per model = garage 30 + home 27): T36 55/57 (2 falls, home utd_y45), T39 57/57, Cd36 robot bundle 56/57
+  (1 fall: home utd seed 8102, 5.7 s, veered to the inner/rail side on the 2nd-3rd tread and fell back to the floor, head/arm on a post),
+  cd39 56/57 (1 fall: home down_r12_ym20 seed 8192, flight 2 going down, 0.45 m to the inner side), C39 57/57. Garage: 30/30 for all.
+  Home stumble penalty / trial: T39 0.22, T36 0.41, C39 0.61, cd39 0.76, Cd36 0.87; arm contacts on home: panel/bar on the inner (gap) side, robot right.
+- Renders (looked at, robot visible, rails drawn, match the data): renders/Cd36_cap_home_utd_8102_1.5x{,_small.mp4,_sheet.png} (fall),
+  renders/C39_cap_home_utd_8102_1.5x* (same route + seed, success). Chase only; no legs close-up.
+- Went wrong: cap_home_utd_l15_ym30 refused by the seen-map gate in every model (home vary = 6 routes); seen_map.audit: raster 2.52 m vs physics
+  0 at (-1.17, 0.05) = inner flight edge by the top of home_stairs_real_size_wall (1 cell; nominal routes pass only by sample spacing). Tile defect, open.
+- HOW TO RESUME: nothing running. Rerun: systemd-run --user --unit=cap-stairs-eval bash eval/out/captured_stairs_20261205/tools/run.sh (skips models with .DONE).
+
+### 2026-12-05 ~15:00-15:40 PT (23:00-23:40 UTC): nosed / open apparatus stairs (user ~3:25 pm PT photo: "the apparatus actually is going have nosed stairs")
+- Finding (ray test of the compiled model, eval/out/nosed_stairs_20261205/raytest_ours_v3.txt): ours_v3's stair is ALREADY OPEN-RISER in
+  physics. It has only the CAD tread boards (3 x 2x4 flat, 3.8 cm), cleats, side ledgers and 1 cm side panels. The height field under
+  the flight is the deck (0). Horizontal rays at z 0.05-0.90 pass the whole flight to the landing's back OSB at x 9.744. Each tread
+  overlaps the one below by 3.1 cm. The map / seen map shows the top surface (a plain staircase).
+- Handrails: both sides are in cad_walls.json (slanted 2x4 handrails at y 0.06 / 0.875, side 2x4 rails, top rails at 0.97 m). So
+  ours_v3_open = ours_v3 (no new build) and no rails variant is needed.
+- Built ours_v3_nosed: eval/data/apparatus/ours_v2_nosed (copy of ours_v2 + 5 closed riser boards, 1.1 cm OSB, 2.5 cm behind each
+  tread front, z from the tread below to the board underside; tools/build_nosed.py). apparatus.py SLOPE_FIXED gains
+  "ours_v3_nosed": "ours_v2_nosed" (ours_v3 untouched). The tops are identical to ours_v3 (rays down).
+- Gates: solid audit 0, fidelity 0, slope gate pass, seen map 0/809 (gates.txt). Smoke T39 seed 2000: success.
+- Queue: unit nosed-stairs-eval (tools/run.sh; STATUS, per-job DONE/FAILED, table.md from tools/table.py).
+  Order: nosed T39, nosed Cd36, ours_v3 T39 (rerun for trajectories), nosed T36 / C39 / TT40, ours_v3 T36 / TT40.
+- Went wrong: the ttight-watch route run (T_tight 40,500 v2_extra) deadlocked at 143/144 at 14:51 PT. Its pool workers sit in futex
+  wait and it holds the shared CPU lock. My kill was denied by the permission classifier, so I asked the coordinator to kill
+  `pgrep -P 421640` and 421640. The probe pool needs a stall guard (watch_ttight.sh routes() has none, unlike watch_M_main.sh).
+- HOW TO RESUME: `systemctl --user status nosed-stairs-eval`; `cat eval/out/nosed_stairs_20261205/STATUS`; table.md. The unit restarts
+  with the same systemd-run line (`systemd-run --user --unit=nosed-stairs-eval -p Nice=10 /usr/bin/bash <repo>/eval/out/nosed_stairs_20261205/tools/run.sh`;
+  it skips finished parts). Next: when T39 + Cd36 nosed are in, report the stair section; then classify stair failures (tools/stairfail.py,
+  to write) and render one stair failure (depth inset, dressed, rails solid).
+
+### 2026-12-05 ~6:35 pm PT (02:35 UTC 12-06): depth student C_or scoring (HOW TO RESUME)
+- C_or = DAgger round from C_d, pair M_main 36,000, + 92 open-riser stair courses. Copied to ~/acp_students/C/C_or (student.pt sha 646ebb96,
+  onnx 9f63989e; pair sha matches ~/acp_robot_candidates/M_main_036000). acp2 checks.txt says CHECK FAILED: planner obs check has no pair
+  recording, and the deploy-core parity step crashed (kit_C lacks eval/data/apparatus/ours/route.json). ONNX parity PASS. Not a scoring blocker.
+- Desktop: eval/out/student_Cor/run.sh (cpu lock, one scope per job): ours_v3 Cor fixed/vary/pad (keep-traj all) -> stairfail -> APP_DONE;
+  routes Cor then Cd36 (C_d + 36,000; no earlier v2-plan run) on v2_161 v2_144 orig_ch161 orig_ch144 -> ALL_DONE. run2.sh: Cd36 ours_v3 fixed
+  again with keep-traj all (baseline kept 3 traj/part) -> RUN2_DONE. STATUS in that dir. Baseline apparatus: eval/out/student_Cd/app/C_d_robot_*.
+- acp2 CPU: /mnt/filesystem-g4/tracks/acp/eval/run_Cor_shadow.sh -> eval/open_riser_Cor_20261205/shadow_ours_v3_* (10 x 5 ep), ALL_DONE.
+  Then scp the shadow dirs and run eval/out/open_riser_student_20261205/tools/shadow_err.py (baseline shadow_err.txt there).
+- stair_quality (WIP, read-only) via eval/out/student_Cor/tools/sq_app.py (apparatus model, stair box window). On ours_v3 almost no walk is
+  "clean": edge<50 support >= 1 in nearly every walk (23.5 cm treads, 21 cm sole) -> use it comparatively only.
+- RESULTS (done 9:25 pm PT 12-05; nothing running): ours_v3 open risers C_or 48/47/42 = 137 vs C_d 120; stair/landing fails 2/0/0 vs 6/3/2.
+  C_d fixed re-run gave the same 41/50 with the same seeds (deterministic). ours_v3_nosed C_or 50/43/40 = 133 vs 129, but stair fails 0/4/2 = 6 vs 1/0/1 = 2.
+  Shadow (same walks): tracker-scan tread bias -0.6..+0.2 cm (C_d -1.6..-3.2), planner -0.7..-4.8 (C_d -7..-10), scan front shift -0.4..-2.3 (C_d -2.4..-4.8).
+  Routes C_or vs C_d+36k: v2 161 141 vs 145, v2 144 139 vs 139, orig 55 41/54 vs 45/54; paired 14 lost / 6 won (p 0.12), 7 of the
+  14 losses are nosed_stairs/real_stairs routes (closed risers). Files: eval/out/student_Cor/{table_app.md,table_nosed.md,shadow_err.txt,
+  table_routes.txt,paired_routes.txt,sq_summary.txt,stairfail_*}. Verdict: better on open risers, regression signal on closed-riser stairs.

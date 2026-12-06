@@ -31,7 +31,10 @@ def quat_mat(q):
                      [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
 
 
-SLOPE_FIXED = {"ours_v3": "ours_v2", "ours_s": "ours"}      # fixed course name -> its data folder
+SLOPE_FIXED = {"ours_v3": "ours_v2", "ours_s": "ours",          # fixed course name -> its data folder
+               # 2026-12-05 (user: the real apparatus has nosed stairs): ours_v3 + closed risers 2.5 cm behind every tread front
+               # (eval/out/nosed_stairs_20261205/tools/build_nosed.py); ours_v3 itself is unchanged (held-out course)
+               "ours_v3_nosed": "ours_v2_nosed"}
 
 
 class Apparatus:
@@ -46,7 +49,7 @@ class Apparatus:
         self.dir = data_dir() / SLOPE_FIXED.get(name, name)
         # APP_ROUTE picks another route file of the same apparatus (route_v2.json of ours, user 2026-12-01; eval/route_v2.py);
         # default route.json. A route file without the apparatus's other keys (raster, walls, beams, door) is not valid.
-        self.route_file = os.environ.get("APP_ROUTE", "route.json") if name in ("ours", "ours_v2", "ours_v3", "ours_s") else "route.json"
+        self.route_file = os.environ.get("APP_ROUTE", "route.json") if name in ("ours", "ours_v2", "ours_v3", "ours_s", "ours_v3_nosed") else "route.json"
         self.route = json.load(open(self.dir / self.route_file))
         z = np.load(self.dir / self.route["raster"])
         self.grid = np.asarray(z["grid"], np.float64)            # [ix, iy]

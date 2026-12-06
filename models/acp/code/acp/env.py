@@ -43,6 +43,10 @@ W = dict(track_base_pos=3.0, track_base_vel=1.0, track_joint_pos=2.5, track_join
          track_contact_pos_base=2.0, track_contact_pos_global=1.0, action_rate=-0.1, action_rate_2nd=-5e-2,
          joint_torque=-1e-5, torque_limits=-1e-3, dof_pos_limits=-10.0, dof_vel_limits=-1.0, contact_acc=-0.01)
 SIG_P, SIG_R, SIG_V, SIG_W, SIG_Q, SIG_QD, SIG_C = 0.5, 1.0, 1.0, 3.0, 2.0, 10.0, 1.0
+# planned-contact sigma (2026-12-05, user: "Missing by 1 cm or 10 cm scores about the same -- can we just fix this??"): the paper's
+# sigma_c = 1 m (ACP Table 3) makes track_planned_contact nearly flat (5 / 10 / 30 cm miss keep 99.75 / 99.0 / 91 %). ACP_SIG_PLANNED_C
+# sets it for that term only (default = SIG_C = 1.0 m, unchanged); 0.10 m -> a 5 / 10 / 20 cm miss keeps 78 / 37 / 2 %.
+SIG_PC = float(os.environ.get("ACP_SIG_PLANNED_C", str(SIG_C)))
 GOAL_R = 0.3                      # goal scaling radius, reference-following (Table S4)
 LOOKAHEAD = (25, 75)              # 0.5-1.5 s
 CSI_INIT, CSI_STEP, CSI_DONE, CSI_MAX = 0.9, 0.05, 0.99, 0.99
@@ -907,7 +911,7 @@ class AcpEnv:
             "contact_acc": acc.clamp(max=1e4),
         }
         mb = self.plan_m.float()                                      # Table 3 track_planned_contact (stage 2: weight 1.5 eta_rew)
-        t["track_planned_contact"] = torch.exp(-(mb * ((pts - self.plan_w) ** 2).sum(-1)).sum(-1) / (SIG_C**2 * mb.sum(-1).clamp(min=1.0)))
+        t["track_planned_contact"] = torch.exp(-(mb * ((pts - self.plan_w) ** 2).sum(-1)).sum(-1) / (SIG_PC**2 * mb.sum(-1).clamp(min=1.0)))
         wts = self.weights()
         r = DT * sum(wts[k] * x for k, x in t.items())
         term_pos, term_rot = (e_pos > TERM_POS) & ~bad, (th > TERM_ROT) & ~bad
