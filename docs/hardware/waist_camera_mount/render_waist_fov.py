@@ -2,6 +2,7 @@
 and the clearance of the camera and mount to the arms and legs over waist turns and leg lifts.
 
     X2_ASSETS=<dir with mjcf/ and urdf/> MUJOCO_GL=egl python render_waist_fov.py     # writes waist_fov_view.png
+    WM_V2=1 ...                                                                         # the v2 mount: waist_fov_view_v2.png
 
 Orange = the printed mount, black = the D435i, translucent blue = the depth camera's view (87 x 58 deg, to the floor, cut at 3 m),
 red = the optical axis, yellow = the 1.6 x 1.0 m map ACP's planner reads, green = the tracker's 0.8 x 0.6 m map."""
@@ -12,7 +13,8 @@ import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 A = os.environ.get("X2_ASSETS", "assets/robot")
-S = json.load(open(os.path.join(HERE, "waist_mount_summary.json")))
+V2 = os.environ.get("WM_V2") == "1"                                         # v2 mount (2026-12-05): body + two jaws
+S = json.load(open(os.path.join(HERE, "waist_mount_summary_v2.json" if V2 else "waist_mount_summary.json")))
 PITCH = S["pitch_deg"]; O = np.array(S["depth_origin_waist_yaw_mm"]) / 1000; BC = np.array(S["camera_back_centre_mm"]) / 1000
 t = math.radians(PITCH); a = np.array([math.cos(t), 0, -math.sin(t)]); u = np.array([math.sin(t), 0, math.cos(t)]); ey = np.array([0.0, 1, 0])
 HF, VF, FAR = 87.0, 58.0, 3.0
@@ -20,8 +22,12 @@ HF, VF, FAR = 87.0, 58.0, 3.0
 spec = mujoco.MjSpec.from_file(os.path.join(A, "mjcf", "x2_ultra.xml")); spec.meshdir = os.path.join(A, "urdf", "x2_ultra", "meshes")
 spec.visual.global_.offwidth = 1400; spec.visual.global_.offheight = 1000
 pb = spec.body("waist_yaw_link")
-spec.add_mesh(name="pmount", file=os.path.join(HERE, "waist_mount_robot_frame.stl"), scale=[0.001] * 3)
-pb.add_geom(name="pmount", type=mujoco.mjtGeom.mjGEOM_MESH, meshname="pmount", rgba=[0.95, 0.55, 0.15, 1], contype=0, conaffinity=0, group=2)
+# v2: one geom per printed part (a mesh geom collides as its convex hull: one hull over both jaws would span the ring's inside)
+MOUNT = ([("pmount", "waist_mount_body_v2_robot_frame.stl"), ("pmount_jl", "waist_mount_jaw_left_v2_robot_frame.stl"), ("pmount_jr", "waist_mount_jaw_right_v2_robot_frame.stl")]
+         if V2 else [("pmount", "waist_mount_robot_frame.stl")])
+for nm_, f_ in MOUNT:
+    spec.add_mesh(name=nm_, file=os.path.join(HERE, f_), scale=[0.001] * 3)
+    pb.add_geom(name=nm_, type=mujoco.mjtGeom.mjGEOM_MESH, meshname=nm_, rgba=[0.95, 0.55, 0.15, 1], contype=0, conaffinity=0, group=2)
 cc = BC + a * 0.0125
 Mb = np.stack([ey, a, -u], 1); q = np.zeros(4); mujoco.mju_mat2Quat(q, Mb.ravel())
 pb.add_geom(name="d435_body", type=mujoco.mjtGeom.mjGEOM_BOX, size=[0.045, 0.0125, 0.0125], pos=cc.tolist(), quat=q.tolist(), rgba=[0.12, 0.12, 0.13, 1],
@@ -98,7 +104,7 @@ p = d.xpos[m.body("pelvis").id]
 views = [("side", shot([p[0] + 0.55, p[1], 0.55], 2.5, 90, -6)), ("three-quarter front", shot([p[0] + 0.5, p[1], 0.4], 3.0, 135, -24)),
          ("from above", shot([p[0] + 0.55, p[1], 0.0], 3.4, 90, -89)), ("the mount and camera, close (slots stay open)", np.concatenate((shot(o + [0, 0, 0.02], 0.36, 180, 8, fov=False)[:, 250:950], shot(o + [-0.03, 0, 0.02], 0.36, 125, -25, fov=False)[:, 250:950]), 1))]
 # clearance: camera body and mount against arm and leg collision geoms, over waist yaw, leg lifts and arm swing
-mine = [m.geom("d435_body").id, m.geom("pmount").id]; fromto = np.zeros(6)
+mine = [m.geom("d435_body").id] + [m.geom(nm_).id for nm_, _ in MOUNT]; fromto = np.zeros(6)
 others = [g for g in range(m.ngeom) if m.geom_contype[g] and any(k in m.body(m.geom_bodyid[g]).name for k in ("hip", "knee", "shoulder", "elbow", "wrist", "hand", "pelvis"))]
 def setj(n, v): d.qpos[m.jnt_qposadr[m.joint(n).id]] = v
 worst = {}
@@ -128,4 +134,4 @@ down = math.degrees(math.asin(-(Rc @ np.array([0, 0, -1.0]))[2])); hu = o[2]
 up_txt = "pelvis upright (axis %.0f deg down): floor from %.2f m to %.2f m ahead" % (PITCH, hu / math.tan(math.radians(min(PITCH + VF / 2, 89.9))), hu / math.tan(math.radians(PITCH - VF / 2)))
 ax.text(0.0, 0.95, "Waist-ring camera (D435i depth), turns with the waist yaw\n\nmount: %.0f deg down; in this stance the\n  body leans back %.0f deg, so the axis is %.0f deg down\n%s\n\nlens %.2f m above the floor, %.0f x %.0f deg\nfloor seen from %.2f m to %.2f m ahead of the lens\nwidth on the floor: %.2f m at the near edge,\n  %.2f m where the axis meets the floor (%.2f m ahead)\n\nblue: field of view (cut at %.0f m)\nred: optical axis\nyellow: the 1.6 x 1.0 m map ACP's planner reads\n  (0.8 m ahead to 0.8 m behind the pelvis)\ngreen: the 0.8 x 0.6 m map the tracker reads\norange: printed mount (%.0f g PLA)\n\nnearest approach of camera / mount (sim):\n%s" % (
     PITCH, PITCH - down, down, up_txt, o[2], HF, VF, near_x - o[0], far_x - o[0], abs(corners[0][1] - corners[1][1]), 2 * th * np.linalg.norm(axis_end - o), axis_end[0] - o[0], FAR, S["mass_g_pla_100pct"], clr), va="top", fontsize=15, family="monospace")
-fig.tight_layout(); fig.savefig(os.path.join(HERE, "waist_fov_view.png"), dpi=70); print("wrote waist_fov_view.png")
+fig.tight_layout(); fig.savefig(os.path.join(HERE, "waist_fov_view_v2.png" if V2 else "waist_fov_view.png"), dpi=70); print("wrote", "waist_fov_view_v2.png" if V2 else "waist_fov_view.png")

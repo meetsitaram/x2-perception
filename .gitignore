@@ -25,3 +25,14 @@ acpd_out/
 third_party/agibot/x2_description/X2_URDF-v1.3.0/
 third_party/x2_robot_description/
 config/robot_env.env
+
+# 2026-12-05 (user): renders, frames and sim recordings that the code sync pulls from the nodes stay out of the repo
+renders_review/
+models/acp/renders_*/
+models/acp/sim_drive_*/
+models/acp/swing_plots_*/
+models/acp/goal_len_investigation/
+models/acp/straight4x4_baseline/
+models/acp/straight4x4_progress_*.png
+models/acp/**/sim_record_*.npz
+docs/findings/*.npz

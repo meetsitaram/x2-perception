@@ -1,10 +1,10 @@
 """Write the print files in three formats from build_waist_mount.py's print STLs (2026-11-27: a printer "unable to parse the file"):
 binary STL with a text header, centred on the bed origin, plain-text STL, and a core-spec 3MF. Each is read back.
-    PYTHONPATH=<trimesh> python export_print_formats.py"""
-import os, struct, zipfile
+    PYTHONPATH=<trimesh> python export_print_formats.py [PART ...]     # default: v1's body jaw; v2: body_v2 jaw_left_v2 jaw_right_v2"""
+import os, struct, sys, zipfile
 import numpy as np, trimesh
 HERE = os.path.dirname(os.path.abspath(__file__))
-for part in ("body", "jaw"):
+for part in (sys.argv[1:] or ("body", "jaw")):
     f = os.path.join(HERE, "waist_mount_%s_print" % part)
     m = trimesh.load(f + ".stl"); c = m.bounds.mean(0); m.apply_translation([-c[0], -c[1], -m.bounds[0][2]]); m.fix_normals(); m.merge_vertices()
     tri = m.triangles.astype("<f4"); rec = np.zeros(len(tri), dtype=np.dtype([("n", "<3f4"), ("v", "<9f4"), ("a", "<u2")]))

@@ -500,3 +500,44 @@ CPU only, ACPD_RENDER=ray). Model: robot bundle = C_d + pair M_main 36,000, robo
 - On the user's go: launch run_or.sh (above); then score C_or robot mode on ours_v3 fixed / vary / pad + 161/144 routes (one_job.sh pattern,
   desktop under the CPU lock or acp2 CPU with evalkit_openriser), compare stair/landing failures with C_d (6/3/2) and the shadow metrics.
 - Counterfactual pending on the desktop: nosed-stairs-eval queue job ours_v3_nosed:Cd36 = C_d's failures with closed risers.
+
+## Q_stairs phase 1: sigma test + control, garage-focused (2026-12-05 evening PT; user ~7:10 pm "only find out if the sigma value actually helps if we set to .1. nothing else in this first phase"; ~7:05 pm garage focus; GO ~7:55 pm "Keep garage mix")
+- Scope history (coordinator, same evening): full quality batch (support term, clean hindsight, face terms, flat-only anchor) -> garage focus -> SIGMA ONLY
+  (+ logging) with a sigma 1.0 control -> HOLD -> GO. Nothing of the dropped batch was built except the logging; X2_EXCLUDE_PAIRS=hip unchanged.
+- Arms (acp2, one GPU job at a time, chain): smoke 20 it (runs/Q_smoke_1gpu, test flags) -> TEST runs/Q_s010_1gpu (ACP_SIG_PLANNED_C=0.10) ->
+  CONTROL runs/Q_s100_1gpu (sigma 1.0); each from M_main_1gpu ckpt_039000, 1,500 it (-> 40,500), exports every 500 (HANDOVER_TIMEOUT 7200).
+- Flags: flags_M_main_v3.env unchanged (anchor 23,000 at 0.1 everywhere, CLEAN_HINDSIGHT off, APPROACH_W as main) + one block:
+  ACP_GOAL_FAM_SPLIT=ext_captured_stairs:garage:ext_garage_stairs (the 54 garage tiles, wall + rails-only, all kinds: up / down / up-turn-down /
+  turn-in-place / near-side starts, become their own family; goal FILE unchanged so its audits stay valid; empty levels 4 / 9 of the garage family
+  and 7 of the home remainder take the nearest level's routes), ACP_GOAL_FAM_W = main families at 1 (apparatus 4) + ext_garage_stairs 200 ->
+  garage 86.6 % of goal envs, ACP_FH_LOG=1, [test only] ACP_SIG_PLANNED_C=0.10. Data cfg = main's v3c cfg byte-identical.
+- Code dev/q_stairs/code (tree 1f93d82c9aa1ebeb) = M_main_1gpu/code + acp/fh_log.py (touchdown miss |sole point - planner target| at contact onset,
+  planner-marked feet, per family mean / p90 / 3d / target share; sole support share at touchdown, 9 x 6 grid on the 22 x 13 cm foot box, ground
+  = zones' bilinear raster + boxes, unsupported > 2.5 cm below; edge = support < 0.8; metrics fh/*), env.py SIG_PC + FH hook, data.py
+  split_family / fill_levels, train.py fh metrics, ops/export_pair.sh hand-over timeout ${HANDOVER_TIMEOUT:-3600}. All default off.
+  Tests acp/qstairs_test.py 21/21 PASS on acp2 (dev/q_stairs/tests.log, TESTS_OK). Reward-hacking table: eval/out/q_stairs_20261205/reward_hack_table.txt
+  (sigma 0.10 cuts the stand-at-stair-foot pay of track_planned_contact 1.43 -> 0.02 /s; climbing keeps move2goal ~40 /s; rule met).
+- Scripts (dev/q_stairs/): launch_Q.sh (ARM=test|control|smoke, refuses unless TESTS_OK, GATE_OK, GPU free, code tree, ckpt it 39000, main cfg
+  unchanged), pre_gate_Q.sh (realism gate on CPU -> GATE_OK), auto_Q.sh (waits GATE_OK, then chain_Q.sh), chain_Q.sh (status chain.status; last
+  line DONE / FAILED), smoke_check.py (SMOKE_OK: >= 15 rows, finite core metrics, fh rows, iter_s <= 12.5 s, garage share of episodes > 0.6),
+  stop_watch.py (tmux <S>_watch: gs100 stride_p50 < 0.20 m in a 100-it window, traceback, non-finite core metrics -> kill train, STOPPED_BY_WATCHER).
+- Scoring (desktop): eval/out/q_stairs_20261205/tools/score_q.sh (MODELS="B39 S010_<it> S100_<it>": fetches pairs from acp2 eval/pair_Q_s0x0_1gpu_<it>,
+  10 garage routes x 5 seeds via captured_stairs probe_cap.py, stair_quality.py -> sq_<m>.json/txt, table_q.py -> table.md with all / utd / up /
+  down rows), render_q.sh (3 fixed walks per model: cap_garage_utd, cap_garage_down, cap_garage_down_y30, caption + sidecar = the walk's
+  stair_quality line; teacher = depth inset only, no ACP overlay). Baseline B39 started 2026-12-06 ~02:54 UTC (unit q-stairs-score-b39, waits on the shared CPU lock).
+- Log: 02:53 UTC gate pre-run + load test (garage 56 routes at every level, 86.6 % of goal envs; home 0.4 %, apparatus 3.5 %, rest 9.5 %);
+  03:41 chain start; 04:00:09 smoke OK (iter 8.64 s vs 10.17 main; garage 86.4 % of episodes; td miss garage 15.7 cm mean / 43 cm p90; finite);
+  04:00:46 UTC (8:00 pm PT) TEST Q_s010_1gpu launched (tmux Qs010_train / _export / _watch). Baseline B39 scored (table.md: descents 0/15 clean).
+- Went wrong: (1) the SIG_PC patch existed only in the stale tracks/acp/code tree, not in the main run's code snapshot -> re-applied in
+  dev/q_stairs/code; (2) score_q.sh used watch_common's cpu_lock without W set (set -u) -> fixed; (3) the first scoring unit used a relative path.
+
+## HOW TO RESUME (Q_stairs, 2026-12-06 04:10 UTC)
+- Running on acp2: tmux Q_chain (chain_Q.sh: test, then control automatically; status dev/q_stairs/chain.status, last line DONE or FAILED <why>),
+  Qs010_train / Qs010_export / Qs010_watch (stop_watch.py + gs100_watch.py). Expected: test 40,500 at ~08:00 UTC (midnight PT), control
+  launches right after (~20 min start-up), ends ~12:30 UTC (4:30 am PT). Exports: eval/pair_Q_s0x0_1gpu_<it>.
+- Running on the desktop: unit q-stairs-watch (eval/out/q_stairs_20261205/tools/watch_q.sh): every 20 min scores new pairs (table.md) and
+  renders 3 fixed walks per model (renders/, sheet png + sidecar txt with the metric line). ALL_SCORED when all 7 models are done.
+- Next checks: chain.status / Qs010 progress.log (STOPPED_BY_WATCHER = stride < 0.20 m, traceback or NaN); table.md rows S010_* vs S100_*
+  (descent support, edge<75 / <50, clean) and fh/td_miss_mean_m/ext_garage_stairs in each run's metrics.jsonl; check every render sheet.
+- At the end: light check at 40,500 only: apparatus ours_v3 fixed / vary / pad 50 seeds (copy dev/t_tight/score_Ttight.sh with the Q pairs)
+  and the v2 route plans + 55 changed routes on their original plans (student_C39 watch tooling, teacher adapter). Not scripted yet.

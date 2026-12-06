@@ -1815,3 +1815,21 @@ nearest fair spot (any distance) or kept if none.
   with the same systemd-run line (`systemd-run --user --unit=nosed-stairs-eval -p Nice=10 /usr/bin/bash <repo>/eval/out/nosed_stairs_20261205/tools/run.sh`;
   it skips finished parts). Next: when T39 + Cd36 nosed are in, report the stair section; then classify stair failures (tools/stairfail.py,
   to write) and render one stair failure (depth inset, dressed, rails solid).
+
+### 2026-12-05 ~6:35 pm PT (02:35 UTC 12-06): depth student C_or scoring (HOW TO RESUME)
+- C_or = DAgger round from C_d, pair M_main 36,000, + 92 open-riser stair courses. Copied to ~/acp_students/C/C_or (student.pt sha 646ebb96,
+  onnx 9f63989e; pair sha matches ~/acp_robot_candidates/M_main_036000). acp2 checks.txt says CHECK FAILED: planner obs check has no pair
+  recording, and the deploy-core parity step crashed (kit_C lacks eval/data/apparatus/ours/route.json). ONNX parity PASS. Not a scoring blocker.
+- Desktop: eval/out/student_Cor/run.sh (cpu lock, one scope per job): ours_v3 Cor fixed/vary/pad (keep-traj all) -> stairfail -> APP_DONE;
+  routes Cor then Cd36 (C_d + 36,000; no earlier v2-plan run) on v2_161 v2_144 orig_ch161 orig_ch144 -> ALL_DONE. run2.sh: Cd36 ours_v3 fixed
+  again with keep-traj all (baseline kept 3 traj/part) -> RUN2_DONE. STATUS in that dir. Baseline apparatus: eval/out/student_Cd/app/C_d_robot_*.
+- acp2 CPU: /mnt/filesystem-g4/tracks/acp/eval/run_Cor_shadow.sh -> eval/open_riser_Cor_20261205/shadow_ours_v3_* (10 x 5 ep), ALL_DONE.
+  Then scp the shadow dirs and run eval/out/open_riser_student_20261205/tools/shadow_err.py (baseline shadow_err.txt there).
+- stair_quality (WIP, read-only) via eval/out/student_Cor/tools/sq_app.py (apparatus model, stair box window). On ours_v3 almost no walk is
+  "clean": edge<50 support >= 1 in nearly every walk (23.5 cm treads, 21 cm sole) -> use it comparatively only.
+- RESULTS (done 9:25 pm PT 12-05; nothing running): ours_v3 open risers C_or 48/47/42 = 137 vs C_d 120; stair/landing fails 2/0/0 vs 6/3/2.
+  C_d fixed re-run gave the same 41/50 with the same seeds (deterministic). ours_v3_nosed C_or 50/43/40 = 133 vs 129, but stair fails 0/4/2 = 6 vs 1/0/1 = 2.
+  Shadow (same walks): tracker-scan tread bias -0.6..+0.2 cm (C_d -1.6..-3.2), planner -0.7..-4.8 (C_d -7..-10), scan front shift -0.4..-2.3 (C_d -2.4..-4.8).
+  Routes C_or vs C_d+36k: v2 161 141 vs 145, v2 144 139 vs 139, orig 55 41/54 vs 45/54; paired 14 lost / 6 won (p 0.12), 7 of the
+  14 losses are nosed_stairs/real_stairs routes (closed risers). Files: eval/out/student_Cor/{table_app.md,table_nosed.md,shadow_err.txt,
+  table_routes.txt,paired_routes.txt,sq_summary.txt,stairfail_*}. Verdict: better on open risers, regression signal on closed-riser stairs.

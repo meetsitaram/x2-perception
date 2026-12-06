@@ -17,7 +17,8 @@ import mujoco
 
 HERE = os.path.dirname(os.path.abspath(__file__)); A = os.environ.get("X2_ASSETS") or next(p for p in (os.path.join(HERE, "..", "..", "..", "third_party", "x2_robot_description"),   # config/x2p_paths.py order
      os.path.expanduser("~/Projects/gwbc-x2/gear_sonic/data/assets/robot_description")) if os.path.exists(os.path.join(p, "mjcf", "x2_ultra.xml")) or "gwbc-x2" in p)
-S = json.load(open(os.path.join(HERE, "waist_mount_summary.json")))
+V2 = os.environ.get("WM_V2") == "1"                                         # v2 mount (2026-12-05): body + two jaws on 4 screws
+S = json.load(open(os.path.join(HERE, "waist_mount_summary_v2.json" if V2 else "waist_mount_summary.json")))
 src = open(os.path.join(HERE, "..", "chest_camera_mount", "build_mount.py")).read()
 ns = {"np": np}; exec(src[src.index("def stand(m, d):"):src.index("def body_points")], ns); stand = ns["stand"]
 a = np.array(S["camera_axis"]); t = math.radians(S["pitch_deg"]); u = np.array([math.sin(t), 0, math.cos(t)])
@@ -26,7 +27,9 @@ bc = np.array(S["camera_back_centre_mm"]) / 1000
 spec = mujoco.MjSpec.from_file(os.path.join(A, "mjcf", "x2_ultra.xml")); spec.meshdir = os.path.join(A, "urdf", "x2_ultra", "meshes")
 wb = spec.body("waist_yaw_link")
 parts = {}
-for nm, f in (("mount_body", "waist_mount_body_robot_frame.stl"), ("mount_jaw", "waist_mount_jaw_robot_frame.stl"), ("camera", "d435_envelope_robot_frame.stl")):
+MESHES = ((("mount_body", "waist_mount_body_v2_robot_frame.stl"), ("mount_jaw", "waist_mount_jaw_left_v2_robot_frame.stl"), ("mount_jaw2", "waist_mount_jaw_right_v2_robot_frame.stl"))
+          if V2 else (("mount_body", "waist_mount_body_robot_frame.stl"), ("mount_jaw", "waist_mount_jaw_robot_frame.stl"))) + (("camera", "d435_envelope_robot_frame.stl"),)
+for nm, f in MESHES:
     spec.add_mesh(name=nm, file=os.path.join(HERE, f), scale=[0.001] * 3)
     wb.add_geom(name=nm, type=mujoco.mjtGeom.mjGEOM_MESH, meshname=nm, group=5, contype=0, conaffinity=0)
 R_ = np.stack([np.array([0, 1.0, 0]), u, a], 1)                                # box axes: y (camera length), u (height), a (depth)
@@ -42,7 +45,7 @@ for s, end in ((1, "left"), (-1, "right")):
     c = bc - a * 0.015 + np.array([0, s * (0.045 + 0.006), 0])
     wb.add_geom(name="ra_cable_" + end, type=mujoco.mjtGeom.mjGEOM_BOX, size=[0.006, 0.006, 0.015], pos=c.tolist(), quat=q_.tolist(), group=5, contype=0, conaffinity=0)
 m = spec.compile(); d = mujoco.MjData(m)
-mine = [m.geom(n).id for n in ("mount_body", "mount_jaw", "camera", "usb_plug_left", "usb_bend_left", "usb_plug_right", "usb_bend_right",
+mine = [m.geom(n).id for n in ("mount_body", "mount_jaw") + (("mount_jaw2",) if V2 else ()) + ("camera", "usb_plug_left", "usb_bend_left", "usb_plug_right", "usb_bend_right",
                                "ra_plug_left", "ra_cable_left", "ra_plug_right", "ra_cable_right")]
 limbs = [g for g in range(m.ngeom) if g not in mine and any(k in m.body(m.geom_bodyid[g]).name for k in ("hip", "knee", "ankle", "shoulder", "elbow", "wrist", "hand"))
          and m.geom_group[g] in (0, 1, 2, 3)]
@@ -65,13 +68,18 @@ def driver(head, axis, label, skip):
             if dist >= 0 and gid[0] not in skip and dist < best[0]:
                 best = (dist, m.geom(gid[0]).name or m.body(m.geom_bodyid[gid[0]]).name)
     return dict(screw=label, clear_mm=None if not np.isfinite(best[0]) else round(1000 * best[0], 1), first_hit=best[1])
-skipm = set(mine[:2])
+skipm = set(mine[:3] if V2 else mine[:2])
 acc = []
 for i, p in enumerate(S["screw_holes_on_seat_mm"]):
     head = (np.array(p) - a * S["seat_floor_mm"]) / 1000                       # under-head face, the driver goes back along -a
     acc.append(driver(head - a * 0.0005, -a, "camera screw %d (from behind the seat)" % (i + 1), skipm))
-c = S["clamp_screw"]; yb = S["flank_y_mm"]
-acc.append(driver(np.array([c["x"], -yb - c["gap"] - c["under_head"] - 0.5, c["z"]]) / 1000, [0, -1, 0], "clamp screw (from the robot's right)", skipm))
+if V2:
+    for k, sc in enumerate(S["jaw_screws"]):
+        out_ = -np.array(sc["axis_into_body"])
+        acc.append(driver((np.array(sc["head_seat_point"]) + out_ * 0.5) / 1000, out_, "jaw screw %d (%s jaw, from the side)" % (k + 1, sc["side"]), skipm))
+else:
+  c = S["clamp_screw"]; yb = S["flank_y_mm"]
+  acc.append(driver(np.array([c["x"], -yb - c["gap"] - c["under_head"] - 0.5, c["z"]]) / 1000, [0, -1, 0], "clamp screw (from the robot's right)", skipm))
 
 # 2-3. motions
 res = {g: (np.inf, None) for g in mine}; hitn = {g: 0 for g in mine}
@@ -97,4 +105,4 @@ for f in sys.argv[1:]:
                 hitn[g] += hit
 out = dict(screw_access=acc, frames=nf, share_of_frames_touching={m.geom(g).name: round(hitn[g] / max(nf, 1), 4) for g in mine}, min_clearance_mm={m.geom(g).name: (round(1000 * v[0], 1), v[1]) for g, v in res.items()},
            closest_limbs={"%s - %s" % k: round(1000 * v, 1) for k, v in sorted(per_limb.items(), key=lambda e: e[1])[:12]})
-print(json.dumps(out, indent=1)); json.dump(out, open(os.path.join(HERE, "eval_fit.json"), "w"), indent=1)
+print(json.dumps(out, indent=1)); json.dump(out, open(os.path.join(HERE, "eval_fit_v2.json" if V2 else "eval_fit.json"), "w"), indent=1)

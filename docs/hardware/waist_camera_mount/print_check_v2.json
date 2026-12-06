@@ -1,0 +1,178 @@
+{
+ "parts": {
+  "body": {
+   "watertight": true,
+   "volume_cm3": 23.62,
+   "size_mm": [
+    35.6,
+    66.0,
+    26.0
+   ],
+   "wall_p1_mm": 1.89,
+   "wall_share_under_1p6": 0.0005,
+   "wall_share_under_2p0": 0.0017,
+   "thin_points_sample": [
+    [
+     -1.5,
+     -29.2,
+     1.6
+    ],
+    [
+     -3.3,
+     -30.0,
+     2.0
+    ],
+    [
+     -3.0,
+     -30.2,
+     2.1
+    ]
+   ],
+   "overhang_cm2": 1.32,
+   "bed_cm2": 19.51,
+   "holes": [
+    {
+     "hole": "camera screw 1 (M3 clearance)",
+     "ligament_mm": 6.59,
+     "min": 2.4,
+     "thinnest_at": [
+      73.1,
+      -23.9,
+      36.8
+     ]
+    },
+    {
+     "hole": "camera screw 2 (M3 clearance)",
+     "ligament_mm": 2.88,
+     "min": 2.4,
+     "thinnest_at": [
+      74.8,
+      24.7,
+      37.6
+     ]
+    },
+    {
+     "hole": "insert 1 (left jaw)",
+     "ligament_mm": 3.28,
+     "min": 1.5,
+     "thinnest_at": [
+      59.1,
+      23.8,
+      38.0
+     ]
+    },
+    {
+     "hole": "insert 2 (left jaw)",
+     "ligament_mm": 1.65,
+     "min": 1.5,
+     "thinnest_at": [
+      74.4,
+      25.5,
+      41.2
+     ]
+    },
+    {
+     "hole": "insert 3 (right jaw)",
+     "ligament_mm": 3.28,
+     "min": 1.5,
+     "thinnest_at": [
+      59.1,
+      -23.8,
+      38.0
+     ]
+    },
+    {
+     "hole": "insert 4 (right jaw)",
+     "ligament_mm": 1.96,
+     "min": 1.5,
+     "thinnest_at": [
+      74.5,
+      -25.6,
+      34.5
+     ]
+    }
+   ]
+  },
+  "jaw_left": {
+   "watertight": true,
+   "volume_cm3": 10.28,
+   "size_mm": [
+    26.0,
+    33.0,
+    18.8
+   ],
+   "wall_p1_mm": 1.03,
+   "wall_share_under_1p6": 0.0,
+   "wall_share_under_2p0": 0.0,
+   "thin_points_sample": [],
+   "overhang_cm2": 0.0,
+   "bed_cm2": 4.66,
+   "tooth_stress_to_layers_deg": 0.0,
+   "clamp_pull_to_layers_deg": 89.9,
+   "clamp_note": "the screw heads press the jaw onto the body: compression across the layers (no peel)",
+   "holes": [
+    {
+     "hole": "clearance 1 under the head (left jaw)",
+     "ligament_mm": 3.95,
+     "min": 2.4,
+     "thinnest_at": [
+      68.2,
+      30.6,
+      38.0
+     ]
+    },
+    {
+     "hole": "clearance 2 under the head (left jaw)",
+     "ligament_mm": 3.34,
+     "min": 2.4,
+     "thinnest_at": [
+      74.5,
+      33.4,
+      38.0
+     ]
+    }
+   ]
+  },
+  "jaw_right": {
+   "watertight": true,
+   "volume_cm3": 10.28,
+   "size_mm": [
+    26.0,
+    33.0,
+    18.8
+   ],
+   "wall_p1_mm": 1.16,
+   "wall_share_under_1p6": 0.0,
+   "wall_share_under_2p0": 0.0,
+   "thin_points_sample": [],
+   "overhang_cm2": 0.0,
+   "bed_cm2": 4.66,
+   "tooth_stress_to_layers_deg": 0.0,
+   "clamp_pull_to_layers_deg": 89.9,
+   "clamp_note": "the screw heads press the jaw onto the body: compression across the layers (no peel)",
+   "holes": [
+    {
+     "hole": "clearance 1 under the head (right jaw)",
+     "ligament_mm": 3.95,
+     "min": 2.4,
+     "thinnest_at": [
+      68.2,
+      -30.6,
+      38.0
+     ]
+    },
+    {
+     "hole": "clearance 2 under the head (right jaw)",
+     "ligament_mm": 3.34,
+     "min": 2.4,
+     "thinnest_at": [
+      74.5,
+      -33.4,
+      38.0
+     ]
+    }
+   ]
+  }
+ },
+ "fails": []
+}
