@@ -90,8 +90,13 @@ def build_map(scene):
         name = t_["course"].strip().replace("tp:", "").replace("apparatus:eval", "OUR APPARATUS").replace("apparatus:ours_v2", "APPARATUS (ours_v2)")
         dr.rectangle([px + 2, py + 2, px + 6 * len(name) + 6, py + 13], fill=(240, 240, 235)); dr.text((px + 4, py + 2), name, fill=(20, 20, 20))
     dr.text((int((-4 - x_lo) * PXM) + 4, int((y_hi - 4) * PXM) + 3), "start (flat)", fill=(20, 20, 20))
+    spawns = info.get("spawns", [])                     # named spawn points (make_scene.py: the captured stairs' feet, 2026-12-05)
+    for sp in spawns:
+        px, py = int((sp["x"] - x_lo) * PXM), int((y_hi - sp["y"]) * PXM)
+        dr.ellipse([px - 4, py - 4, px + 4, py + 4], fill=(15, 107, 92), outline=(255, 255, 255))
+        dr.text((px + 6, py - 6), sp["name"], fill=(15, 60, 52))
     buf = io.BytesIO(); im.save(buf, "PNG")
-    return buf.getvalue(), dict(x_lo=x_lo, y_hi=y_hi, pxm=PXM, w=W, h=H, scene=scene)
+    return buf.getvalue(), dict(x_lo=x_lo, y_hi=y_hi, pxm=PXM, w=W, h=H, scene=scene, spawns=spawns)
 
 
 PAGE = """<!doctype html><meta charset=utf8><title>X2 sim: place the robot</title>
@@ -105,7 +110,8 @@ button{font:inherit;padding:6px 12px;margin:2px 6px 2px 0}#go{font-weight:700;pa
 <div class=stage>
  <img id=view src="http://localhost:8768/stream" alt="The simulator's picture appears here while the sim runs">
  <div class=inset id=inset>
-  <div class=small><b>1.</b> Click the map (drag = facing). <b>2.</b> <button id=go disabled>Place the robot here</button> <button id=big type=button>Bigger map</button></div>
+  <div class=small><b>1.</b> Click the map (drag = facing). <b>2.</b> <button id=go disabled>Place the robot here</button> <button id=big type=button>Bigger map</button>
+  <select id=preset><option value="">Named spot...</option></select></div>
   <canvas id=cv></canvas>
   <div class=small id=sel>No spot chosen yet: click the map first.</div><div class=small id=msg></div>
  </div>
@@ -137,7 +143,9 @@ function camq(q){fetch('http://localhost:8768/cam?'+q).catch(()=>{});}
 // stays blank for good, so it is asked for again whenever it has no picture (2026-11-28: the user's view went blank)
 const vw=document.getElementById('view');function review(){vw.src='http://localhost:8768/stream?t='+Date.now();}
 vw.onerror=()=>setTimeout(review,1000);setInterval(()=>{if(vw.naturalWidth===0)review();},3000);  // not !vw.complete: a live motion-JPEG <img> never completes, so that reloaded the stream every 3 s (black flicker, 2026-11-29)
-fetch('/meta').then(r=>r.json()).then(m=>{M=m;document.getElementById('sc').textContent=m.scene;cv.width=m.w;cv.height=m.h;img.onload=draw;img.src='/map.png?v='+m.w+'x'+m.h+'_'+Date.now();});
+const ps=document.getElementById('preset');
+ps.onchange=()=>{const s=(M.spawns||[])[+ps.value];if(!s)return;pt=[s.x,s.y];yaw=s.yaw_deg*Math.PI/180;document.getElementById('msg').textContent=s.name+' ('+s.tile+')';upd();};
+fetch('/meta').then(r=>r.json()).then(m=>{M=m;(m.spawns||[]).forEach((s,i)=>{const o=document.createElement('option');o.value=i;o.textContent=s.name;ps.appendChild(o);});document.getElementById('sc').textContent=m.scene;cv.width=m.w;cv.height=m.h;img.onload=draw;img.src='/map.png?v='+m.w+'x'+m.h+'_'+Date.now();});
 setInterval(()=>fetch('http://localhost:8768/state').then(r=>r.text()).then(t=>{const p=t.split('|');document.getElementById('state').textContent='Robot state: '+p[0]+(p[1]?'  ('+p[1]+')':'');}).catch(()=>{document.getElementById('state').textContent='Simulator picture not available (is the sim running?)';}),1000);
 setInterval(()=>fetch('/pose').then(r=>r.json()).then(p=>{pose=p.x===undefined?null:p;draw();}).catch(()=>{}),1000);
 </script>"""
