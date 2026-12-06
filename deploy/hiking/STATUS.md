@@ -1,5 +1,17 @@
 # Hiking deploy — status / how to resume (2026-11-15, afternoon)
 
+## 2026-12-05 evening (PT): why the gamepad sim stumbles on the garage stair (docs/FINDINGS.md, same date; eval/out/pad_replay_20261205/)
+- Cause 1, the sim model: the bridge scene keeps the pelvis - hip_roll_link hull contact the eval excludes (real parts never touch,
+  user test 2026-11-12). In the eval harness the user's straight-climb sticks give 1.00 steps per tread, 0 re-steps for every model;
+  with that contact on, the teacher gets 1.31-1.50 steps per tread, 3-4 re-steps, lateral p95 0.27-0.30 m/s (trail 172539: 1.12, 2,
+  0.51). Fix prepared, not applied (live sim is the user's): scenes/park_all/scene.xml.hipfix (+2 excludes); swap at the next
+  restart: mv scene.xml scene.xml.orig_hip && mv scene.xml.hipfix scene.xml, then re-drive the garage.
+- Cause 2, pad goals on stairs: the eval's pad driver fails the up-turn-down route 0/5 for every model (falls descending after the top
+  turn) where the waypoint goal passes 5/5; the user's turn-stick pushes while climbing degrade even the teacher. Training's pad routes
+  never put turns at landings / top edges (mismatch list in FINDINGS). Until a model trains them: on stairs drive straight, turn only on
+  the landing / top with the forward stick released, and release forward early before the top (pad.py ramps keep walking ~1 s).
+- Tool: eval/tools/stair_quality.py (eval trajectories and trails; thresholds docs/EVAL.md). Replay harness: eval/out/pad_replay_20261205/tools/replay.py.
+
 Work lives in the worktree `.claude/worktrees/funny-edison-4f12a2` (user: "lets work here"), uncommitted. The main checkout
 still holds the morning's copies of hiking_deploy/ and tests/ (superseded; the model in its deploy/hiking/models is symlinked here).
 
@@ -183,3 +195,4 @@ frame). Also `flat` and any course name (hik_<type>_L<row>, ext_*, apparatus:eva
 - Tools: `tools/compare_mount.py` (plane + rows; fixed an 80 GB full SVD that froze the desktop: run capped, ulimit -v 6 GB),
   `tools/calib_legs.py`.
 - Next: check how the bracket sits; shim or reprint ~8 deg shallower and fix the roll; re-run calib_legs (1 min, robot still).
+- 2026-12-05 ~5:17 pm PT: sim camera on the GPU (25 Hz); viewer: R1 + right stick sets a camera angle that the chase keeps; walls between camera and robot fade (mirror_view.py). Sim restarted with C39 + 39,000 at garage_wall_foot.

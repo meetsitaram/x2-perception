@@ -303,3 +303,200 @@ Run B stopped 12:30 UTC (user). acp2 now carries two jobs of ours: CPU apparatus
 - acp2: no student job, no student tmux; STUDENT_DONE written; the coordinator's after_student_restart.sh owns the GPU now.
 - Open: deploy-sim ROS dry run of the bundle (bash dry_run/run_dry_run.sh once the idle x2hiking stack is stopped by its owner);
   apparatus gap = tracker-scan memory of the student (see FINDINGS). Nothing committed (student uncommitted until proven on the robot).
+
+## Tight-spot routes (nosed first riser, twin-corner wedges), 2026-12-05 ~06:10 PT (14:10 UTC). Phase: build + failure-rate check. NO training started.
+User (via coordinator): short routes at the two tight spots, measure M_main 39,000 first (~50 routes per spot, needs ~10-15 %+), then a one-off
+high-concentration test (T_tight) only if the rate is decent. Files: `eval/out/tight_spots_20261205/` (tools/, build/, meas/; git-ignored output).
+- Built (tools/build_tight.py, seed 20261205, training tiles only, held-out checks vs eval plans / official apparatus routes): 3,087 routes.
+  ext_tight_nose 1,200 (30 nosed tiles x 40: up 608 incl. 153 turned-away starts, down 592), ext_tight_corner 1,124 (wedges / wedge_field,
+  318 pockets: through / beside / turn 90-180 deg), apparatus pocket routes 763 (ext_app_nist 486, ext_app_ours 277, info.kind tight_corner_*).
+  Pocket test tools/pocket.py: rise > 10 cm within 16 cm on >= 2 sides (16 rays, distinct minima); on the fixed-2013 rec it counts 33
+  two-sided foot targets in the last 3.5 s (eval monitor counted 30). Median est. walk 9-13 s.
+- Failure rate at 39,000 (teacher, perfect maps, desktop CPU, nominal; meas/M_main_039000/summary.txt):
+  nose 10 / 110 = 9 %: ascents 10 / 84 = 12 % (OPEN-side, no rail: 6 / 11 = 55 %; with rails / walls 4 / 73 = 5 %), descents 0 / 26.
+  Falls are on the first treads (end xy between the riser approach point and the tread-2/3 stop). Training has only 6 of 30 nosed tiles open.
+  corner 2 / 40 = 5 %: wedge tiles 0 / 30; NIST-layout training apparatus 2 / 10 (1 fall, 1 stall, both before the pocket waypoint: maybe
+  route artefacts); the old "ours" apparatus not measurable (eval slope gate refuses ours / ours_s; not overridden).
+  Apparatus routes score "went round a 4x4" (harness rule for the official beams) though all waypoints are reached: counted as success.
+- Decision (user rule "far lower -> stop and report"): no T_tight run. Corner far below the bar; nose overall below, but open-side ascents fail
+  at 55 % -> proposal: a nose test on open-side nosed stairs (needs more open training tiles; training has 6 open of 30).
+- What went wrong: (1) run_meas first pointed at a relative path (unit exited 127); (2) apparatus routes refused by the slope gate on
+  ours_v2 / ours -> ran NIST routes on ours_v3 data name (geometry = the training NIST tile + slope tops; training route, not an eval route);
+  (3) harness needs every route section to have a waypoint (sections set to ["ramps"]); (4) summary double-counted the spot rows (fixed).
+### HOW TO RESUME (tight spots)
+Nothing running. Re-score another checkpoint: `CKPT=$HOME/acp_robot_candidates/<ckpt> systemd-run --user --collect -p MemoryMax=40G bash
+$REPO/eval/out/tight_spots_20261205/tools/run_meas.sh` (+ run_nose2.sh). For a T_tight test: merge build/tight_routes.json into a copy of the
+v3c goal file (new families ext_tight_nose / ext_tight_corner at level 0; add ext_tight_nose to ACP_PQ_STAIR_FAMS / ACP_DESC_FAMS like
+ext_nosed_stairs; apparatus routes stay in ext_app_* -> re-run audit_app_tiles.py for a new stamp), own flags file, realism gate, acp2.
+### T_tight DIAGNOSTIC (user go 2026-12-05 via coordinator: "confirm if it is a model problem or just a lack of enough training"). Plan as written 06:15 PT; BUILT + LAUNCHED: see "T_tight build and launch" below (two facts here were wrong: supports ARE in the scan raster; families need routes at all 10 levels).
+The previous agent stopped at its context limit; the build-and-launch phase goes to a fresh agent. Facts checked (2026-12-05 ~06:15 PT):
+- Nosed supports (rails, walls) are tile_walls boxes only, not in the scan or physics raster (L4_v2: 48 boxes, 8 outside the stair width;
+  raster rows at +-0.8 m are 0). So a RAIL-LESS copy = the same tile with those boxes removed from tile_walls in T_tight's own goal file.
+  No raster change. The objects audit keys on extended_v5 objects; the supports come from build_v3_stairs.py, so dropping them should
+  pass (check with the realism gate). A new tile_id ("..._open") would NOT pass: audit_objects looks the tile_id up in extended_v5's meta.
+- Plan: of the 24 supported nosed tiles, make ~12 open in T_tight (all their routes then rail-less, a diagnostic-only change); hold out
+  ~20 % of open and of railed tiles by TILE (no T_tight routes on them; measure there). Corner: apparatus pocket routes (ext_app_nist /
+  ext_app_ours, kind tight_corner_*, levels spread over the family's levels because envs are pinned to a level), plus wedge-tile routes
+  (ext_tight_corner, level 0); hold out ~20 % of wedge tiles and the pockets of one apparatus half. New families need ext_tight_nose added to
+  ACP_PQ_STAIR_FAMS / ACP_DESC_FAMS (as ext_nosed_stairs). Re-run audit_app_tiles.py for a new app stamp (app tile content changes).
+  Mix: other families at half their main weights (app 4, rs 1, captured 1, others 1) + ext_tight_nose 30 + ext_tight_corner ~15 and the app
+  pocket routes ~70 % of app picks -> ~65 % of goal envs (= ~33 % of all envs with goal-share 0.5; state both).
+- Measure at 39,000 / 500 / 1,000 / 1,500: trained tight routes, held-out tiles (meas tools here: run_meas.sh with CKPT), eval
+  nosed_stairs_L4_v2_r6 x5 (persistent_failures tools/fr.sh pattern), ours_v3 150 trials with recs + pocket.py counts, 300-route eval at the end.
+
+## T_tight build and launch (2026-12-05, 06:20-07:xx PT; fresh agent). Files: eval/out/tight_spots_20261205/ttight/ (tools/, build/, meas/, logs/)
+- Data (tools/build_ttight.py -> build/, staged under NEW names only; main run's files untouched; STAGED_SHA256.txt):
+  goal_tiles_v5zb_app_rs_v3c_ttight.json (sha a1083f35), scan hmap_ext_v5zb_app_v3b_ttight_40mm.npz (42a7ea08), cfg ft_s3_df_v5zb_app_rs_v3c_ttight.json
+  (= v3c cfg, only goal_tiles / hmap / note differ), app stamp (0 hf faces / tiles / dropped / waypoints in box), objaudit cache (no drops).
+  - Held out by tile (no route of ANY family on them): nosed L1_v1 R, L3_v0 W, L5_v2 W, L6_v1 R, L8_v0 W, L7_v1 O; wedge_field L1_v0, L3_v1, L4_v2,
+    L5_v0, L7_v1, L8_v0, L9_v1 (ext_wedges has one tile per level: none held out). NIST apparatus pockets with x_local >= 4.8 m held out (9 of 18);
+    the trained half holds the eval's B2 corner (4.03, 0.47). The main run's own apparatus routes stay (they cross both halves).
+  - Made rail-less (12 of 24 supported): R L0_v0 L2_v0 L4_v2 L5_v0 L7_v0 L9_v2, W L1_v0 L2_v2 L4_v1 L6_v0 L8_v2 L9_v1 -> 17 trained rail-less tiles,
+    7 trained railed. FACT FIX: the supports ARE in the scan raster (1.4-2.3 m at the support boxes; phys raster 0 there), so the 12 tiles'
+    8 x 8 m scan windows were reset to the pre-support v3 scan (7,122 cells) AND the support boxes removed from tile_walls (map = physics).
+    Object audit for those tiles against the open extended_v5 stairs (tools/objaudit_t.py), else unchanged.
+  - Routes: ext_tight_nose 960, ext_tight_corner 938 (dealt round-robin over levels 0-9: FACT FIX, acp.data asserts a route per family and
+    level 0-9); apparatus pocket routes nist 378 / ours 381 entries over levels 0-9 = 68-72 % of turn-repeat-weighted draws per level.
+- Mix (ACP_GOAL_FAM_W): others at half the main weights (base 1, app 4, rs 1, captured 1) + ext_tight_nose 30 + ext_tight_corner 15:
+  tight spots = 66.6 % of goal envs (nose 2,366 + corner 1,185 + 70 % of 632 apparatus of 6,000) = 33.3 % of all 12,000 envs.
+  ACP_PQ_STAIR_FAMS / ACP_DESC_FAMS + ext_tight_nose. Reward, anchor, limits, ACP_CLEAN_HINDSIGHT (off), code (tree 931342c173d0c1fa) = main run.
+- Measurement (tools/sample_t.py plan, run_meas_t.sh, summ_t.py; same courses + seeds every checkpoint; desktop CPU, teacher, perfect maps):
+  NTO trained rail-less nose ascents 90 (17 tiles) | NHO held-out rail-less 90 (6) | NHR held-out railed 90 (5) | CTW / CHW wedge corners 40 / 40 |
+  CTA / CHA NIST pocket routes 80 / 80 on ours_v3 | (c) eval nosed_stairs_L4_v2 r6 x 5 | (d) acp2 evalkit_C/score_Ttight.sh: ours_v3 fixed/vary/pad
+  50 seeds each with adapter acp_planlog (pass-through log of planner foot targets + map) -> pocket_count.py | (e) 300 routes (v2 plans) at the end.
+- BASELINE 39,000 (meas/M_main_039000/summary.txt): NTO 16/90 fail (18 %; 7 falls, 8 left the course), NHO 14/90 (16 %; 7 falls), NHR 4/90 (4 %),
+  CTW 1/40, CHW 1/40, CTA 33/80 (41 %: 26 stalls, 7 falls), CHA 40/79 (51 %: 36 stalls, 4 falls), (c) 0/5. (d) table M_main_039000: fixed 46 /
+  vary 48 / pad 44 = 138/150 (re-run as T_tight_039000_* with the plan log: identity check + pocket count). (e) v2 plans 143/156 + 140/144 = 283/300.
+  Note: the rail-less rate is 16-18 %, not the 55 % of the 11-route sample. Apparatus pocket failures are mostly STALLS AT TURN STATIONS
+  (stations with a heading: 56 of 62 stalls, half within 0.3 m of the station) = the known turn-in-place weakness, not pocket footholds;
+  read CTA / CHA by falls as well as by failures.
+- Side hits of tight walks admitted to the planner pool: NOT cheap - with ACP_CLEAN_HINDSIGHT off the env does not count side hits (ep_hits only
+  under the flag) and the walk log is the route pool's, not the hindsight buffer's. Proxy: eval side hits per route (summary column).
+- Went wrong / fixed: (1) plan said supports are not in the scan raster: they are (fixed: scan windows reset); (2) load test: no route at a
+  level (held-out wedges tile; tight routes all at level 0) -> wedge hold-out moved to wedge_field, tight routes dealt over levels; (3) object audit
+  flagged the removed supports as dropped objects (source = supported variant) -> objaudit_t.py reads made-open tiles from extended_v5;
+  (4) repo runs_code copy lacks gear_sonic.supermimic -> load test with the gate mirror's code (acp/data.py byte-identical);
+  (5) first baseline at 45 routes per group had too little power -> nose / apparatus groups doubled, baseline re-run with one seed set.
+
+## Student C39 on acp2 (2026-12-05; user ~7:35 am PT: "Let's train student on the 39k.")
+- Chain (models/acp_depth/kit_C/run_C39.sh, node copy $T/students/kit_C/run_C39.sh, tmux `studC39_train`, log runs/student_C39_1gpu/run_C39.out):
+  data_f1 = DAgger with C_d (runs/student_Cd_1gpu/C_d/student_last.pt) acting, D435 noise, seed 48 (44-47 used), same extras as C_d
+  (single_beams 30, beam_fields 30, log_corridors 20, stairs 20, real_stairs 20; per 28; levels 0-8; apparatus held out), teacher file
+  kit_C/teacher_C39.txt = eval/pair_M_main_1gpu_039000 -> C39 = fine-tune from C_d/last_state.pt, 100 epochs on r1 + d1 + d2 + e1 + e2 + e3
+  + f1 (partial e4 not used), true-scan labels, TRACK_W unset (= 1.0) -> post_pkg.sh -> students/C39/checks.txt + PKG_DONE -> "DONE".
+- status.txt is read by dev/t_tight/after_student_ttight.sh (launches on grep "DONE", refuses on grep -i "FAILED"), so progress lines
+  there have "done"/"fail" rewritten; the full lines are in runs/student_C39_1gpu/progress.log. Only the last line is "DONE" or "FAILED <why>".
+- Desktop scoring: unit eval-studentC39-watch (eval/out/student_C39/watch_C39.sh, MemoryMax 34G, Nice 10, 10 route workers, shared CPU
+  lock), robot mode only. c_d39 (= C_d + pair 39,000, ~/acp_students/C/c_d39) and C39 (~/acp_students/C/C39): v2 plans 161 + 144, the 55
+  changed routes on their ORIGINAL definitions (eval/out/student_C39/orig_changed_161/144.json, seeds of the full plan), apparatus ours_v3
+  fixed; then vary / pad (C39 first). New probe eval/out/student_C39/probe_routes_student_v2.py (the old student probe could not read v2
+  overrides or sub-plan seeds). Table eval/out/student_C39/table.txt (table_C39.py). Teacher 39,000: v2 143/156 + 140/144, changed routes
+  original 42/55 / v2 51/55, apparatus fixed 46 / vary 48 / pad 44 (acp2 apparatus_v3/table.txt, checked).
+- Log:
+  - 15:30:59 UTC chain started (GPU idle, no compute app). 15:31:59 TEACHER CHECK ok: 3/3 summaries load "pair_M_main_1gpu_039000, iteration 39000".
+  - 15:33:46 UTC desktop c_d39 v2_161 started (lock free).
+  - 16:14 UTC data_f1 collected (1018 episodes, 1.58 GB, 3 courses with errors). 16:44:31 C39 trained (100 epochs; last val fine 1.69,
+    plan 2.19, track 0.93 cm; C_d had track 0.89). 16:44:37 post_pkg: ONNX parity 5.2e-05 m PASS, tracker.onnx PASS, pair obs check PASS;
+    "CHECK FAILED" = planner pair recording missing and A1 deploy parity cannot run on the node (kit repo lacks eval/data/apparatus/ours/
+    route.json): both identical to C_d's node checks; A1 is run on the desktop in the bundle checks. status.txt "DONE" -> T_tight's gate.
+  - 16:03 UTC c_d39 (C_d + pair 39,000) robot: v2 144/156 + 140/144, changed routes on original plans 44/54, apparatus fixed 35/50
+    (C_d with pair 36,000 had 41/50; teacher 39,000 46/50): the pair change alone costs the old student 6 apparatus runs.
+  - Pair 39,000 as packaged (with tracker.onnx) copied to ~/acp_robot_candidates/M_main_039000_pkg (actor / card / planner identical to M_main_039000).
+  - 17:49 UTC scoring finished (robot mode; table eval/out/student_C39/table.txt):
+    | model | v2 161 | v2 144 | 55 changed, original / v2 | app fixed / vary / pad | app sum |
+    | teacher 39,000 (perfect maps) | 143/156 | 140/144 | 42/55 / 51/55 | 46 / 48 / 44 | 138 |
+    | C39 + pair 39,000 | 142/156 | 140/144 | 42/54 / 49/54 | 41 / 34 / 31 | 106 |
+    | c_d39 = C_d + pair 39,000 | 144/156 | 140/144 | 44/54 / 51/54 | 35 / 39 / 35 | 109 |
+    | C_d + pair 36,000 (bundled, original plans) | 141/156 | 138/144 | - | 41 / 41 / 38 | 120 |
+    Failures are falls: C39 mostly ramps (fixed 3, vary 9, pad 9) then stairs (3-4) and 4x4s (1-5); c_d39 mostly stairs (5-7) then ramps.
+    (The 55 changed routes score 54 for students: one original route is refused by the realism gate, as for the teacher's 156.)
+  - DECISION 17:55 UTC: C39 is NOT better than C_d -> no bundle student_C39_pair39000_20261205. Routes are at the teacher with every
+    student; on the apparatus C39 gains fixed (+6 vs c_d39) but loses vary / pad (-5 / -4), net -3, within 50-seed noise; and both
+    students with pair 39,000 are 11-14 apparatus runs below C_d with pair 36,000 (120), although the teacher 39,000 is better than 36,000 on
+    perfect maps (138 vs 133). Read: pair 39,000 is less tolerant of student maps (ramps), and one DAgger round does not repair it.
+    The robot bundle stays student_C_d_pair36000_20261205.
+
+### HOW TO RESUME (C39, 2026-12-05 17:55 UTC) - FINISHED
+- acp2: `tail $T/runs/student_C39_1gpu/progress.log`; resume after a stop: `tmux new -d -s studC39_train 'bash $T/students/kit_C/run_C39.sh >> $T/runs/student_C39_1gpu/run_C39.out 2>&1'`
+  (finished steps are skipped). T_tight's gate waits on its status.txt "DONE".
+- Desktop: `systemctl --user status eval-studentC39-watch`; eval/out/student_C39/watch.log, table.txt; restart = same systemd-run line
+  (`systemd-run --user --unit=eval-studentC39-watch -p MemoryMax=34G -p Nice=10 -p CPUWeight=30 /usr/bin/bash <repo>/eval/out/student_C39/watch_C39.sh`).
+- Finished: chain DONE on acp2 (GPU handed to T_tight's gate), desktop watcher exited (ALL_DONE). C39 at ~/acp_students/C/C39/
+  (student.pt, sha256.txt, checks.txt, student.onnx, best/last.json). No bundle (C39 not better than C_d). Nothing committed, nothing on the robot.
+- Open: why pair 39,000 loses ~11-14 apparatus runs with student maps (ramps falls); options: C_d + 36,000 stays deployed; a 39,000 student
+  would need ramp-heavy data or more rounds; compare the plans of 36,000 vs 39,000 on student maps at the ramp entries.
+- Realism gate pre-run on acp2 (run code, T_tight flags, main override): EXIT 0, every family incl. ext_tight_nose / ext_tight_corner 0 height-field
+  tiles, riser reach past 3 cm 0, stage-3 objects dropped 0, seen routes / clips off 0 (dev/t_tight/GATE_OK, gate_pre.log). Launcher DRY ok.
+- (d) at 39,000 with the plan-log adapter (acp2 apparatus_v3/T_tight_039000_*): 46 / 48 / 44 = 138/150, per-seed identical to M_main_039000_*
+  (150 of 150 seeds: success and time). Two-sided pocket targets (planner map, 50 Hz steps with a valid foot target at a two-sided spot):
+  fixed 1,222 / vary 1,171 / pad 1,590 = 3,983 over 150 trials (~0.7 % of logged steps; every episode has some); the 13 failed trials had 135
+  such steps in their last 3.5 s (fixed 2, vary 81, pad 52). Note: the count is not specific to falls; compare checkpoints, not absolute values.
+- (e) two ways (user rule 2026-12-05): v2 plans 283/300 at 39,000; the 55 changed routes on their ORIGINAL plans (meas/orig_161.json /
+  orig_144.json, seeds 5000 + 10 i) re-run here at 39,000: 42/55 (= the eval monitor's reference; 1 original refused by the solid gate = fail).
+- SCHEDULING (coordinator 2026-12-05 ~7:35 am PT, user "Let's train student on the 39k"): the student chain student_C39_1gpu runs on acp2 FIRST.
+  T_tight is ARMED, not launched: tmux T_tight_wait (dev/t_tight/after_student_ttight.sh) launches launch_T_tight.sh when the LAST line of
+  runs/student_C39_1gpu/status.txt says DONE, the GPU stays free 3 min and GATE_OK exists; markers AUTO_LAUNCHED / AUTO_REFUSED, log after_student.log.
+  Desktop measurement now takes the shared CPU lock (eval/out/cpu_eval.lock) for the whole checkpoint (student scoring shares the desktop).
+
+- EXPORT 39,500 FAILED, FIXED (2026-12-05, 11:19 am PT fail; fix 11:34 am PT). Cause: hand-over TIMEOUT, not OOM or a path. export_pair.sh
+  runs tools/handover.py under `timeout 1800`; its route_seen_maps step scales with the goal tiles (M_main 7,501 tiles: 1,217 s of a 1,259 s
+  hand-over; T_tight's goal file has 9,955 tiles), so it was killed at 1,800 s (18:50 -> 19:19 UTC) right after "[data] armfix", no traceback;
+  free RAM 198 GB, no OOM. Fix: line now `timeout ${HANDOVER_TIMEOUT:-3600}` in runs/T_tight_1gpu/code/ops/export_pair.sh and code/ops/export_pair.sh
+  (backups *.bak_20261205). Training untouched (T_tight_train running), watcher not restarted (it calls the script fresh per pair).
+  Partial folder moved to _trash/pair_T_tight_1gpu_039500_timeout_20261205 (.fail inside); watcher re-exported 39,500 from 19:34 UTC.
+  40,000 / 40,500 use the same script and the 3,600 s limit (expect ~30 min hand-over each; checkpoint interval ~2 h per 500).
+
+### HOW TO RESUME (T_tight, 2026-12-05 16:40 UTC)
+- acp2 tmux: T_tight_wait (auto-launch after the student), appTtight (evalkit_C/score_Ttight.sh: 150 apparatus trials + pocket count per 500th
+  T_tight pair; log evalkit_C/score_Ttight.log), T_tight_pregate (finished, can be closed). After launch: tmux T_tight_train / T_tight_export,
+  run folder runs/T_tight_1gpu (progress.log, train.out, gate.log), pairs eval/pair_T_tight_1gpu_<it> (39,500 / 40,000 / 40,500).
+- Desktop: systemd --user ttight-watch (tools/watch_ttight.sh; log ttight/watch.log): per pair -> ~/acp_robot_candidates/T_tight_<it> ->
+  meas/T_tight_<it>/summary.txt ((a), (b), (c)); at 40,500 (or dev/t_tight/STOP_IT on acp2 = last iteration if stopped early) the 300 routes two ways
+  (meas/routes_T_tight_<it>_{v2,v2_extra,orig161,orig144}). (d): acp2 eval/apparatus_v3/table.txt rows T_tight_<it>_* + pocket_count.txt.
+- To stop at 1,000 (rule: (a) has not moved): TERM the acp.train pid on acp2, write 40000 into dev/t_tight/STOP_IT, line in runs/T_tight_1gpu/progress.log.
+- Verdict rule: (a) NTO / CTA and (b) NHO / NHR / CHA both drop clearly -> lack of training; (a) stays high after 1,500 -> model limit (map cannot
+  show the nose slot vs planner places the ankle without toe margin: check (c) recs + where NTO falls land); only (a) drops -> memorising.
+- Next check: student DONE (~1.5 h after it starts) -> AUTO_LAUNCHED; first T_tight pair 39,500 ~1.5 h after the launch.
+
+## Open-riser stair: what the student needs (2026-12-05, 3:50-4:30 pm PT; user ~4 pm PT: "Figure out what is needed for the student")
+Files: eval/out/open_riser_student_20261205/ (tools/, map_err_Cd.txt, shadow_err.txt, q4_depth.png/.txt, gate.json, acp2/ = node results);
+node acp2: $T/eval/open_riser_20261205/ (kit $T/evalkit_openriser = evalkit_C/repo + desktop eval/*.py, adapters, ours_v2(_nosed) data, caches;
+CPU only, ACPD_RENDER=ray). Model: robot bundle = C_d + pair M_main 36,000, robot noise (D435 + 60-120 ms).
+- Q1 map error (map_err.py on the 150 apparatus trials' ACPD_EXTRA maps vs app.scan_height; 11 stair-fail vs 11 stair-ok trials, same
+  variants). Tracker scan, tread front under / just ahead of the feet: front drawn 3.4-3.5 cm too near (ok runs 2.4-3.2), 9-12 cm RMS within
+  +-3 cm of the front (ok 9-10), the lower tread just before the riser drawn 12-13 cm too high (ok 9-11) = the step smeared toward the robot.
+  Fronts 0.45-0.7 m ahead: first 6 cm of the tread drawn 12 cm low (ok 10); planner tread tops 0.3-1.0 m ahead 7-9 cm low. Fail vs ok differ
+  by only 1-3 cm: the error is systematic on this stair, failures are the tail.
+- Open vs closed risers on identical walks (ACPD_MODE=shadow, teacher drives, 50 trials each, ours_v3 vs ours_v3_nosed): open risers add a
+  tread-top bias (tracker -1.6 to -3.2 cm vs 0 to -0.6; planner -7 to -10 cm at 0.1-1.0 m ahead vs ~-1), drag the far tread front down
+  (first 6 cm: tracker -12.7 vs -5.5 cm at 0.45-0.7 m; planner -24.5 vs -7.2 cm at 0.7-1.0 m), shift the front toward the robot (-3 to -5 vs
+  -1 to -2.5 cm) and blur it (14 vs 8.7 cm RMS at 0.45-0.7 m). YES: the open space under the treads pulls the map down; closed risers do not.
+- Q2 which input: 50-seed fixed (existing runs, eval/out/student_Cd/app): stair/landing failures student both 6 (nose_edge 6), tracker-only
+  6 (nose_edge 5), planner-only 1 (0 nose_edge), clean 6, teacher 0. -> the tracker scan carries the stair failures. Per-seed reruns of the
+  vary/pad stair-fail seeds on acp2 are not reproducible (robot mode itself re-failed 1 of 4), so only the 50-seed totals count.
+- Q3 data: C_d's data (r1 d1 d2 e1) 18 open-riser courses in 2,048 (0.9 %; all real_stairs v9 open_riser_deck: 4 cm boards, rise
+  0.15-0.20, open sides); e2 e3 f1: 2 / 3 / 4 more. Stair courses overall 124 / 512 per set, all others closed risers (stairs, nosed_stairs
+  with a nose slot, real_stairs other kinds, homes). v9 boards are open in the collect physics (horizontal ray check passes under them).
+- Q4 depth (record mode, teacher walk seed 2000, clean): on the approach (robot x 7.8-8.15 m) 18-25 % of the flight's pixels are points
+  under the tread boards (more than 4 cm behind a front and 5 cm below the map; median 0.2-0.6 m below), closed risers 0-1 %.
+  eval/out/open_riser_student_20261205/q4_depth.png.
+- Decision (mine, 2026-12-05 ~4:30 pm PT): fix (a) is the cause-matched one; prepared, NOT launched (GPU needs the user's go):
+  family open_riser_stairs (models/acp_depth/open_riser/make_open_riser_stairs.py; 60 tiles x 3 routes, 6 kinds: panels, open sides, angled,
+  bins under, narrow boxed, landing turn; rise 0.14-0.22, boards 2.5-4.5 cm, depth 0.24-0.30, overlap 0-4.5 cm, deck <= 1.15 m (seen-map
+  overhead rule); not the apparatus layout). Realism gate (gate_open_riser.py: solid_gate + seen_gate + slope gate + open-slot ray + board
+  tops) PASS 180/180 (first pass 7 failed: decks > 1.2 m count as overhead, bins blocked the slot ray, a no-hit ray read as closed; fixed).
+  Terrain on acp2: $T/evalkit/assets/extended_v5_or (symlinks to extended_v5 + the family). Smoke collect (kit_C repo, CPU, DAgger C_d,
+  4 courses) ok, 8 episodes; C_d stalled / fell in 2 of the 4 trials shown. Round script $T/students/kit_C/run_or.sh (repo copy
+  models/acp_depth/kit_C/run_or.sh): data_or1 (usual mix + open_riser_stairs:120, seed 61, teacher 36,000 checked) -> C_or from C_d
+  (100 epochs, r1 d1 d2 e1 e2 e3 + data_or1 x2) -> post_pkg. ~1.3 h GPU.
+  Launch: `tmux new -d -s studOR 'bash $T/students/kit_C/run_or.sh >> $T/runs/student_Cd_1gpu/run_or.out 2>&1'`; status runs/student_Cd_1gpu/status_or.txt.
+- Not chosen first: (b) tracker-scan weight (C_f TRACK_W=4 gave apparatus 41/50, no gain); (c) longer scan memory (the error is in what the
+  camera reports, not in forgetting: it is present with the front 0.3-0.7 m ahead, in view); (d) teacher (0-1 stair failures / 50).
+- What went wrong: the first map-error run mixed seeds of the wrong variant (corrected); the first depth metric counted riser faces as
+  "under the tread" (nosed course showed 35 %, fixed by requiring > 4 cm behind the front); 7 gate failures on the first tile build (above).
+
+### HOW TO RESUME (open riser, 2026-12-06 00:30 UTC)
+- Nothing running of mine except q2_student_track_pad_2005 (acp2, tmux openriser, ends by itself; ALL_DONE marker). GPU idle.
+- On the user's go: launch run_or.sh (above); then score C_or robot mode on ours_v3 fixed / vary / pad + 161/144 routes (one_job.sh pattern,
+  desktop under the CPU lock or acp2 CPU with evalkit_openriser), compare stair/landing failures with C_d (6/3/2) and the shadow metrics.
+- Counterfactual pending on the desktop: nosed-stairs-eval queue job ours_v3_nosed:Cd36 = C_d's failures with closed risers.

@@ -294,6 +294,21 @@ class ACPAdapter(Adapter):
         elif (latch_v == "2" and getattr(self, "hold_head", False) and cmd.station and cmd.target_heading is not None
               and not cmd.face and cmd.pad is None):
             cmd = dataclasses.replace(cmd, face=True)
+        # 2026-12-05 (eval monitor, persistent apparatus failures at the B1/B2 ramp turn stations, eval/out/station_rule_20261205/):
+        # latch version 3 (opt-in) = a hysteresis band for the COMMAND only. Once the robot has been inside a heading station's
+        # 0.20 m disc on this waypoint, a drift out to ACP_HOLD_HYST m (default 0.35) keeps the in-disc hold command (heading
+        # target = the station's heading, goal toward the centre, pad turn replaced by the plain hold goal so it re-centres); the
+        # goal's length is scaled by ACP_HOLD_HYST instead of goal_r, so the walk back is a slow step (|goal| <= dist / 0.35), not
+        # a full-speed walk backward up the ramp as with latch 2. Beyond the band the command is latch 1's (turn to the bearing).
+        # Scoring is unchanged: the harness still counts the station only inside the 0.20 m disc, within the heading tolerance,
+        # for the full hold time.
+        band_r = None
+        if (latch_v == "3" and getattr(self, "hold_head", False) and cmd.station and cmd.target_heading is not None
+                and not cmd.hold and not cmd.face and cmd.dist < float(os.environ.get("ACP_HOLD_HYST", "0.35"))):
+            band_r = float(os.environ.get("ACP_HOLD_BAND_GOAL", os.environ.get("ACP_HOLD_HYST", "0.35")))
+            band_r = max(self.goal_r, band_r)                # ACP_HOLD_BAND_GOAL=0.2 (= goal_r): full-strength step back, as in the disc
+            cmd = dataclasses.replace(cmd, hold=True, pad=None)
+            self.band_steps = getattr(self, "band_steps", 0) + 1
         if os.environ.get("ACP_HOLD_HEADING", "1") == "1" and cmd.hold and cmd.target_heading is None and (
                 cmd.dist < 0.15 or (latch and getattr(self, "hold_yaw", None) is not None)):
             if getattr(self, "hold_yaw", None) is None:
@@ -337,7 +352,8 @@ class ACPAdapter(Adapter):
             txy = txy + (txy - p[:2]) / cmd.dist * self.lookahead
         want = cmd.target_heading if (cmd.hold and cmd.target_heading is not None) else math.atan2(txy[1] - p[1], txy[0] - p[0])
         dpsi = (want - yaw + math.pi) % (2 * math.pi) - math.pi
-        goal = np.concatenate((bounded_goal(txy, p[:2], yaw, self.goal_r), [dpsi if cmd.dist > 0.05 or cmd.hold else 0.0]))
+        goal = np.concatenate((bounded_goal(txy, p[:2], yaw, self.goal_r if band_r is None else band_r),
+                               [dpsi if cmd.dist > 0.05 or cmd.hold else 0.0]))
         return self._finish(view, cmd, p, yaw, scan, goal)
 
     def _finish(self, view, cmd, p, yaw, scan, goal):

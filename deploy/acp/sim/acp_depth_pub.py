@@ -80,13 +80,49 @@ class ChestCam:
         self.gg[[1, 2, 4, 5]] = 1
         self.gid, self.dist = np.zeros(len(self.rays), np.int32), np.zeros(len(self.rays))
         self.R_off = _rot_y(CAM_DOWN + pitch) @ _rot_x(roll)
+        # GPU depth (2026-12-05; SIM_DEPTH_GPU=1 with MUJOCO_GL=egl and the GPU in the container): the CPU ray cast spent 55-115 ms a
+        # frame on the robot's own visual meshes (2.3M triangles) whenever the legs were in view, so the camera ran at 8-16 Hz instead
+        # of 25. The OpenGL depth buffer gives the same image in < 1 ms; it is the path the student was trained with
+        # (eval/adapters/acp_depth.py render_gpu, ACPD_RENDER=gpu, checked against the ray cast on 2026-11-26).
+        self.gpu = os.environ.get("SIM_DEPTH_GPU", "0") == "1"
+        self._r = None
 
     def render(self, d):
+        if self.gpu:
+            return self.render_gpu(d)
         Rb = d.xmat[self.body].reshape(3, 3)
         p = d.xpos[self.body] + Rb @ CAM_POS
         dirs = np.ascontiguousarray(self.rays @ (Rb @ self.R_off).T)
         mujoco.mj_multiRay(self.m, d, p, dirs.ravel(), self.gg, 1, -1, self.gid, self.dist, None, len(dirs), 6.0)
         return np.where(self.gid >= 0, self.dist * self.xcos, 0.0).reshape(H, W)
+
+
+def _render_gpu(self, d):
+    if self._r is None:
+        self._r = mujoco.Renderer(self.m, H, W)
+        self._r.enable_depth_rendering()
+        self._opt = mujoco.MjvOption()
+        for g in range(6):
+            self._opt.geomgroup[g] = int(self.gg[g])
+        self._cam = mujoco.MjvCamera()
+    Rb = d.xmat[self.body].reshape(3, 3)
+    p = d.xpos[self.body] + Rb @ CAM_POS
+    Rc = Rb @ self.R_off                                   # camera frame: x forward, y left, z up (as the rays)
+    r = self._r
+    r.update_scene(d, camera=self._cam, scene_option=self._opt)
+    sc = r.scene
+    sc.flags[mujoco.mjtRndFlag.mjRND_SKYBOX] = 0
+    near, far = self.m.vis.map.znear * self.m.stat.extent, self.m.vis.map.zfar * self.m.stat.extent
+    for c in sc.camera:
+        c.pos[:] = p; c.forward[:] = Rc[:, 0]; c.up[:] = Rc[:, 2]
+        c.frustum_center = 0.0; c.frustum_width = near * math.tan(math.radians(HFOV / 2))
+        c.frustum_bottom = -near * math.tan(math.radians(VFOV / 2)); c.frustum_top = near * math.tan(math.radians(VFOV / 2))
+        c.frustum_near, c.frustum_far = near, far
+    z = r.render().astype(np.float64)
+    return np.where((z > near) & (z < 6.0), z, 0.0)
+
+
+ChestCam.render_gpu = _render_gpu
 
 
 class DepthPub(Node):

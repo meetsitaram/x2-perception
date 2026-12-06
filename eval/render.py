@@ -130,6 +130,12 @@ def render(run: pathlib.Path, seed: int, view: str, track: str, t0=None, t1=None
         opt.geomgroup[0] = 1
         opt.geomgroup[X.GROUP_TERRAIN] = opt.geomgroup[X.GROUP_WALL] = 0
         walls_all = set(dressed.walls)
+    # handrails and posts (thin: the two smaller half-sizes under 4 cm) stay solid; they barely hide the robot, and fading the ones
+    # between the camera and the robot made a real rail vanish (user, 2026-12-05: "Why is the side rail on the right missing?")
+    def _thin(g):
+        sz = m.geom_size[g]
+        return (sz[0] if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_CYLINDER else sorted(sz)[1]) < 0.04
+    thin = {g for g in walls_all if _thin(g)}
     legs = view == "legs"
     t = z["t"]
     k0 = int(np.searchsorted(t, t0)) if t0 is not None else 0
@@ -192,7 +198,7 @@ def render(run: pathlib.Path, seed: int, view: str, track: str, t0=None, t1=None
         if dressed is not None:                                 # dressed walls: see-through (chase) or not drawn (legs), as the boxes
             for i in range(ren.scene.ngeom):
                 gm = ren.scene.geoms[i]
-                if gm.objtype == mujoco.mjtObj.mjOBJ_GEOM and gm.objid in walls_all:
+                if gm.objtype == mujoco.mjtObj.mjOBJ_GEOM and gm.objid in walls_all and gm.objid not in thin:
                     gm.rgba[3] = 0.0 if legs else float(os.environ.get("RENDER_WALL_ALPHA", "0.30"))   # 0.30: see-through; nearer 1 shows wall textures (walls in front of the robot still fade out)
         if not legs:                                            # walls between the camera and the robot are faded right out
             az, el = math.radians(cam.azimuth), math.radians(cam.elevation)
@@ -201,7 +207,7 @@ def render(run: pathlib.Path, seed: int, view: str, track: str, t0=None, t1=None
             ab = body - eye
             for i in range(ren.scene.ngeom):
                 gm = ren.scene.geoms[i]
-                if gm.objtype == mujoco.mjtObj.mjOBJ_GEOM and gm.objid in walls_all:
+                if gm.objtype == mujoco.mjtObj.mjOBJ_GEOM and gm.objid in walls_all and gm.objid not in thin:
                     c = np.array(gm.pos)
                     tt = float(np.clip((c - eye) @ ab / (ab @ ab), 0.0, 1.0))
                     reach = float(m.geom_rbound[gm.objid]) if dressed is not None else float(np.linalg.norm(m.geom_size[gm.objid]))

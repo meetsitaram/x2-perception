@@ -44,13 +44,24 @@ class Mirror:
         self.sub.setsockopt(zmq.CONFLATE, 1)
         self.sub.setsockopt(zmq.SUBSCRIBE, b"robot_pose")
         self.sub.connect("tcp://127.0.0.1:%d" % pose_port)
+        # raw subscriptions (2026-12-05, user: the sim camera ran at 12-16 Hz): the bridge sends 4 x 200 Hz joint-state messages and
+        # decoding each in Python starved the 25 Hz ray cast (A/B: 54-60 ms a frame with decoded subscriptions, 21-22 ms without).
+        # Keep only the latest serialized message per group and decode it when a frame is cast (update(), 25 Hz).
+        self.raw = {}
         for g in ("leg", "waist", "arm", "head"):
-            node.create_subscription(JointStateArray, "/aima/hal/joint/%s/state" % g, self.on_state, qos_profile_sensor_data)
+            node.create_subscription(JointStateArray, "/aima/hal/joint/%s/state" % g, (lambda b, g=g: self.raw.__setitem__(g, b)),
+                                     qos_profile_sensor_data, raw=True)
 
     def on_state(self, m):
         with self.lock:
             for j in m.joints:
                 self.joints[j.name] = j.position
+
+    def _decode(self):
+        from rclpy.serialization import deserialize_message
+        for g, b in list(self.raw.items()):
+            self.on_state(deserialize_message(b, JointStateArray))
+        self.raw.clear()
 
     def update(self):
         """Copy the latest state into self.d (kinematics only). False until both pose and joints have arrived."""
@@ -59,6 +70,7 @@ class Mirror:
                 self.root = json.loads(self.sub.recv(zmq.NOBLOCK).split(b" ", 1)[1])["pelvis_qpos_wxyz"]
         except zmq.Again:
             pass
+        self._decode()
         if self.root is None or not self.joints:
             return False
         self.d.qpos[:7] = self.root

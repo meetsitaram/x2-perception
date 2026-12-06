@@ -5,11 +5,12 @@ The node answers each pad with its state line, which the pad prints.
 
 gamepad, SONIC's layout (gwbc-x2 docs/x2/gamepad_cheatsheet.md; Xbox names, DualSense works via SDL):
   stand: hold L1+L2+R1+R2 ~3 s (rumble), then Y. Drive: hold L2 (deadman); left stick up = forward (0..vmax, forward only),
-  left stick sideways = turn (yaw rate +-1.0); no sidestep (user, 2026-11-15: "side walk is not that good yet"); release L2 =
+  turn: right stick sideways (default since 2026-12-05; PAD_TURN_STICK=left = left stick sideways, the old layout) (yaw rate +-1.0); no sidestep (user, 2026-11-15: "side walk is not that good yet"); release L2 =
   stop (the policy keeps it standing). Right stick: the sim viewer's camera (orbits the robot, still following it).
   L1 / R1 while driving: vmax -/+ 0.1 m/s (0.1..0.8, starts at 0.5). E-stop: hold A+X and pump both triggers 3 times
   (damps; latched; one long strong buzz, then a light tick every 4 s while latched); clear: release, wait 5 s or more, repeat the
   gesture (two short strong buzzes = cleared; three light ticks = too early, try again), then stand again.
+  Quick one-hand e-stop: hold D-pad left, double-tap L2 (within 0.6 s): same buzz and latch; clear with the A+X gesture.
   Sim only: View / Back held 1 s = reset the robot to the spawn (then stand again).
 terminal (keys typed into this terminal; deadman always on, sim only): Enter = stand / walk, Up / Down = speed +-0.1 m/s,
   Left / Right = turn +-0.25 rad/s, , / . = sideways +-0.1 m/s, Space = stop, b = damp, e = e-stop on / off, r = reset (sim), q = quit.
@@ -27,6 +28,10 @@ import sys
 import time
 
 DEADZONE, VY_MAX, WZ_MAX = 0.15, 0.3, 1.0
+# turn stick (user, 2026-12-05: "using the left stick for both direction and walking forward speed... it is hard to keep it going
+# straight"): default "right" = left stick up/down is speed only, right stick sideways is turn (the sim camera then follows the
+# robot without the right-stick orbit); PAD_TURN_STICK=left restores the old one-stick layout.
+TURN_STICK = os.environ.get("PAD_TURN_STICK", "right")
 PRESETS = (0.3, 0.5, 0.8)                         # [-1] = top speed
 ACC_V, ACC_W = 0.5, 2.0
 HZ = 50.0
@@ -112,6 +117,7 @@ class Terminal:
 
 class Gamepad:
     """SONIC's X2 pad layout (gwbc-x2 docs/x2/gamepad_cheatsheet.md), without its clips and dances."""
+    QUICK_ESTOP_S = 0.6               # quick e-stop: the two L2 taps (with D-pad left held) within this many seconds
     IGNITE_S, ARMED_S = 3.0, 8.0     # as SONIC's start ritual (gwbc-x2 gear_sonic/scripts/pc2_pad_daemon.py)
 
     def __init__(self):
@@ -158,7 +164,7 @@ class Gamepad:
         pg, c = self.pg, self.c
         pg.event.pump()
         btn = {k: c.get_button(getattr(pg, "CONTROLLER_BUTTON_" + k))
-               for k in ("A", "B", "X", "Y", "BACK", "LEFTSHOULDER", "RIGHTSHOULDER")}
+               for k in ("A", "B", "X", "Y", "BACK", "LEFTSHOULDER", "RIGHTSHOULDER", "DPAD_LEFT")}
         return btn, (lambda n: c.get_axis(getattr(pg, "CONTROLLER_AXIS_" + n)) / 32767.0)
 
     def poll(self, fire):
@@ -230,22 +236,47 @@ class Gamepad:
                         print("E-STOP clear refused: %.1f s since the e-stop, wait 5 s" % (now - self.estop_t), flush=True)
         else:
             self.chord = False
+        # quick one-hand e-stop (user, 2026-12-05: "left pad button plus l2 double click as an additional e-stop option", so the left
+        # hand alone can stop the robot while the right hand holds it; then "why not the d-pad left and l2 double press?" - L1 + L2 was
+        # too easy to hit by accident): hold D-pad LEFT, then tap L2 twice within QUICK_ESTOP_S. Sets the e-stop only; clearing stays
+        # the A+X gesture. An L2 press that starts while D-pad left is held never drives (no deadman), so the taps cannot move the robot.
+        l2_edge = l2 and not self.prev.get("l2")
+        if btn.get("DPAD_LEFT") and not r2:
+            if l2_edge:
+                self.l1_first = True
+                if now - getattr(self, "l2_tap_t", -1e9) <= self.QUICK_ESTOP_S and not self.estop:
+                    self.estop, self.estop_t = True, now
+                    self.rumble(1.0, 1.0, 600)                           # same long strong buzz as the A+X e-stop
+                    print("E-STOP (D-pad left + L2 double tap)", flush=True)
+                self.l2_tap_t = now
+        else:
+            self.l2_tap_t = -1e9
+        if not l2:
+            self.l1_first = False
         # speed nudges while driving (L1 / R1 alone, deadman held)
-        drive = l2 and not r2 and not (btn["A"] and btn["X"])
+        drive = l2 and not r2 and not (btn["A"] and btn["X"]) and not getattr(self, "l1_first", False)
         if drive and edge("LEFTSHOULDER") and not btn["RIGHTSHOULDER"]:
             self.vmax = round(max(self.vmax - 0.1, 0.1), 2)
         if drive and edge("RIGHTSHOULDER") and not btn["LEFTSHOULDER"]:
             self.vmax = round(min(self.vmax + 0.1, PRESETS[-1]), 2)
         btn["both"] = l2 and r2
+        btn["l2"] = l2
         self.prev = btn
-        names = dict(A="A", B="B", X="X", Y="Y", BACK="View", LEFTSHOULDER="L1", RIGHTSHOULDER="R1")
+        names = dict(A="A", B="B", X="X", Y="Y", BACK="View", LEFTSHOULDER="L1", RIGHTSHOULDER="R1", DPAD_LEFT="Dleft")
         # raw inputs for the viewer's pad HUD (screen axes: x right, y up)
-        self.hud = dict(lx=round(ax("LEFTX"), 2), ly=round(-ax("LEFTY"), 2), rx=round(ax("RIGHTX"), 2), ry=round(-ax("RIGHTY"), 2),
+        turn_ax = "RIGHTX" if TURN_STICK == "right" else "LEFTX"
+        # sim camera (user, 2026-12-05: with turning on the right stick "i dont have any option to set the camera view"): hold R1 and
+        # move the right stick = orbit the camera; while R1 is held the right stick does not turn the robot
+        cam = TURN_STICK != "right" or bool(btn["RIGHTSHOULDER"])
+        if TURN_STICK == "right" and btn["RIGHTSHOULDER"]:
+            turn_ax = None
+        self.hud = dict(lx=round(ax("LEFTX"), 2), ly=round(-ax("LEFTY"), 2), rx=round(ax("RIGHTX"), 2) if cam else 0.0,
+                        ry=round(-ax("RIGHTY"), 2) if cam else 0.0, turn=round(-dz(ax(turn_ax)), 2) if turn_ax else 0.0,
                         l2=round(ax("TRIGGERLEFT"), 2), r2=round(ax("TRIGGERRIGHT"), 2),
                         held=[names[k] for k in names if btn[k]], vmax=self.vmax, estop=self.estop,
                         ign="armed" if now < self.armed_until else ("%.1f" % (now - self.hold_t) if self.hold_t else ""))
         return dict(vx=max(0.0, -dz(ax("LEFTY"))) * self.vmax, vy=0.0,           # sidestep off (user, 2026-11-15)
-                    wz=-dz(ax("LEFTX")) * WZ_MAX, deadman=drive and not (btn["LEFTSHOULDER"] and btn["RIGHTSHOULDER"]),
+                    wz=(-dz(ax(turn_ax)) * WZ_MAX) if turn_ax else 0.0, deadman=drive and not (btn["LEFTSHOULDER"] and btn["RIGHTSHOULDER"]),
                     estop=self.estop)
 
 
@@ -291,6 +322,8 @@ class ZmqPad(Gamepad):
             return None, None
         b, a = self.last["buttons"], self.last["axes"]
         btn = {k: (b[i] if i < len(b) else 0) for k, i in self.BTN.items()}
+        hats = self.last.get("hats") or []                                # the daemon publishes the D-pad as hat 0 (x, y)
+        btn["DPAD_LEFT"] = int(bool(hats) and hats[0][0] < 0)
 
         def ax(n):
             v = a[self.AX[n]] if self.AX[n] < len(a) else 0.0

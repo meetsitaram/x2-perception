@@ -130,7 +130,10 @@ fi
 echo "[2/3] container: bridge + depth + deploy (logs $S)"
 ROSENV=(-e ROS_DOMAIN_ID=73 -e ROS_LOCALHOST_ONLY=1 -e ROS_LOG_DIR="$S/ros" -e PYTHONUNBUFFERED=1 -e PYTHONPATH="$DEP:$REPO/deploy/acp:$PYDEPS")
 # each process logs its exit code to exits.log (on 2026-11-15 a viewer crash took the whole stack down twice, unexplained)
-"${DOCK[@]}" -d --name "$NAME" --network host --ipc shareable "${ROSENV[@]}" -e HIKING_DEBUG -e BRIDGE_IMU -e BRIDGE_START -e BRIDGE_SPAWN -e ACP_NODE_ARGS -e ACP_TRUTH -e ACP_RELAY -e SIM_STRIKE_PERT -e SIM_STRIKE_P -e SIM_STRIKE_RELEASE -e SIM_STRIKE_SEED -e SIM_DEPTH_LATENCY_MS -e SIM_RECORD -e DEPTH="$DEPTH" \
+# GPU for the ACP sim camera (2026-12-05): SIM_DEPTH_GPU=1 (default) renders the waist depth with OpenGL on the GPU, as the student
+# was trained (< 7 ms a frame; the CPU ray cast took 50-115 ms with the robot's legs in view, 8-16 Hz). SIM_DEPTH_GPU=0 = CPU ray cast.
+GPUARGS=(); [[ "${SIM_DEPTH_GPU:-1}" == 1 ]] && GPUARGS=(--gpus all -e NVIDIA_DRIVER_CAPABILITIES=all)
+"${DOCK[@]}" -d --name "$NAME" --network host --ipc shareable "${GPUARGS[@]}" -e SIM_DEPTH_GPU="${SIM_DEPTH_GPU:-1}" "${ROSENV[@]}" -e HIKING_DEBUG -e BRIDGE_IMU -e BRIDGE_START -e BRIDGE_SPAWN -e ACP_NODE_ARGS -e ACP_TRUTH -e ACP_RELAY -e SIM_STRIKE_PERT -e SIM_STRIKE_P -e SIM_STRIKE_RELEASE -e SIM_STRIKE_SEED -e SIM_DEPTH_LATENCY_MS -e SIM_RECORD -e DEPTH="$DEPTH" \
   -e POLICY="$POLICY" -e ACP_DIR="$ACP_DIR" -e ACP_STUDENT="$ACP_STUDENT" -e CAM_PITCH="${CAM_PITCH:-0}" -e CAM_ROLL="${CAM_ROLL:-0}" "$IMAGE" bash -c '
     source /opt/ros/humble/setup.bash && source /ros2_ws/install/setup.bash
     S="$1"; shift; SC="$1"; shift; MODEL="$1"; shift; GWBC="$1"; shift; RD="$1"; shift
@@ -139,7 +142,8 @@ ROSENV=(-e ROS_DOMAIN_ID=73 -e ROS_LOCALHOST_ONLY=1 -e ROS_LOG_DIR="$S/ros" -e P
       --imu-from ${BRIDGE_IMU:-torso} ${BRIDGE_START:---init-pose stand_settled --no-elastic-band} --no-scene-zmq --no-hand-zmq &
     sleep 4
     if [[ "$POLICY" == acp ]]; then
-      run depth python3 "'"$REPO"'/deploy/acp/sim/acp_depth_pub.py" --scene "$SC/scene.xml" --cam-pitch "$CAM_PITCH" --cam-roll "$CAM_ROLL" --latency-ms "${SIM_DEPTH_LATENCY_MS:-80}" ${ACP_TRUTH:+--truth-scans} &
+      DEPTH_ENV=(); [[ "$SIM_DEPTH_GPU" == 1 ]] && DEPTH_ENV=(env MUJOCO_GL=egl)    # EGL for the depth process only
+      run depth "${DEPTH_ENV[@]}" python3 "'"$REPO"'/deploy/acp/sim/acp_depth_pub.py" --scene "$SC/scene.xml" --cam-pitch "$CAM_PITCH" --cam-roll "$CAM_ROLL" --latency-ms "${SIM_DEPTH_LATENCY_MS:-80}" ${ACP_TRUTH:+--truth-scans} &
       if [[ -n "$ACP_RELAY" ]]; then   # the C++ command relay (deploy/acp/robot/cmd_relay, built in ws_sim) writes the bus
         run relay "'"$REPO"'/deploy/acp/robot/cmd_relay/ws_sim/install/x2p_cmd_relay/lib/x2p_cmd_relay/x2p_cmd_relay" &
         RELAY_ARGS="--relay-prefix /x2p/relay"

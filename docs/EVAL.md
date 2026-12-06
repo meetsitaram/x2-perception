@@ -715,3 +715,57 @@ Median time of the full route 77-88 s; side hits 26-39 per trial; ramps section 
 Not done: no trial renders on ours_v3 (one course frame only: `eval/out/course_v3/ramps_before_after_cam0.png`, plot
 `wedge_before_after.png`); acp2's scorer kit and the six desktop watchers still run ours / ours_v2; park_all_v2 (deploy scene) still
 has the 114 flat riser boxes of ours_v2.
+
+## 2026-12-05 Route plans v2: route / eval-rule artefacts fixed on the routes (user ~5:40 am PT: "Let's fix the route and eval artifacts first")
+**From the first M_main checkpoint after 39,000 the 300-route eval uses `models/acp_depth/routes_plan_20261205_4x4_stairs_v2.json`
+(161) and `eval/out/M_main_watch/routes_plan_20261205_extra_v2.json` (144)**; the old plans are kept and 39,000 is scored on both
+(old 274/300, v2 283/300). Same courses in the same order, so the same seeds; 55 routes carry an override (4th course element:
+spawn [x, y, yaw deg] + waypoints; logged as `<name>_fix`, `route_table.py` strips the suffix). The eval rules are unchanged; the
+routes moved. List with reason and old -> new coordinates: `eval/out/route_fix_20261205/changes.md`.
+- **One station audit for training and eval** (`eval/tools/station_audit.py --tread --res4`): stations are judged on training's
+  4 cm physics raster (the eval's 2 cm grid resampled at both cell phases, worse phase; a step edge exempts a steep reading only if
+  both phases see it). Why the 4 cm measure: it is what decides the training data, so a station the eval keeps is one the policy can
+  have trained on. Verdict change against the 2 cm audit: one (wedge_field_L6_v1_r14 wp6, 21.0 deg, no fair spot -> dropped,
+  the pass point stays; held-out course change, flagged for the user). Unfair = blend band, > 20 deg, or on a stair tread mid-flight.
+- **Beam crossings >= 0.25 m from a beam end** (check_routes END_CLEAR): the crossing leg's two points are moved along the beam,
+  crossing angle kept, to 0.27 m from the end (further if 0.27 adds a check_routes problem). 10 routes (5 were < 8 cm).
+- **Start spots**: no step >= 5 cm within 0.20 m of the spawn, no wall box < 0.20 m (body band): spawn moved to the nearest spot
+  with +-5 cm ground within 0.30 m and no wall box within 0.30 m (else the rule's own measure <= 4 cm within 0.20 m) on the first
+  leg, same heading; never past a station. 16 routes; real_stairs_L9_v4_r2 by hand (no fair spot on its bleacher tiers: starts on the
+  aisle's first tread facing up the aisle, the 2.3 m tier-lane walk removed).
+- **Legs / stations against walls**: real_stairs_L2_v4_r5 wp6-9 (0.10-0.14 m from a bench) moved 0.10-0.17 m to >= 0.25 m.
+- Every changed route: check_routes.check + check_beams add no problem kind against the original route.
+- Not fixed (tile geometry, not the route): 5 real_stairs routes are refused by the sim-realism gate in every run (the 161 plan scores
+  156); wedges_L5_v0_r19 starts on wedge slope (5.9 cm over 0.20 m; no flat spot within 4 m; far below the reach rule's 0.30 m).
+
+## 2026-12-05 Stair quality metrics (user: success alone "is no where good enough")
+Every stair result reports, beside success: placements per flight tread (ideal 1.0), re-steps on the same tread, step-backs to a lower
+tread, same-foot double steps going down, edge stances (< 75 % of the sole on the tread), riser / nose hits, torso back-lean while
+climbing and descending, tilt > 15 deg events, lateral drift on flights (p95), landing-turn time and placements; and a clean-success
+rate = success with no step-back, no stance < 50 % supported, no back-lean < -15 deg, no tilt > 20 deg. One tool for eval trajectories
+and gamepad-sim trails (eval/tools/stair_quality.py, being built). First numbers (C39 + 39,000, garage stair): eval 1.0 placements per
+tread, 0 re-steps, 0 step-backs, tilt p95 5 deg; gamepad sim 1.12-1.69, 2-5 re-steps, 2-3 step-backs, tilt p95 11-13 deg.
+Tool and thresholds (2026-12-05 evening, eval/tools/stair_quality.py; aligned with docs/findings/WALKING_QUALITY_METRICS_SURVEY_20261205.md
+section 3). Ground truth is the course re-built (eval) or the park_all scene (gamepad trails), ray-cast on a 1 cm raster.
+- Sole: the training foot collider (12 sole spheres of *_ankle_roll_link: x -0.070..0.144, y -0.065..0.065 m in the ankle frame, bottom
+  0.073 m under the ankle), sampled on a ~2.5 cm grid (10 x 6). Touchdown/placement: foot speed < 0.08 m/s for >= 0.08 s, sole within 3 cm
+  of the terrain. Support: grid points within eps = 2 cm of the touchdown's tread height. MSR = mean support, SFR = share > 0.75; edge
+  stance (user rule) = support < 0.75; clean (user rule) fails at support < 0.50.
+- Edge band (survey metric 3): a sole point within 5 cm (SQ_EDGE_BAND) of the upper cell of a > 3 cm drop. On the 28 cm garage treads with
+  a 21 cm sole this flags about half of all good touchdowns (eval C39 cap_garage_up 0.56), so it is reported but not yet used in a gate;
+  the support ratio is the discriminating edge measure there.
+- Flight tread = a level whose depth along the heading is < 0.5 m (landings, floor, top are deeper). Steps per tread = flight touchdowns /
+  distinct (tread, pass) pairs, ideal 1.0. Re-step = same foot again on its last flight tread. Step-back = lower level than that foot's
+  last touchdown going up (higher going down), "top edge" when the last was the top. Retreat = > 5 cm behind the same foot's last
+  touchdown along the heading, not onto a higher tread. Double-down = two consecutive touchdowns of one foot, the second lower, going down.
+- Nose / riser hit (kinematic stand-in for contact impulse): in swing (foot > 0.15 m/s) a sole point or the toe >= 2.5 cm inside the terrain.
+- Lean: torso pitch (+ forward) while climbing / descending (pelvis |vz| > 0.05 m/s): p5, min, share < -10 deg; user clean rule fails below
+  -15 deg. Tilt: pelvis from vertical, events > 15 deg (0.5 s apart), user clean rule fails above 20 deg. Survey angle limit: |roll| or
+  |pitch| > 0.20 rad (share of time and max).
+- Lateral drift: pelvis velocity across the heading (0.2 s smoothing) while over a flight tread, p95. Landing turn: active time (moving
+  > 0.03 m/s or turning > 0.05 rad/s) over a landing, and its touchdowns.
+- Clean success (user rule): success, no step-back, no stance < 50 %, no torso lean < -15 deg, no tilt > 20 deg. Clean strict (survey
+  metric 1): success, every stair touchdown support >= 0.75 and off the edge band, no nose hit, no step-back / retreat / re-step, |roll|,
+  |pitch| <= 0.20 rad. Failure taxonomy: forward / backward (pelvis pitch at the end) x ascent / descent.
+- Not computed yet (not logged): foothold error vs planner targets (needs per-step targets in the trajectory), contact impulse and stumbles
+  (|F_xy| > 2-3 F_z; contact forces only in the eval's events.csv).

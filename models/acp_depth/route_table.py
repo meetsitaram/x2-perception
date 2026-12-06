@@ -18,7 +18,8 @@ for a in sys.argv[2:]:
     nm, f = a.split("=", 1); res = {}
     for l in open(f):
         m = re.match(r"(tp_\S+) headline (\d).*?clean +(\d+), penalty ([0-9.]+)", l)
-        if m and m.group(1) in kind: res[m.group(1)] = (int(m.group(2)) > 0, int(m.group(3)) > 0, float(m.group(4)))
+        k_ = re.sub(r"_fix$", "", m.group(1)) if m else None    # 2026-12-05: a plan course with an override (fixed stations / route) is logged as <name>_fix
+        if m and k_ in kind: res[k_] = (int(m.group(2)) > 0, int(m.group(3)) > 0, float(m.group(4)))
     runs.append((nm, res))
 # each run over the routes it walked (2026-11-28: the stepping-stone sample changed with the eval tile, so an intersection
 # over all runs emptied that row; all other sections walk the same 18 routes in every run)

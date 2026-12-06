@@ -1,0 +1,751 @@
+{
+ "161": [
+  {
+   "route": "single_beams_L6_v2_r7",
+   "i": 5,
+   "reasons": [
+    "start overlaps a step"
+   ],
+   "changes": [
+    "spawn [0.179, 2.197, -59.5] -> [0.24, 2.094, -59.5]"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "single_beams_L6_v2_r4",
+   "i": 10,
+   "reasons": [
+    "start overlaps a step"
+   ],
+   "changes": [
+    "spawn [2.06, 2.041, -83.6] -> [2.04, 2.22, -83.6]"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "single_beams_L7_v1_r4",
+   "i": 13,
+   "reasons": [
+    "beam 0 crossed 0.20 m from its end"
+   ],
+   "changes": [
+    "leg 0 [[-2.639, 0.003], [-1.587, -0.48]] -> [[-2.65, 0.071], [-1.598, -0.412]] (crosses 0.27 m from the end, 56 deg kept)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "beam_fields_L2_v0_r12",
+   "i": 22,
+   "reasons": [
+    "beam 4 crossed 0.06 m from its end"
+   ],
+   "changes": [
+    "leg 21 [[0.36, 1.541], [0.617, 1.695]] -> [[0.357, 1.335], [0.614, 1.489]] (crosses 0.27 m from the end, 58 deg kept)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "beam_fields_L9_v2_r5",
+   "i": 23,
+   "reasons": [
+    "beam 15 crossed 0.02 m from its end"
+   ],
+   "changes": [
+    "leg 3 [[1.604, -1.756], [1.608, -0.862]] -> [[1.937, -1.452], [1.941, -0.559]] (crosses 0.47 m from the end, 47 deg kept)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "beam_fields_L3_v1_r4",
+   "i": 25,
+   "reasons": [
+    "start overlaps a step"
+   ],
+   "changes": [
+    "spawn [-1.05, 2.139, -98.1] -> [-1.115, 1.683, -98.1]"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "beam_fields_L5_v2_r0",
+   "i": 29,
+   "reasons": [
+    "beam 2 crossed 0.14 m from its end",
+    "beam 0 crossed 0.05 m from its end"
+   ],
+   "changes": [
+    "leg 0 [[-3.585, -0.324], [-2.39, -0.216]] -> [[-3.524, -0.435], [-2.329, -0.327]] (crosses 0.27 m from the end, 66 deg kept)",
+    "leg 0 [[-3.524, -0.435], [-2.329, -0.327]] -> [[-3.544, -0.651], [-2.349, -0.543]] (crosses 0.27 m from the end, 79 deg kept)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "beam_fields_L8_v1_r2",
+   "i": 32,
+   "reasons": [
+    "start overlaps a step"
+   ],
+   "changes": [
+    "spawn [-0.688, -2.939, 27.1] -> [-0.474, -2.83, 27.1]"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "beam_fields_L2_v0_r2",
+   "i": 33,
+   "reasons": [
+    "beam 1 crossed 0.08 m from its end"
+   ],
+   "changes": [
+    "leg 0 [[-0.937, 0.078], [-1.758, -0.728]] -> [[-0.967, 0.27], [-1.788, -0.536]] (crosses 0.27 m from the end, 55 deg kept)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "stairs_L4_v7_r2",
+   "i": 64,
+   "reasons": [
+    "station wp18 on a stair tread (stand, 0.0 deg)"
+   ],
+   "changes": [
+    "station (1.31, -0.99) -> dropped (pass point kept)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "nosed_stairs_L2_v2_r4",
+   "i": 74,
+   "reasons": [
+    "station wp2 on a stair tread (turn, 0.0 deg)",
+    "station wp5 on a stair tread (turn, 0.0 deg)"
+   ],
+   "changes": [
+    "station (0.46, 0.00) -> (0.09, 0.00)",
+    "station (-1.11, 0.00) -> (-0.68, 0.00)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "nosed_stairs_L1_v2_r5",
+   "i": 75,
+   "reasons": [
+    "station wp2 on a stair tread (turn, 0.0 deg)"
+   ],
+   "changes": [
+    "station (0.39, 0.00) -> (0.09, 0.00)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "nosed_stairs_L0_v0_r7",
+   "i": 79,
+   "reasons": [
+    "station wp2 on a stair tread (turn, 0.0 deg)",
+    "station wp5 on a stair tread (turn, 0.0 deg)"
+   ],
+   "changes": [
+    "station (-1.07, 0.00) -> (-0.68, 0.00)",
+    "station (0.46, 0.00) -> (0.11, 0.00)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "nosed_stairs_L3_v0_r6",
+   "i": 80,
+   "reasons": [
+    "start overlaps a step"
+   ],
+   "changes": [
+    "spawn [-1.089, -0.773, 127.2] -> [-0.98, -0.916, 127.2]"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "nosed_stairs_L7_v0_r7",
+   "i": 85,
+   "reasons": [
+    "station wp6 on a stair tread (turn, 0.0 deg)"
+   ],
+   "changes": [
+    "station (0.54, 0.00) -> (0.14, 0.00)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "nosed_stairs_L2_v1_r10",
+   "i": 86,
+   "reasons": [
+    "station wp1 on a stair tread (turn, 0.0 deg)",
+    "station wp4 on a stair tread (turn, 0.0 deg)"
+   ],
+   "changes": [
+    "station (-2.14, -0.34) -> (-2.55, -0.52)",
+    "station (-1.15, 0.00) -> (-0.71, 0.00)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "nosed_stairs_L2_v2_r3",
+   "i": 87,
+   "reasons": [
+    "station wp4 on a stair tread (turn, 0.0 deg)"
+   ],
+   "changes": [
+    "station (0.41, 0.00) -> (0.09, 0.00)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "real_stairs_L5_v2_r10",
+   "i": 90,
+   "reasons": [
+    "station wp6 on a stair tread (turn, 0.0 deg)"
+   ],
+   "changes": [
+    "station (1.76, 0.00) -> (2.08, 0.00)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "real_stairs_L3_v4_r6",
+   "i": 97,
+   "reasons": [
+    "station wp14 on a stair tread (stand, 0.0 deg)"
+   ],
+   "changes": [
+    "station (0.67, -0.38) -> dropped (pass point kept)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "real_stairs_L5_v8_r8",
+   "i": 99,
+   "reasons": [
+    "station wp4 on a stair tread (turn, 0.0 deg)"
+   ],
+   "changes": [
+    "station (-1.10, 0.00) -> (-2.02, 0.00)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "real_stairs_L6_v6_r8",
+   "i": 104,
+   "reasons": [
+    "station wp9 on a stair tread (stand, 19.8 deg)"
+   ],
+   "changes": [
+    "station (-2.36, -2.82) -> dropped (pass point kept)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "real_stairs_L2_v4_r5",
+   "i": 105,
+   "reasons": [
+    "wp6 0.11 m from a wall",
+    "wp7 0.10 m from a wall",
+    "wp8 0.13 m from a wall",
+    "wp9 0.14 m from a wall",
+    "start overlaps a step"
+   ],
+   "changes": [
+    "wp6 [0.966, 0.631] -> [0.956, 0.481]",
+    "wp7 [1.067, 0.965] -> [1.237, 0.955]",
+    "wp8 [1.097, 1.313] -> [1.227, 1.303]",
+    "wp9 [1.111, 1.663] -> [1.221, 1.653]",
+    "spawn [-1.108, -0.269, -2.4] -> [-1.148, -0.267, -2.4]"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "real_stairs_L2_v2_r11",
+   "i": 106,
+   "reasons": [
+    "station wp3 on a stair tread (turn, 0.0 deg)",
+    "station wp6 on a stair tread (turn, 0.0 deg)"
+   ],
+   "changes": [
+    "station (-0.51, -0.71) -> (-2.33, -1.54)",
+    "station (0.83, -0.16) -> (1.18, -0.03)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "single_beams_L0_v1_r12",
+   "i": 114,
+   "reasons": [
+    "beam 4 crossed 0.24 m from its end",
+    "beam 5 crossed 0.20 m from its end"
+   ],
+   "changes": [
+    "leg 10 [[-1.75, 2.425], [-1.611, 2.745]] -> [[-1.724, 2.442], [-1.585, 2.762]] (crosses 0.27 m from the end, 33 deg kept)",
+    "leg 26 [[-1.151, 1.711], [-1.237, 1.944]] -> [[-1.089, 1.734], [-1.175, 1.967]] (crosses 0.27 m from the end, 90 deg kept)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "single_beams_L7_v2_r5",
+   "i": 116,
+   "reasons": [
+    "beam 4 crossed 0.19 m from its end"
+   ],
+   "changes": [
+    "leg 1 [[-0.295, -2.056], [-0.566, -1.201]] -> [[-0.369, -2.08], [-0.64, -1.225]] (crosses 0.27 m from the end, 89 deg kept)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "single_beams_L7_v0_r10",
+   "i": 118,
+   "reasons": [
+    "beam 2 crossed 0.05 m from its end"
+   ],
+   "changes": [
+    "leg 16 [[0.717, 3.4], [1.065, 3.4]] -> [[0.533, 3.274], [0.881, 3.274]] (crosses 0.27 m from the end, 34 deg kept)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "beam_fields_L9_v2_r13",
+   "i": 120,
+   "reasons": [
+    "beam 10 crossed 0.06 m from its end",
+    "beam 13 crossed 0.09 m from its end"
+   ],
+   "changes": [
+    "leg 14 [[1.12, 0.305], [1.346, 0.573]] -> [[1.1, 0.516], [1.326, 0.784]] (crosses 0.27 m from the end, 46 deg kept)",
+    "leg 1 [[2.253, -0.352], [2.028, -0.62]] -> [[2.228, -0.535], [2.003, -0.803]] (crosses 0.27 m from the end, 32 deg kept)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "beam_fields_L7_v1_r12",
+   "i": 127,
+   "reasons": [
+    "beam 5 crossed 0.10 m from its end"
+   ],
+   "changes": [
+    "leg 18 [[1.219, 1.011], [0.871, 0.978]] -> [[1.159, 0.852], [0.811, 0.819]] (crosses 0.27 m from the end, 64 deg kept)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "real_stairs_L9_v4_r2",
+   "i": 145,
+   "reasons": [
+    "start lane < 0.20 m (by hand)"
+   ],
+   "changes": [
+    "spawn [-0.543, 2.6, -90.0] -> [-0.2, 0.2893, 0.0], dropped pass wps [[-0.54, 1.44], [-0.54, 0.29]]"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "real_stairs_L6_v2_r7",
+   "i": 149,
+   "reasons": [
+    "start overlaps a step"
+   ],
+   "changes": [
+    "spawn [-2.583, -0.116, -45.8] -> [-2.694, -0.001, -45.8]"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "nosed_stairs_L4_v2_r6",
+   "i": 151,
+   "reasons": [
+    "station wp3 on a stair tread (turn, 0.0 deg)"
+   ],
+   "changes": [
+    "station (-1.41, -0.18) -> (-0.69, 0.05)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "nosed_stairs_L3_v0_r7",
+   "i": 153,
+   "reasons": [
+    "station wp5 on a stair tread (turn, 0.0 deg)"
+   ],
+   "changes": [
+    "station (0.46, 0.00) -> (0.09, 0.00)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "nosed_stairs_L3_v1_r9",
+   "i": 160,
+   "reasons": [
+    "station wp5 on a stair tread (turn, 0.0 deg)"
+   ],
+   "changes": [
+    "station (-1.22, 0.00) -> (-0.74, 0.00)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  }
+ ],
+ "144": [
+  {
+   "route": "blocks_L7_v2_r8",
+   "i": 29,
+   "reasons": [
+    "start overlaps a step"
+   ],
+   "changes": [
+    "spawn [1.432, 0.22, -43.9] -> [1.519, 0.137, -43.9]"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "blocks_L7_v1_r2",
+   "i": 31,
+   "reasons": [
+    "start overlaps a step"
+   ],
+   "changes": [
+    "spawn [0.78, -3.285, 73.1] -> [0.745, -3.4, 73.1]"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "blocks_L1_v0_r1",
+   "i": 34,
+   "reasons": [
+    "start overlaps a step"
+   ],
+   "changes": [
+    "spawn [2.539, -1.062, -172.6] -> [2.242, -1.101, -172.6]"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "wedges_L0_v1_r6",
+   "i": 36,
+   "reasons": [
+    "start overlaps a step"
+   ],
+   "changes": [
+    "spawn [-1.022, 3.144, 0.0] -> [-1.282, 3.144, 0.0]"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "wedge_field_L6_v1_r14",
+   "i": 67,
+   "reasons": [
+    "station wp6 steep (turn, 21.0 deg)"
+   ],
+   "changes": [
+    "station (0.04, -0.35) -> dropped (pass point kept)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "slopes_L0_v0_r2",
+   "i": 72,
+   "reasons": [
+    "station wp6 in the blend band (stand, 0.0 deg)"
+   ],
+   "changes": [
+    "station (3.40, 1.00) -> (2.97, 0.91)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "slopes_L4_v4_r10",
+   "i": 74,
+   "reasons": [
+    "station wp7 in the blend band (stand, 10.9 deg)"
+   ],
+   "changes": [
+    "station (3.40, 0.00) -> (2.52, 0.00)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "slopes_L8_v2_r15",
+   "i": 75,
+   "reasons": [
+    "station wp7 in the blend band (turn, 33.6 deg)",
+    "station wp8 in the blend band (stand, 35.2 deg)",
+    "start overlaps a step"
+   ],
+   "changes": [
+    "station (-3.10, 0.00) -> (-2.82, 0.00)",
+    "station (-3.40, 0.00) -> dropped (pass point kept)",
+    "spawn [3.6, 0.0, 180.0] -> [2.62, 0.0, 180.0]"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "slopes_L5_v1_r0",
+   "i": 76,
+   "reasons": [
+    "station wp5 in the blend band (stand, 12.8 deg)"
+   ],
+   "changes": [
+    "station (3.40, 0.00) -> dropped (pass point kept)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "slopes_L5_v3_r2",
+   "i": 78,
+   "reasons": [
+    "station wp8 in the blend band (stand, 0.0 deg)"
+   ],
+   "changes": [
+    "station (3.30, 3.30) -> (2.95, 2.98)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "slopes_L8_v1_r1",
+   "i": 79,
+   "reasons": [
+    "station wp5 in the blend band (stand, 4.5 deg)"
+   ],
+   "changes": [
+    "station (3.40, -1.20) -> (2.96, -1.20)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "slopes_L7_v0_r2",
+   "i": 80,
+   "reasons": [
+    "station wp6 in the blend band (stand, 0.0 deg)"
+   ],
+   "changes": [
+    "station (3.40, 1.00) -> dropped (pass point kept)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "slopes_L3_v0_r11",
+   "i": 81,
+   "reasons": [
+    "station wp10 in the blend band (stand, 0.0 deg)"
+   ],
+   "changes": [
+    "station (3.40, -0.90) -> (3.00, -0.90)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "slopes_L4_v0_r14",
+   "i": 82,
+   "reasons": [
+    "station wp10 in the blend band (stand, 0.0 deg)"
+   ],
+   "changes": [
+    "station (-3.40, 0.90) -> (-2.96, 0.90)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "slopes_L4_v0_r5",
+   "i": 83,
+   "reasons": [
+    "station wp16 in the blend band (stand, 0.0 deg)",
+    "start overlaps a step"
+   ],
+   "changes": [
+    "station (-0.31, 3.17) -> (-0.57, 2.99)",
+    "spawn [-1.377, -1.893, 62.8] -> [-1.459, -2.053, 62.8]"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "slopes_L3_v3_r2",
+   "i": 84,
+   "reasons": [
+    "station wp7 in the blend band (stand, 0.0 deg)"
+   ],
+   "changes": [
+    "station (3.30, 3.30) -> (2.99, 2.99)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "slopes_L2_v3_r0",
+   "i": 85,
+   "reasons": [
+    "station wp6 in the blend band (stand, 0.0 deg)"
+   ],
+   "changes": [
+    "station (3.40, -0.39) -> (2.96, -0.39)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "slopes_L6_v4_r14",
+   "i": 86,
+   "reasons": [
+    "station wp7 steep (turn, 21.6 deg)",
+    "station wp9 in the blend band (stand, 19.3 deg)"
+   ],
+   "changes": [
+    "station (-2.31, -0.96) -> (-2.60, -1.10)",
+    "station (-3.40, -1.50) -> (-2.65, -1.13)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "slopes_L8_v1_r5",
+   "i": 87,
+   "reasons": [
+    "station wp5 in the blend band (stand, 4.7 deg)"
+   ],
+   "changes": [
+    "station (-3.40, -1.20) -> (-2.96, -1.20)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "slopes_L2_v4_r6",
+   "i": 88,
+   "reasons": [
+    "station wp12 in the blend band (stand, 4.2 deg)"
+   ],
+   "changes": [
+    "station (3.40, -0.86) -> dropped (pass point kept)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "slopes_L3_v4_r12",
+   "i": 89,
+   "reasons": [
+    "station wp7 in the blend band (stand, 18.7 deg)"
+   ],
+   "changes": [
+    "station (3.40, 1.20) -> (2.80, 1.20)"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  },
+  {
+   "route": "street_front_L0_v1_r6",
+   "i": 126,
+   "reasons": [
+    "start overlaps a step"
+   ],
+   "changes": [
+    "spawn [-1.263, 1.854, -22.3] -> [-1.559, 1.976, -22.3]"
+   ],
+   "ok": true,
+   "new": {},
+   "left": {}
+  }
+ ]
+}

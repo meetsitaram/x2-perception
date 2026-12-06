@@ -1,0 +1,2532 @@
+{
+"courses": [
+[
+"log_corridors",
+"log_corridors_L1_v1",
+6
+],
+[
+"log_corridors",
+"log_corridors_L2_v0",
+5
+],
+[
+"log_corridors",
+"log_corridors_L9_v2",
+0
+],
+[
+"log_corridors",
+"log_corridors_L0_v1",
+0
+],
+[
+"log_corridors",
+"log_corridors_L7_v1",
+0
+],
+[
+"log_corridors",
+"log_corridors_L4_v3",
+8
+],
+[
+"log_corridors",
+"log_corridors_L2_v2",
+2
+],
+[
+"log_corridors",
+"log_corridors_L1_v0",
+2
+],
+[
+"log_corridors",
+"log_corridors_L6_v2",
+7
+],
+[
+"log_corridors",
+"log_corridors_L1_v1",
+9
+],
+[
+"log_corridors",
+"log_corridors_L9_v3",
+1
+],
+[
+"log_corridors",
+"log_corridors_L4_v3",
+1
+],
+[
+"log_corridors",
+"log_corridors_L3_v2",
+0
+],
+[
+"log_corridors",
+"log_corridors_L0_v3",
+3
+],
+[
+"log_corridors",
+"log_corridors_L2_v2",
+1
+],
+[
+"log_corridors",
+"log_corridors_L6_v2",
+8
+],
+[
+"log_corridors",
+"log_corridors_L8_v2",
+0
+],
+[
+"log_corridors",
+"log_corridors_L3_v2",
+2
+],
+[
+"blocks",
+"blocks_L7_v1",
+5
+],
+[
+"blocks",
+"blocks_L3_v1",
+8
+],
+[
+"blocks",
+"blocks_L4_v2",
+5
+],
+[
+"blocks",
+"blocks_L9_v2",
+11
+],
+[
+"blocks",
+"blocks_L9_v1",
+3
+],
+[
+"blocks",
+"blocks_L5_v0",
+8
+],
+[
+"blocks",
+"blocks_L6_v0",
+11
+],
+[
+"blocks",
+"blocks_L8_v2",
+9
+],
+[
+"blocks",
+"blocks_L8_v1",
+5
+],
+[
+"blocks",
+"blocks_L8_v2",
+12
+],
+[
+"blocks",
+"blocks_L0_v0",
+1
+],
+[
+"blocks",
+"blocks_L7_v2",
+8,
+{
+"waypoints": [
+{
+"name": "(1.68, -0.02)",
+"x": 1.684,
+"y": -0.021999999999999992,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.94, -0.27)",
+"x": 1.937,
+"y": -0.265,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.19, -0.51)",
+"x": 2.19,
+"y": -0.506,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.50, -0.65)",
+"x": 2.505,
+"y": -0.651,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.85, -0.62)",
+"x": 2.849,
+"y": -0.62,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(3.13, -0.42)",
+"x": 3.133,
+"y": -0.423,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(3.28, -0.11)",
+"x": 3.281,
+"y": -0.10999999999999999,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(3.25, 0.23)",
+"x": 3.255,
+"y": 0.235,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(3.06, 0.52)",
+"x": 3.06,
+"y": 0.521,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.75, 0.67)",
+"x": 2.749,
+"y": 0.673,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.40, 0.65)",
+"x": 2.404,
+"y": 0.65,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.12, 0.46)",
+"x": 2.116,
+"y": 0.458,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.96, 0.15)",
+"x": 1.961,
+"y": 0.14899999999999997,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.98, -0.20)",
+"x": 1.98,
+"y": -0.19599999999999998,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.17, -0.49)",
+"x": 2.168,
+"y": -0.487,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.42, -0.73)",
+"x": 2.42,
+"y": -0.73,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.67, -0.97)",
+"x": 2.672,
+"y": -0.972,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.85, -1.15)",
+"x": 2.852,
+"y": -1.146,
+"heading_deg": null,
+"hold_s": 1.0
+}
+],
+"spawn": [
+1.5186,
+0.1369,
+-43.8918
+],
+"fix": "route_fix 2026-12-05",
+"route_fix": [
+{
+"kind": "c",
+"test": "fair: +-5 cm within 0.30 m",
+"spawn_old": [
+1.432,
+0.22,
+-43.9
+],
+"spawn_new": [
+1.519,
+0.137,
+-43.9
+],
+"moved": 0.12,
+"direction": "forward along the route",
+"dropped_wps": []
+}
+]
+}
+],
+[
+"blocks",
+"blocks_L4_v2",
+2
+],
+[
+"blocks",
+"blocks_L7_v1",
+2,
+{
+"waypoints": [
+{
+"name": "(1.11, -2.21)",
+"x": 1.10631827609852,
+"y": -2.2110787712864566,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.43, -1.14)",
+"x": 1.4325092733720086,
+"y": -1.1370011811488574,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.76, -0.06)",
+"x": 1.7587002706454973,
+"y": -0.06292359101125866,
+"heading_deg": null,
+"hold_s": 1.0
+}
+],
+"spawn": [
+0.7453,
+-3.4,
+73.1068
+],
+"fix": "route_fix 2026-12-05",
+"route_fix": [
+{
+"kind": "c",
+"test": "fair2: rule measure <= 4 cm within 0.20 m",
+"spawn_old": [
+0.78,
+-3.285,
+73.1
+],
+"spawn_new": [
+0.745,
+-3.4,
+73.1
+],
+"moved": -0.13,
+"direction": "back along the first leg",
+"dropped_wps": []
+}
+]
+}
+],
+[
+"blocks",
+"blocks_L2_v1",
+6
+],
+[
+"blocks",
+"blocks_L6_v2",
+2
+],
+[
+"blocks",
+"blocks_L1_v0",
+1,
+{
+"waypoints": [
+{
+"name": "(1.54, -1.19)",
+"x": 1.5444132145746332,
+"y": -1.1916234711480427,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.55, -1.32)",
+"x": 0.5496704522122047,
+"y": -1.3213049425635306,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-0.45, -1.45)",
+"x": -0.44507231015022386,
+"y": -1.4509864139790185,
+"heading_deg": null,
+"hold_s": 1.0
+}
+],
+"spawn": [
+2.2417,
+-1.1007,
+-172.5724
+],
+"fix": "route_fix 2026-12-05",
+"route_fix": [
+{
+"kind": "c",
+"test": "fair: +-5 cm within 0.30 m",
+"spawn_old": [
+2.539,
+-1.062,
+-172.6
+],
+"spawn_new": [
+2.242,
+-1.101,
+-172.6
+],
+"moved": 0.3,
+"direction": "forward along the route",
+"dropped_wps": []
+}
+]
+}
+],
+[
+"blocks",
+"blocks_L1_v2",
+2
+],
+[
+"wedges",
+"wedges_L0_v1",
+6,
+{
+"waypoints": [
+{
+"name": "(0.06, 3.14)",
+"x": 0.06184471530595803,
+"y": 3.1438670633840125,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.15, 3.14)",
+"x": 1.1457829699772768,
+"y": 3.1438670633840125,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.23, 3.14)",
+"x": 2.2297212246485953,
+"y": 3.1438670633840125,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.23, 2.18)",
+"x": 2.2297212246485953,
+"y": 2.1766072470210585,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.23, 1.21)",
+"x": 2.2297212246485953,
+"y": 1.209347430658105,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.27, 1.21)",
+"x": 1.266670948213493,
+"y": 1.209347430658105,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.30, 1.21)",
+"x": 0.3036206717783909,
+"y": 1.209347430658105,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-0.66, 1.21)",
+"x": -0.6594296046567112,
+"y": 1.209347430658105,
+"heading_deg": null,
+"hold_s": 1.0
+}
+],
+"spawn": [
+-1.2821,
+3.1439,
+0.0
+],
+"fix": "route_fix 2026-12-05",
+"route_fix": [
+{
+"kind": "c",
+"test": "fair: +-5 cm within 0.30 m",
+"spawn_old": [
+-1.022,
+3.144,
+0.0
+],
+"spawn_new": [
+-1.282,
+3.144,
+0.0
+],
+"moved": -0.27,
+"direction": "back along the first leg",
+"dropped_wps": []
+}
+]
+}
+],
+[
+"wedges",
+"wedges_L3_v2",
+2
+],
+[
+"wedges",
+"wedges_L7_v3",
+10
+],
+[
+"wedges",
+"wedges_L1_v3",
+8
+],
+[
+"wedges",
+"wedges_L8_v3",
+3
+],
+[
+"wedges",
+"wedges_L1_v1",
+2
+],
+[
+"wedges",
+"wedges_L0_v2",
+17
+],
+[
+"wedges",
+"wedges_L2_v0",
+8
+],
+[
+"wedges",
+"wedges_L1_v1",
+13
+],
+[
+"wedges",
+"wedges_L0_v1",
+11
+],
+[
+"wedges",
+"wedges_L6_v1",
+0
+],
+[
+"wedges",
+"wedges_L5_v0",
+19
+],
+[
+"wedges",
+"wedges_L9_v1",
+1
+],
+[
+"wedges",
+"wedges_L5_v1",
+6
+],
+[
+"wedges",
+"wedges_L2_v1",
+9
+],
+[
+"wedges",
+"wedges_L5_v1",
+4
+],
+[
+"wedges",
+"wedges_L1_v1",
+18
+],
+[
+"wedges",
+"wedges_L3_v0",
+2
+],
+[
+"wedge_field",
+"wedge_field_L5_v0",
+11
+],
+[
+"wedge_field",
+"wedge_field_L0_v0",
+12
+],
+[
+"wedge_field",
+"wedge_field_L1_v1",
+7
+],
+[
+"wedge_field",
+"wedge_field_L8_v1",
+14
+],
+[
+"wedge_field",
+"wedge_field_L0_v2",
+12
+],
+[
+"wedge_field",
+"wedge_field_L5_v2",
+7
+],
+[
+"wedge_field",
+"wedge_field_L4_v2",
+6
+],
+[
+"wedge_field",
+"wedge_field_L8_v2",
+14
+],
+[
+"wedge_field",
+"wedge_field_L7_v1",
+5
+],
+[
+"wedge_field",
+"wedge_field_L5_v0",
+6
+],
+[
+"wedge_field",
+"wedge_field_L7_v0",
+14
+],
+[
+"wedge_field",
+"wedge_field_L3_v1",
+10
+],
+[
+"wedge_field",
+"wedge_field_L7_v0",
+2
+],
+[
+"wedge_field",
+"wedge_field_L6_v1",
+14,
+{
+"waypoints": [
+{
+"name": "(-2.33, -0.30)",
+"x": -2.3338990271207134,
+"y": -0.3,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.56, -0.30)",
+"x": -1.5642660180804757,
+"y": -0.3,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.26, -0.31)",
+"x": -1.263,
+"y": -0.31,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "turn in place to 142 deg, stand 1 s",
+"x": -1.263,
+"y": -0.31,
+"heading_deg": 141.7,
+"hold_s": 1.0,
+"heading_tol_deg": 20
+},
+{
+"name": "(-0.61, -0.33)",
+"x": -0.61,
+"y": -0.3305,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.04, -0.35)",
+"x": 0.04299999999999993,
+"y": -0.351,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.82, -0.38)",
+"x": 0.8215000000000001,
+"y": -0.3755,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.60, -0.40)",
+"x": 1.6,
+"y": -0.4,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.60, 0.57)",
+"x": 1.6,
+"y": 0.575,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.60, 1.55)",
+"x": 1.6,
+"y": 1.5499999999999998,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.60, 2.52)",
+"x": 1.6,
+"y": 2.5249999999999995,
+"heading_deg": null,
+"hold_s": 1.0
+}
+],
+"fix": "station_audit 2026-12-04 res4",
+"moves": [
+null
+]
+}
+],
+[
+"wedge_field",
+"wedge_field_L6_v2",
+6
+],
+[
+"wedge_field",
+"wedge_field_L3_v1",
+11
+],
+[
+"wedge_field",
+"wedge_field_L3_v1",
+2
+],
+[
+"wedge_field",
+"wedge_field_L7_v0",
+5
+],
+[
+"slopes",
+"slopes_L0_v0",
+2,
+{
+"waypoints": [
+{
+"name": "(-2.70, -0.68)",
+"x": -2.7,
+"y": -0.675,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.80, -0.35)",
+"x": -1.8,
+"y": -0.35,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-0.90, -0.02)",
+"x": -0.8999999999999999,
+"y": -0.02499999999999991,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.00, 0.30)",
+"x": 0.0,
+"y": 0.30000000000000004,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.13, 0.53)",
+"x": 1.1333333333333333,
+"y": 0.5333333333333333,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.27, 0.77)",
+"x": 2.2666666666666666,
+"y": 0.7666666666666666,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(3.40, 1.00) (moved -0.44 m)",
+"x": 2.9690389009670737,
+"y": 0.9112727149049856,
+"heading_deg": null,
+"hold_s": 1.0
+}
+],
+"fix": "station_audit 2026-12-04 res4",
+"moves": [
+{
+"s_shift": -0.44,
+"x": 2.969,
+"y": 0.911,
+"slope": 5.4
+}
+]
+}
+],
+[
+"slopes",
+"slopes_L8_v1",
+8
+],
+[
+"slopes",
+"slopes_L4_v4",
+10,
+{
+"waypoints": [
+{
+"name": "(-2.57, 0.00)",
+"x": -2.5666666666666664,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.53, 0.00)",
+"x": -1.5333333333333332,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-0.50, 0.00)",
+"x": -0.5,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "turn in place to 124 deg, stand 1 s",
+"x": -0.5,
+"y": 0.0,
+"heading_deg": 123.8,
+"hold_s": 1.0,
+"heading_tol_deg": 20
+},
+{
+"name": "(0.00, 0.00)",
+"x": 0.0,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.13, 0.00)",
+"x": 1.1333333333333333,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.27, 0.00)",
+"x": 2.2666666666666666,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(3.40, 0.00) (moved -0.88 m)",
+"x": 2.5199999999999996,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 1.0
+}
+],
+"fix": "station_audit 2026-12-04 res4",
+"moves": [
+{
+"s_shift": -0.88,
+"x": 2.52,
+"y": 0.0,
+"slope": 11.6
+}
+]
+}
+],
+[
+"slopes",
+"slopes_L8_v2",
+15,
+{
+"waypoints": [
+{
+"name": "(2.40, 0.00)",
+"x": 2.4000000000000004,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.20, 0.00)",
+"x": 1.2000000000000002,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.00, 0.00)",
+"x": 0.0,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.00, 0.00)",
+"x": -1.0,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-2.00, 0.00)",
+"x": -2.0,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "turn in place to -19 deg, stand 1 s",
+"x": -2.0,
+"y": 0.0,
+"heading_deg": -18.7,
+"hold_s": 1.0,
+"heading_tol_deg": 20
+},
+{
+"name": "turn in place to 25 deg, stand 1 s (moved -0.28 m)",
+"x": -2.8200000000000007,
+"y": 0.0,
+"heading_deg": 24.9,
+"hold_s": 1.0,
+"heading_tol_deg": 20
+},
+{
+"name": "(-3.10, 0.00)",
+"x": -3.1,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-3.40, 0.00)",
+"x": -3.4,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0,
+"tol": null
+}
+],
+"fix": "station_audit 2026-12-04 res4 | route_fix 2026-12-05",
+"moves": [
+{
+"s_shift": -0.28,
+"x": -2.82,
+"y": 0.0,
+"slope": 11.5
+},
+null
+],
+"spawn": [
+2.62,
+0.0,
+180.0
+],
+"route_fix": [
+{
+"kind": "c",
+"test": "fair2: rule measure <= 4 cm within 0.20 m",
+"spawn_old": [
+3.6,
+0.0,
+180.0
+],
+"spawn_new": [
+2.62,
+0.0,
+180.0
+],
+"moved": 0.98,
+"direction": "forward along the route",
+"dropped_wps": []
+}
+]
+}
+],
+[
+"slopes",
+"slopes_L5_v1",
+0,
+{
+"waypoints": [
+{
+"name": "(-2.40, 0.00)",
+"x": -2.4000000000000004,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.20, 0.00)",
+"x": -1.2000000000000002,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.00, 0.00)",
+"x": 0.0,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.13, 0.00)",
+"x": 1.1333333333333333,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.27, 0.00)",
+"x": 2.2666666666666666,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(3.40, 0.00)",
+"x": 3.4,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0,
+"tol": null
+}
+],
+"fix": "station_audit 2026-12-04 res4",
+"moves": [
+null
+]
+}
+],
+[
+"slopes",
+"slopes_L8_v2",
+8
+],
+[
+"slopes",
+"slopes_L5_v3",
+2,
+{
+"waypoints": [
+{
+"name": "(-2.56, -2.48)",
+"x": -2.5575164432942947,
+"y": -2.4833193616914833,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.82, -1.67)",
+"x": -1.8150328865885899,
+"y": -1.6666387233829665,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.07, -0.85)",
+"x": -1.072549329882885,
+"y": -0.8499580850744497,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-0.33, -0.03)",
+"x": -0.3300657731771799,
+"y": -0.03327744676593314,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.40, 0.63)",
+"x": 0.39594738145825603,
+"y": 0.6333780425872536,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.12, 1.30)",
+"x": 1.121960536093692,
+"y": 1.3000335319404401,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.85, 1.97)",
+"x": 1.8479736907291282,
+"y": 1.9666890212936265,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.57, 2.63)",
+"x": 2.573986845364564,
+"y": 2.6333445106468134,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(3.30, 3.30) (moved -0.48 m)",
+"x": 2.9464435075040547,
+"y": 2.975349716442484,
+"heading_deg": null,
+"hold_s": 1.0
+}
+],
+"fix": "station_audit 2026-12-04 res4",
+"moves": [
+{
+"s_shift": -0.48,
+"x": 2.946,
+"y": 2.975,
+"slope": 0.0
+}
+]
+}
+],
+[
+"slopes",
+"slopes_L8_v1",
+1,
+{
+"waypoints": [
+{
+"name": "(-2.40, -1.20)",
+"x": -2.4000000000000004,
+"y": -1.2,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.20, -1.20)",
+"x": -1.2000000000000002,
+"y": -1.2,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.00, -1.20)",
+"x": 0.0,
+"y": -1.2,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.13, -1.20)",
+"x": 1.1333333333333333,
+"y": -1.2,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.27, -1.20)",
+"x": 2.2666666666666666,
+"y": -1.2,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(3.40, -1.20) (moved -0.44 m)",
+"x": 2.96,
+"y": -1.2,
+"heading_deg": null,
+"hold_s": 1.0
+}
+],
+"fix": "station_audit 2026-12-04 res4",
+"moves": [
+{
+"s_shift": -0.44,
+"x": 2.96,
+"y": -1.2,
+"slope": 7.9
+}
+]
+}
+],
+[
+"slopes",
+"slopes_L7_v0",
+2,
+{
+"waypoints": [
+{
+"name": "(-2.70, -0.68)",
+"x": -2.7,
+"y": -0.675,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.80, -0.35)",
+"x": -1.8,
+"y": -0.35,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-0.90, -0.02)",
+"x": -0.8999999999999999,
+"y": -0.02499999999999991,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.00, 0.30)",
+"x": 0.0,
+"y": 0.30000000000000004,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.13, 0.53)",
+"x": 1.1333333333333333,
+"y": 0.5333333333333333,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.27, 0.77)",
+"x": 2.2666666666666666,
+"y": 0.7666666666666666,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(3.40, 1.00)",
+"x": 3.4,
+"y": 0.9999999999999998,
+"heading_deg": null,
+"hold_s": 0.0,
+"tol": null
+}
+],
+"fix": "station_audit 2026-12-04 res4",
+"moves": [
+null
+]
+}
+],
+[
+"slopes",
+"slopes_L3_v0",
+11,
+{
+"waypoints": [
+{
+"name": "(-2.71, 0.90)",
+"x": -2.7133333333333334,
+"y": 0.9,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.83, 0.90)",
+"x": -1.8266666666666667,
+"y": 0.9,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-0.94, 0.90)",
+"x": -0.94,
+"y": 0.9,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "turn in place to -99 deg, stand 1 s",
+"x": -0.94,
+"y": 0.9,
+"heading_deg": -99.1,
+"hold_s": 1.0,
+"heading_tol_deg": 20
+},
+{
+"name": "(-0.34, 0.90)",
+"x": -0.3380587295249351,
+"y": 0.9,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.26, 0.90)",
+"x": 0.26388254095012975,
+"y": 0.9,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.26, 0.00)",
+"x": 0.26388254095012975,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.26, -0.90)",
+"x": 0.26388254095012975,
+"y": -0.9,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.31, -0.90)",
+"x": 1.3092550273000865,
+"y": -0.9,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.35, -0.90)",
+"x": 2.354627513650043,
+"y": -0.9,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(3.40, -0.90) (moved -0.40 m)",
+"x": 2.999999999999999,
+"y": -0.9,
+"heading_deg": null,
+"hold_s": 1.0
+}
+],
+"fix": "station_audit 2026-12-04 res4",
+"moves": [
+{
+"s_shift": -0.4,
+"x": 3.0,
+"y": -0.9,
+"slope": 7.7
+}
+]
+}
+],
+[
+"slopes",
+"slopes_L4_v0",
+14,
+{
+"waypoints": [
+{
+"name": "(2.49, -0.90)",
+"x": 2.488,
+"y": -0.9,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.38, -0.90)",
+"x": 1.376,
+"y": -0.9,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "turn in place to -74 deg, stand 1 s",
+"x": 1.376,
+"y": -0.9,
+"heading_deg": -74.4,
+"hold_s": 1.0,
+"heading_tol_deg": 20
+},
+{
+"name": "(0.36, -0.90)",
+"x": 0.3646195128855636,
+"y": -0.9,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.36, 0.00)",
+"x": 0.3646195128855636,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.36, 0.90)",
+"x": 0.3646195128855636,
+"y": 0.9,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-0.74, 0.90)",
+"x": -0.7389999999999999,
+"y": 0.9,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "turn in place to 63 deg, stand 1 s",
+"x": -0.739,
+"y": 0.9,
+"heading_deg": 62.6,
+"hold_s": 1.0,
+"heading_tol_deg": 20
+},
+{
+"name": "(-1.63, 0.90)",
+"x": -1.626,
+"y": 0.9,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-2.51, 0.90)",
+"x": -2.513,
+"y": 0.9,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-3.40, 0.90) (moved -0.44 m)",
+"x": -2.9600000000000004,
+"y": 0.9,
+"heading_deg": null,
+"hold_s": 1.0
+}
+],
+"fix": "station_audit 2026-12-04 res4",
+"moves": [
+{
+"s_shift": -0.44,
+"x": -2.96,
+"y": 0.9,
+"slope": 6.6
+}
+]
+}
+],
+[
+"slopes",
+"slopes_L4_v0",
+5,
+{
+"waypoints": [
+{
+"name": "(-1.22, -1.58)",
+"x": -1.217,
+"y": -1.582,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.07, -1.26)",
+"x": -1.073,
+"y": -1.264,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.02, -0.92)",
+"x": -1.017,
+"y": -0.919,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.06, -0.57)",
+"x": -1.062,
+"y": -0.574,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.21, -0.26)",
+"x": -1.205,
+"y": -0.256,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.39, 0.04)",
+"x": -1.392,
+"y": 0.03999999999999998,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.53, 0.36)",
+"x": -1.533,
+"y": 0.36,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.62, 0.70)",
+"x": -1.621,
+"y": 0.699,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.65, 1.05)",
+"x": -1.654,
+"y": 1.047,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.63, 1.40)",
+"x": -1.633,
+"y": 1.395,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.56, 1.74)",
+"x": -1.556,
+"y": 1.737,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.43, 2.06)",
+"x": -1.426,
+"y": 2.061,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.25, 2.36)",
+"x": -1.247,
+"y": 2.362,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.02, 2.63)",
+"x": -1.023,
+"y": 2.63,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-0.76, 2.86)",
+"x": -0.759,
+"y": 2.859,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-0.31, 3.17) (moved -0.32 m)",
+"x": -0.5702046607812343,
+"y": 2.9905646963196975,
+"heading_deg": null,
+"hold_s": 1.0
+}
+],
+"fix": "station_audit 2026-12-04 res4 | route_fix 2026-12-05",
+"moves": [
+{
+"s_shift": -0.32,
+"x": -0.57,
+"y": 2.991,
+"slope": 0.0
+}
+],
+"spawn": [
+-1.4593,
+-2.0531,
+62.8121
+],
+"route_fix": [
+{
+"kind": "c",
+"test": "fair: +-5 cm within 0.30 m",
+"spawn_old": [
+-1.377,
+-1.893,
+62.8
+],
+"spawn_new": [
+-1.459,
+-2.053,
+62.8
+],
+"moved": -0.19,
+"direction": "back along the first leg",
+"dropped_wps": []
+}
+]
+}
+],
+[
+"slopes",
+"slopes_L3_v3",
+2,
+{
+"waypoints": [
+{
+"name": "(-2.47, -2.47)",
+"x": -2.4693995364087575,
+"y": -2.4705461598686385,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.64, -1.64)",
+"x": -1.638799072817515,
+"y": -1.641092319737277,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-0.81, -0.81)",
+"x": -0.8081986092262725,
+"y": -0.8116384796059157,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.02, 0.02)",
+"x": 0.022401854364969775,
+"y": 0.017815360525445634,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.84, 0.84)",
+"x": 0.8418013907737274,
+"y": 0.8383615203940843,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.66, 1.66)",
+"x": 1.661200927182485,
+"y": 1.6589076802627227,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.48, 2.48)",
+"x": 2.480600463591242,
+"y": 2.4794538401313613,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(3.30, 3.30) (moved -0.44 m)",
+"x": 2.9890906272191993,
+"y": 2.988655557433476,
+"heading_deg": null,
+"hold_s": 1.0
+}
+],
+"fix": "station_audit 2026-12-04 res4",
+"moves": [
+{
+"s_shift": -0.44,
+"x": 2.989,
+"y": 2.989,
+"slope": 0.0
+}
+]
+}
+],
+[
+"slopes",
+"slopes_L2_v3",
+0,
+{
+"waypoints": [
+{
+"name": "(-2.52, -0.39)",
+"x": -2.5159492431678987,
+"y": -0.3896832086482642,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.43, -0.39)",
+"x": -1.4318984863357973,
+"y": -0.3896832086482642,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-0.35, -0.39)",
+"x": -0.34784772950369547,
+"y": -0.3896832086482642,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.59, -0.39)",
+"x": 0.589114202872228,
+"y": -0.3896832086482642,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.53, -0.39)",
+"x": 1.526076135248152,
+"y": -0.3896832086482642,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.46, -0.39)",
+"x": 2.4630380676240757,
+"y": -0.3896832086482642,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(3.40, -0.39) (moved -0.44 m)",
+"x": 2.9600000000000004,
+"y": -0.3896832086482642,
+"heading_deg": null,
+"hold_s": 1.0
+}
+],
+"fix": "station_audit 2026-12-04 res4",
+"moves": [
+{
+"s_shift": -0.44,
+"x": 2.96,
+"y": -0.39,
+"slope": 0.0
+}
+]
+}
+],
+[
+"slopes",
+"slopes_L6_v4",
+14,
+{
+"waypoints": [
+{
+"name": "(2.70, 1.12)",
+"x": 2.7,
+"y": 1.125,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.80, 0.75)",
+"x": 1.8,
+"y": 0.75,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.90, 0.38)",
+"x": 0.8999999999999999,
+"y": 0.375,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.00, 0.00)",
+"x": 0.0,
+"y": 0.0,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-0.77, -0.32)",
+"x": -0.7693333333333333,
+"y": -0.32066666666666666,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.54, -0.64)",
+"x": -1.5386666666666666,
+"y": -0.6413333333333333,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-2.31, -0.96)",
+"x": -2.308,
+"y": -0.9620000000000001,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "turn in place to 72 deg, stand 1 s (moved 0.32 m)",
+"x": -2.5950529374452342,
+"y": -1.1034235167999413,
+"heading_deg": 71.6,
+"hold_s": 1.0,
+"heading_tol_deg": 20
+},
+{
+"name": "(-3.40, -1.50) (moved -0.84 m)",
+"x": -2.6488753632162143,
+"y": -1.1299404261999295,
+"heading_deg": null,
+"hold_s": 1.0
+}
+],
+"fix": "station_audit 2026-12-04 res4",
+"moves": [
+{
+"s_shift": 0.32,
+"x": -2.595,
+"y": -1.103,
+"slope": 11.4
+},
+{
+"s_shift": -0.84,
+"x": -2.649,
+"y": -1.13,
+"slope": 11.3
+}
+]
+}
+],
+[
+"slopes",
+"slopes_L8_v1",
+5,
+{
+"waypoints": [
+{
+"name": "(2.40, -1.20)",
+"x": 2.4000000000000004,
+"y": -1.2,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.20, -1.20)",
+"x": 1.2000000000000002,
+"y": -1.2,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.00, -1.20)",
+"x": 0.0,
+"y": -1.2,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.13, -1.20)",
+"x": -1.1333333333333333,
+"y": -1.2,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-2.27, -1.20)",
+"x": -2.2666666666666666,
+"y": -1.2,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-3.40, -1.20) (moved -0.44 m)",
+"x": -2.96,
+"y": -1.2,
+"heading_deg": null,
+"hold_s": 1.0
+}
+],
+"fix": "station_audit 2026-12-04 res4",
+"moves": [
+{
+"s_shift": -0.44,
+"x": -2.96,
+"y": -1.2,
+"slope": 8.0
+}
+]
+}
+],
+[
+"slopes",
+"slopes_L2_v4",
+6,
+{
+"waypoints": [
+{
+"name": "(2.90, 2.67)",
+"x": 2.896,
+"y": 2.674,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.69, 2.39)",
+"x": 2.689,
+"y": 2.392,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.52, 2.09)",
+"x": 2.518,
+"y": 2.087,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.40, 1.76)",
+"x": 2.399,
+"y": 1.758,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.34, 1.41)",
+"x": 2.336,
+"y": 1.414,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.33, 1.06)",
+"x": 2.329,
+"y": 1.065,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.38, 0.72)",
+"x": 2.38,
+"y": 0.719,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.49, 0.39)",
+"x": 2.487,
+"y": 0.386,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.65, 0.08)",
+"x": 2.647,
+"y": 0.07500000000000001,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.86, -0.20)",
+"x": 2.856,
+"y": -0.20499999999999996,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(3.11, -0.45)",
+"x": 3.107,
+"y": -0.448,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(3.39, -0.65)",
+"x": 3.39,
+"y": -0.654,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(3.40, -0.86)",
+"x": 3.4,
+"y": -0.857,
+"heading_deg": null,
+"hold_s": 0.0,
+"tol": null
+}
+],
+"fix": "station_audit 2026-12-04 res4",
+"moves": [
+null
+]
+}
+],
+[
+"slopes",
+"slopes_L3_v4",
+12,
+{
+"waypoints": [
+{
+"name": "(-2.64, 1.20)",
+"x": -2.6375,
+"y": 1.2,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-1.68, 1.20)",
+"x": -1.675,
+"y": 1.2,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-0.71, 1.20)",
+"x": -0.7124999999999999,
+"y": 1.2,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.25, 1.20)",
+"x": 0.25,
+"y": 1.2,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "turn in place to -95 deg, stand 1 s",
+"x": 0.25,
+"y": 1.2,
+"heading_deg": -95.0,
+"hold_s": 1.0,
+"heading_tol_deg": 20
+},
+{
+"name": "(1.30, 1.20)",
+"x": 1.3,
+"y": 1.2,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.35, 1.20)",
+"x": 2.35,
+"y": 1.2,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(3.40, 1.20) (moved -0.60 m)",
+"x": 2.8000000000000003,
+"y": 1.2,
+"heading_deg": null,
+"hold_s": 1.0
+}
+],
+"fix": "station_audit 2026-12-04 res4",
+"moves": [
+{
+"s_shift": -0.6,
+"x": 2.8,
+"y": 1.2,
+"slope": 11.4
+}
+]
+}
+],
+[
+"tight_spots",
+"tight_spots_L9_v0",
+3
+],
+[
+"tight_spots",
+"tight_spots_L6_v1",
+1
+],
+[
+"tight_spots",
+"tight_spots_L4_v1",
+0
+],
+[
+"tight_spots",
+"tight_spots_L2_v1",
+0
+],
+[
+"tight_spots",
+"tight_spots_L0_v1",
+6
+],
+[
+"tight_spots",
+"tight_spots_L2_v1",
+4
+],
+[
+"tight_spots",
+"tight_spots_L0_v0",
+6
+],
+[
+"tight_spots",
+"tight_spots_L4_v0",
+6
+],
+[
+"tight_spots",
+"tight_spots_L3_v0",
+0
+],
+[
+"tight_spots",
+"tight_spots_L7_v1",
+5
+],
+[
+"tight_spots",
+"tight_spots_L3_v1",
+1
+],
+[
+"tight_spots",
+"tight_spots_L3_v0",
+6
+],
+[
+"tight_spots",
+"tight_spots_L1_v0",
+3
+],
+[
+"tight_spots",
+"tight_spots_L8_v0",
+0
+],
+[
+"tight_spots",
+"tight_spots_L5_v0",
+5
+],
+[
+"tight_spots",
+"tight_spots_L1_v1",
+2
+],
+[
+"tight_spots",
+"tight_spots_L8_v0",
+5
+],
+[
+"tight_spots",
+"tight_spots_L1_v0",
+6
+],
+[
+"homes",
+"homes_L4_v1",
+5
+],
+[
+"homes",
+"homes_L3_v2",
+5
+],
+[
+"homes",
+"homes_L7_v1",
+4
+],
+[
+"homes",
+"homes_L4_v2",
+8
+],
+[
+"homes",
+"homes_L3_v2",
+3
+],
+[
+"homes",
+"homes_L8_v0",
+1
+],
+[
+"homes",
+"homes_L9_v0",
+4
+],
+[
+"homes",
+"homes_L6_v2",
+1
+],
+[
+"homes",
+"homes_L2_v1",
+6
+],
+[
+"homes",
+"homes_L5_v0",
+6
+],
+[
+"homes",
+"homes_L7_v1",
+5
+],
+[
+"homes",
+"homes_L2_v1",
+5
+],
+[
+"homes",
+"homes_L6_v1",
+1
+],
+[
+"homes",
+"homes_L1_v2",
+7
+],
+[
+"homes",
+"homes_L5_v2",
+0
+],
+[
+"homes",
+"homes_L6_v2",
+7
+],
+[
+"homes",
+"homes_L4_v2",
+5
+],
+[
+"homes",
+"homes_L5_v0",
+0
+],
+[
+"street_front",
+"street_front_L0_v1",
+6,
+{
+"waypoints": [
+{
+"name": "(-0.94, 1.72)",
+"x": -0.939,
+"y": 1.721,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-0.61, 1.59)",
+"x": -0.614,
+"y": 1.59,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(-0.28, 1.50)",
+"x": -0.278,
+"y": 1.495,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.07, 1.45)",
+"x": 0.069,
+"y": 1.449,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.42, 1.45)",
+"x": 0.419,
+"y": 1.452,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(0.76, 1.51)",
+"x": 0.764,
+"y": 1.506,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.10, 1.61)",
+"x": 1.098,
+"y": 1.609,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.41, 1.76)",
+"x": 1.414,
+"y": 1.759,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.71, 1.95)",
+"x": 1.706,
+"y": 1.952,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(1.97, 2.19)",
+"x": 1.966,
+"y": 2.185,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.19, 2.45)",
+"x": 2.191,
+"y": 2.453,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.38, 2.75)",
+"x": 2.375,
+"y": 2.751,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.51, 3.07)",
+"x": 2.514,
+"y": 3.072,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.63, 3.40)",
+"x": 2.633,
+"y": 3.4,
+"heading_deg": null,
+"hold_s": 0.0
+},
+{
+"name": "(2.70, 3.40)",
+"x": 2.701,
+"y": 3.4,
+"heading_deg": null,
+"hold_s": 1.0
+}
+],
+"spawn": [
+-1.559,
+1.9755,
+-22.3127
+],
+"fix": "route_fix 2026-12-05",
+"route_fix": [
+{
+"kind": "c",
+"test": "fair: +-5 cm within 0.30 m",
+"spawn_old": [
+-1.263,
+1.854,
+-22.3
+],
+"spawn_new": [
+-1.559,
+1.976,
+-22.3
+],
+"moved": -0.33,
+"direction": "back along the first leg",
+"dropped_wps": []
+}
+]
+}
+],
+[
+"street_front",
+"street_front_L1_v1",
+4
+],
+[
+"street_front",
+"street_front_L5_v2",
+2
+],
+[
+"street_front",
+"street_front_L7_v2",
+8
+],
+[
+"street_front",
+"street_front_L1_v1",
+5
+],
+[
+"street_front",
+"street_front_L3_v2",
+4
+],
+[
+"street_front",
+"street_front_L0_v0",
+2
+],
+[
+"street_front",
+"street_front_L2_v2",
+4
+],
+[
+"street_front",
+"street_front_L0_v0",
+7
+],
+[
+"street_front",
+"street_front_L2_v0",
+1
+],
+[
+"street_front",
+"street_front_L2_v0",
+8
+],
+[
+"street_front",
+"street_front_L7_v2",
+1
+],
+[
+"street_front",
+"street_front_L4_v2",
+5
+],
+[
+"street_front",
+"street_front_L2_v2",
+0
+],
+[
+"street_front",
+"street_front_L8_v0",
+4
+],
+[
+"street_front",
+"street_front_L6_v1",
+5
+],
+[
+"street_front",
+"street_front_L4_v1",
+1
+],
+[
+"street_front",
+"street_front_L6_v2",
+0
+]
+],
+"note": "2026-12-03 eval monitor: the 144 routes of routes_plan_20261201.json that are NOT in routes_plan_20261202_4x4_stairs.json (taken unchanged), for run C gaitall_1gpu extra families | station fix (eval/tools/station_audit.py, 2026-12-04): courses with a 4th element carry their fixed waypoint list (ladder.tile override) | route_fix 2026-12-05 (eval/out/route_fix_20261205/tools/route_fix.py): beam crossings >= 0.27 m from beam ends, spawns off steps / out of narrow lanes; 4th element carries spawn + waypoints | v2 2026-12-05: station audit on the 4 cm raster for train and eval (station_audit.py --tread --res4) + route_fix"
+}

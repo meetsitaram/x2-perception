@@ -35,6 +35,7 @@ DISC_R, BASE, EDGE_DEG, EDGE_DIL = 0.15, 0.10, 40.0, 0.045
 UNFAIR_DEG, TARGET_DEG, MOVE_MAX, CLEAR_R, TURN_CLEAR = 20.0, 12.0, 1.0, 0.30, 0.30
 BAND_IN = 3.0            # |local x| or |local y| beyond this: blend band (tile half 4.0, blend 3.0 -> 3.9, flat 0 beyond)
 TURN_DEG = 20.0
+EVAL_RES = None         # --res4: eval stations judged on a 4 cm raster like training's (2026-12-05)
 
 
 def wrap(a):
@@ -199,7 +200,7 @@ def train(goal, phys, scan, out, fix=None):
             prev = next((q for q in reversed(pts[:a + 1]) if math.dist(q, (x, y)) > 0.05), pts[0])
             inc = math.atan2(y - prev[1], x - prev[0])
             turn = abs(math.degrees(wrap(route[a][3] - inc))) > TURN_DEG
-            sl, edge, fit = slope_at(hf, x, y)
+            sl, edge, fit = slope_e(x, y)
             d_edge = (4.0 - max(abs(x - cx), abs(y - cy))) if cx is not None else None
             band = bool(slopes_tile and d_edge is not None and d_edge < 4.0 - BAND_IN)
             end = b == len(route) - 1
@@ -221,7 +222,7 @@ def train(goal, phys, scan, out, fix=None):
                 def ok(px, py):
                     if slopes_tile and cx is not None and max(abs(px - cx), abs(py - cy)) > BAND_IN:
                         return False
-                    s_, e_, _ = slope_at(hf, px, py)
+                    s_, e_, _ = slope_e(px, py)
                     return (s_ <= TARGET_DEG and not e_ and clear_bump(hf, px, py) <= 0.05
                             and not (TREAD and fam in STAIR_TYPES and is_tread(hf, px, py)))
                 f = find_spot(P, cum, s0, lo, hi, ok, TREAD_MOVE if (TREAD and tread) else MOVE_MAX)
@@ -230,7 +231,7 @@ def train(goal, phys, scan, out, fix=None):
                     c["end cut back > 1 m"] += f is not None
                     c["end kept unfair (no fair spot)"] += f is None
                 r["fix"] = None if f is None else dict(s_shift=round(f[0] - s0, 2), x=round(float(f[1][0]), 3), y=round(float(f[1][1]), 3),
-                                                        slope=round(slope_at(hf, *f[1])[0], 1))
+                                                        slope=round(slope_e(*f[1])[0], 1))
                 moves.append((a, b, f, end))
                 changed = True
             rows.append(r)
@@ -301,6 +302,18 @@ def eval_plans(plan, out, fix=None):
 
         def hf(xs, ys, co=co):
             return map_coordinates(co.grid, [(np.asarray(xs) - co.x0) / co.res, (np.asarray(ys) - co.y0) / co.res], order=1, mode="nearest")
+        slope_e = lambda x_, y_: slope_at(hf, x_, y_)
+        if EVAL_RES:      # --res4 (2026-12-05, eval monitor): ONE station measure for training and eval = training's 4 cm physics raster.
+            # The eval course grid (2 cm) is resampled to 4 cm at both cell phases; the verdict takes the worse phase (the 4 cm
+            # training raster's alignment to a face is arbitrary). Treads and bumps are read on phase 0 of the same 4 cm raster.
+            k_ = int(round(EVAL_RES / co.res))
+            hfs = [(lambda xs, ys, G=co.grid[o::k_, o::k_], X0=co.x0 + o * co.res, Y0=co.y0 + o * co.res, R=co.res * k_:
+                    map_coordinates(G, [(np.asarray(xs) - X0) / R, (np.asarray(ys) - Y0) / R], order=1, mode="nearest")) for o in range(k_)]
+            hf = hfs[0]
+
+            def slope_e(x_, y_, hfs=hfs):
+                r_ = [slope_at(h_, x_, y_) for h_ in hfs]
+                return max(v[0] for v in r_), all(v[1] for v in r_), max(v[2] for v in r_)   # an edge exempts only if every alignment sees it
         W = co.waypoints
         P, cum = arc(co.path())
         slopes_tile = ttype == "slopes"
@@ -310,7 +323,7 @@ def eval_plans(plan, out, fix=None):
         for gi, k in enumerate(sts):
             w = W[k]
             x, y = w["x"], w["y"]
-            sl, edge, fit = slope_at(hf, x, y)
+            sl, edge, fit = slope_e(x, y)
             d_edge = 4.0 - max(abs(x), abs(y))
             band = slopes_tile and d_edge < 4.0 - BAND_IN
             turn = w.get("heading_deg") is not None
@@ -335,7 +348,7 @@ def eval_plans(plan, out, fix=None):
                 def ok(px, py):
                     if slopes_tile and max(abs(px), abs(py)) > BAND_IN:
                         return False
-                    s_, e_, _ = slope_at(hf, px, py)
+                    s_, e_, _ = slope_e(px, py)
                     if s_ > TARGET_DEG or e_ or clear_bump(hf, px, py) > 0.05:
                         return False
                     if TREAD and ttype in STAIR_TYPES and is_tread(hf, px, py):
@@ -344,7 +357,7 @@ def eval_plans(plan, out, fix=None):
                     return co.wall_clearance(px, py, gz + 0.03, gz + 1.5) >= min(TURN_CLEAR, c0)
                 f = find_spot(P, cum, s0, lo, hi, ok, TREAD_MOVE if (TREAD and tread) else MOVE_MAX)
                 r["fix"] = None if f is None else dict(s_shift=round(f[0] - s0, 2), x=round(float(f[1][0]), 3), y=round(float(f[1][1]), 3),
-                                                        slope=round(slope_at(hf, *f[1])[0], 1))
+                                                        slope=round(slope_e(*f[1])[0], 1))
                 moves.append((k, f, end))
             rows.append(r)
             cc["unfair"] += unfair
@@ -360,7 +373,7 @@ def eval_plans(plan, out, fix=None):
                 newc.append(list(c))
                 continue
             newc.append([ttype, tid, ri, dict(waypoints=[{k: v for k, v in w.items() if k != "section"} for w in nw],
-                                              fix="station_audit 2026-12-04", moves=[r_["fix"] for r_ in rows if r_["route"] == name and "fix" in r_])])
+                                              fix="station_audit 2026-12-04" + (" res4" if EVAL_RES else ""), moves=[r_["fix"] for r_ in rows if r_["route"] == name and "fix" in r_])])
         else:
             newc.append(list(c))
     out = pathlib.Path(out); out.mkdir(parents=True, exist_ok=True)
@@ -400,6 +413,8 @@ def rebuild_eval(W, P, cum, moves, c):
 if __name__ == "__main__":
     a = sys.argv[1:]
     fx = a[a.index("--fix") + 1] if "--fix" in a else None
+    if "--res4" in a:
+        EVAL_RES = 0.04; a.remove("--res4")
     if "--tread" in a:
         TREAD = True; a.remove("--tread")
     a = [x for i, x in enumerate(a) if x != "--fix" and (i == 0 or a[i - 1] != "--fix")]
