@@ -428,7 +428,7 @@ class Burst(Script):
         return cur
 
 _MODE = dict(prev=None, t_answer=None, lost_said=False)
-MODE_TEXT = dict(DAMP="Limp.", SAFE="Safe hold.", STAND="Standing.", ASSIST="Standing up.", RAMP="Policy taking over.",
+MODE_TEXT = dict(DAMP="Damp mode.", SAFE="Safe hold.", STAND="Standing.", ASSIST="Standing up.", RAMP="Policy taking over.",
                  IDLE="Idle.", WAIT="Waiting for joint data.")
 
 

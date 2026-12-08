@@ -37,7 +37,7 @@ RITUAL = [
     (r"GATE FAILED", "Start refused. Checks failed. Look at the depth camera.", WARN),
     (r"GATE PASSED", "Checks passed.", INFO),
     (r"MC stopped", "Robot controller handed over.", INFO),
-    (r"LIVE: node started", "Started. Limp, then standing up.", INFO),
+    (r"LIVE: node started", "Started. Damp mode, then standing up.", INFO),
     (r"RE-START", "Restart. Standing up.", INFO),
     (r"DRY RUN: MC left running", "Dry run. Watching only.", INFO),
     (r"d435_pub exited", "Depth camera lost. Restarting it.", WARN),
