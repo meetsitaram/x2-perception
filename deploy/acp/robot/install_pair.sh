@@ -3,6 +3,7 @@
 # Run ONLY on the user's word ("install"), with the robot limp / powered for a dry run afterwards (RULES.md 2 and 4).
 # Copies files only: starts and stops nothing on the robot.
 #   bash install_pair.sh PAIR_DIR ROBOT_IP            e.g. ~/acp_robot_candidates/s4x4_025250 <ROBOT_IP>
+#   challenge model (2026-12-09): bash install_pair.sh ~/acp_deploy_bundles/nist_challenge/models/acp <ROBOT_IP>
 #   bash install_pair.sh --restore BACKUP_NAME ROBOT_IP   puts a backup back (models/acp_bak_<name>)
 # ROBOT_IP: scan the Wi-Fi first and match the host key (memory: x2-pc2-realsense-access).
 # Needs ROBOT_USER (PC2 login) and ROBOT_HOSTKEY_ALIAS (the address the host key is stored under) in the environment.

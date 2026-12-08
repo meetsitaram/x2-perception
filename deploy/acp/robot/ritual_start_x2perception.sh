@@ -69,6 +69,9 @@ start_tmux() {  # name, command
   echo "$(date +%F_%T) $1: STARTED" >> $LOG
   STARTED="$STARTED $1"
 }
+# voice notes on the head speaker (deploy/acp/robot/x2p_voice.py; user 2026-12-08): gamepad commands, mode changes, depth camera,
+# recorder, start / refused. Not in STARTED: it stays up through a refused start, so it can say why. Speaks only, commands nothing.
+tmux has-session -t x2p_voice 2>/dev/null || { tmux new-session -d -s x2p_voice "$ROSENV && $PY $X2P/deploy/acp/robot/x2p_voice.py --backend tts --log-dir $X2P/log --hello 'Voice on.' 2>&1 | tee -a $X2P/log/voice.log"; echo "$(date +%F_%T) x2p_voice: STARTED" >> $LOG; }
 # depth publisher restarted whenever it exits (2026-11-19: the capture stalled mid-walk, the publisher exited as designed, and
 # nothing restarted it: no depth for the rest of the run, so the node refused to walk). The node stands while depth is stale.
 start_tmux x2p_depth "$ROSENV && while true; do $PY $X2P/deploy/acp/robot/d435_pub.py --dev ${X2P_D435_DEV:-/dev/video11}; \

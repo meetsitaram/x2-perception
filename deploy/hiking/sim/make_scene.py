@@ -43,7 +43,7 @@ TILE = 8.0
 # over their height-field ridges (no collision, outside the depth camera's groups 1/4/5).
 SURFACE = [("hik_slope", "grass"), ("hik_stairs", "concrete"), ("hik_platform", "concrete"), ("hik_gap", "concrete"),
            ("hik_boxes", "concrete"), ("hik_small_boxes", "concrete"), ("hik_rough", "dirt"), ("ext_log", "grass"),
-           ("ext_wedges", "grass"), ("ext_stairs", "concrete"), ("ext_log_corridor", "grass"), ("apparatus:ours_v2", "plywood"), ("apparatus", "concrete"),
+           ("ext_wedges", "grass"), ("ext_stairs", "concrete"), ("ext_log_corridor", "grass"), ("apparatus:ours_v2", "plywood"), ("apparatus:ours_v3", "plywood"), ("apparatus:ours_v4", "nist_osb"), ("apparatus", "concrete"),
            ("tp:single_beams", "grass"), ("tp:beam_fields", "grass"), ("tp:blocks", "concrete"), ("tp:wedges", "grass"),
            ("tp:tight_spots", "concrete"), ("tp:log_corridors", "grass"), ("tp:homes", "floor"), ("tp:street_front", "asphalt"),
            ("tp:stairs", "concrete"), ("tp:wedge_field", "grass"), ("tp:beam_pile", "grass"), ("tp:loose_debris", "dirt"),
@@ -70,7 +70,14 @@ TP_TYPES = ("single_beams", "beam_fields", "blocks", "wedges", "tight_spots", "l
 # 4x4s, treads and landing are the CAD's own boxes. The old "apparatus:eval" raster (PA_APPARATUS_DIR) kept post / bracket /
 # panel tops under 0.5 m, which eval/solid_course.py turned into grey concrete columns (2-16 cm wide, up to 0.43 m) 0.6-0.9 m
 # from the stations. PARK_ALL_APP=apparatus:eval restores the old one (scene park_all_v1 always has it).
-PARK_ALL_APP = os.environ.get("PARK_ALL_APP", "apparatus:ours_v2")
+# 2026-12-06 (coordinator, after the user's 2026-12-03/04 "teeth on the wedges"): ours_v3 = the ours_v2 data with riser tops that follow
+# the ramp slopes (eval/apparatus.py SLOPE_FIXED); ours_v2's flat-topped risers stood up to ~10 cm out of the ramp faces in every sim scene
+# 2026-12-06 (user, on the r3 drone fly-through: "make sure the training, eval, sim setup all use the same one"): the official
+# apparatus is NIST r3 = eval course ours_v4 (eval/nist_canonical.py), drawn with the drone build's photo textures (its r3_look.json);
+# ours_v2 / ours_v3 are refused by eval/apparatus.py unless NIST_NONCANONICAL_REASON says why
+NIST_TILES = ("apparatus:ours_v2", "apparatus:ours_v3", "apparatus:ours_v4")
+PARK_ALL_APP = os.environ.get("PARK_ALL_APP", "apparatus:ours_v4")
+LOOK = {}                                           # the NIST r3 look (materials, textures) of an ours_v4 tile in this scene
 PARKS = {
     # the terrain park (default): terrain-park's extended map (extended_v4k, what the policies trained on), all nine types along
     # x in three lanes by level, plus a lane of Hiking's paper types and our apparatus
@@ -122,10 +129,13 @@ PARKS = {
                     (TILE, ["hik_boxes_L2", "hik_small_boxes_L2", "hik_rough_L2", "hik_stairs_down_L2"]),
                     (-TILE, ["ext_log_single", "ext_wedges", "ext_stairs_up", "apparatus:eval"])],
 }
-# every park's apparatus is PARK_ALL_APP (default ours_v2); park_all_v1 keeps the old one, park_all_v2 always has ours_v2
+# every park's apparatus is PARK_ALL_APP (default ours_v4 = NIST r3); park_all_v1 keeps the old one, park_all_v2 always has the official one
 PARKS = {k: [(y, [(PARK_ALL_APP if n == "apparatus:eval" else n) for n in t]) for y, t in v] for k, v in PARKS.items()}
-PARKS["park_all_v2"] = [(y, [("apparatus:ours_v2" if n == PARK_ALL_APP else n) for n in t]) for y, t in PARKS["park_all"]]
-PARKS["park_all_v1"] = [(y, [("apparatus:eval" if n == PARK_ALL_APP else n) for n in t]) for y, t in PARKS["park_all"]]
+PARKS["park_all_v2"] = [(y, [("apparatus:ours_v4" if n == PARK_ALL_APP else n) for n in t]) for y, t in PARKS["park_all"]]
+# the gamepad practice scene at the official apparatus (spawns nist_*, cams_nist.json): ours_v3 = the ours_v2 data with riser tops
+# that follow the ramp slopes (2026-12-06: ours_v2's flat-topped risers stand up to ~10 cm out of the ramp faces; the eval refuses it)
+PARKS["park_all_nist"] = [(y, [("apparatus:ours_v4" if n == PARK_ALL_APP else n) for n in t]) for y, t in PARKS["park_all"]]
+PARKS["park_all_v1"] =[(y, [("apparatus:eval" if n == PARK_ALL_APP else n) for n in t]) for y, t in PARKS["park_all"]]
 APPARATUS_OPEN = {"start_gate": math.pi / 2, "side_gate": math.pi / 2, "door_leaf": math.pi / 2}   # hinge -> drawn angle
 APPARATUS = []                                    # world shifts of pasted apparatus tiles
 # One apparatus model per scene, never both stacked (user, 2026-11-17: "It's ok to have either map, just don't have both
@@ -390,7 +400,7 @@ def solid_eval_course(crs):
             out.vis.append(dict(b, label="beam", mat="wood", noflat=True))
         else:
             # ours_v2: its deck-level solids (treads, landing, 4x4s, low station parts, raster risers) are the plywood deck's
-            out.boxes.append(dict(b, mat="hidden" if cad else "plywood" if getattr(crs, "name", "") == "ours_v2"
+            out.boxes.append(dict(b, mat="hidden" if cad else b["mat"] if b.get("mat") and getattr(crs, "look", None) else "plywood" if getattr(crs, "name", "") in ("ours_v2", "ours_v3")
                                   else label_material(b.get("label", "")) if b.get("label") not in ("riser", "cell", "solid") else "concrete"))
     r = dict(getattr(crs, "route", None) or {})
     r["beam_lines"] = []                                   # now boxes: solidify_beams must not draw / flatten them again
@@ -405,11 +415,14 @@ def _course(name):
     if name.startswith("apparatus:"):
         from apparatus import Apparatus
         nm = name.split(":", 1)[1]
-        if nm == "ours_v2":                 # the eval's official-CAD apparatus: from eval/data/apparatus (APP_V2_DIR overrides)
+        if nm in ("ours_v2", "ours_v3", "ours_v4"):    # the eval's official-CAD apparatus: from eval/data/apparatus (APP_V2_DIR overrides)
             keep = os.environ.get("PA_APPARATUS_DIR")
             os.environ["PA_APPARATUS_DIR"] = os.environ.get("APP_V2_DIR", str(HERE.parents[2] / "eval" / "data" / "apparatus"))
             try:
-                return Apparatus(nm)
+                a_ = Apparatus(nm)          # refuses the old NIST builds (eval/nist_canonical.py)
+                if getattr(a_, "look", None):
+                    LOOK.update(a_.look)
+                return a_
             finally:
                 if keep is None:
                     os.environ.pop("PA_APPARATUS_DIR")
@@ -535,6 +548,19 @@ def terrain(scene):
                                    y=round(sp["y"] + sh[1], 3), yaw_deg=round(math.degrees(sp.get("yaw", 0.0)), 1), tile=n))
             if n.startswith("apparatus:"):
                 APPARATUS.append(list(sh))
+            if n in NIST_TILES and getattr(crs, "route", None):
+                # the official (NIST) apparatus: named spawns nist_start (the eval route's start) and nist_<section> at the last
+                # waypoint before each later section, facing its first waypoint (user, 2026-12-06: "spawn the robot at the
+                # official nist apparatus, so i can practice navigating with my gamepad"); world = apparatus frame + shift
+                sx, sy, syaw = (list(crs.spawn) + [0.0])[:3]
+                SPAWNS.append(dict(name="nist_start", x=round(sx + sh[0], 3), y=round(sy + sh[1], 3), yaw_deg=float(syaw), tile=n))
+                wps = crs.waypoints
+                for i in range(1, len(wps)):
+                    a = wps[i - 1]
+                    b = next((w for w in wps[i:] if math.hypot(w["x"] - a["x"], w["y"] - a["y"]) > 0.1), None)   # skip turns in place
+                    if wps[i]["section"] != a["section"] and wps[i]["section"] != "landing" and b is not None:
+                        SPAWNS.append(dict(name="nist_%s" % wps[i]["section"], x=round(a["x"] + sh[0], 3), y=round(a["y"] + sh[1], 3),
+                                           yaw_deg=round(math.degrees(math.atan2(b["y"] - a["y"], b["x"] - a["x"])), 1), tile=n))
             if n in PROP_TILES:     # canvas cells of this tile, for the prop overlay
                 i0, i1 = int(round((xe - x_lo) / res)), int(round((xe + TILE - x_lo) / res))
                 j0, j1 = int(round((y - TILE / 2 - y_lo) / res)), int(round((y + TILE / 2 - y_lo) / res))
@@ -670,6 +696,20 @@ def add_surfaces(spec, out):
     if not (src / "plywood.png").exists() and os.environ.get("PA_TERRAIN_V4K"):   # the CAD export has none: terrain-park's own
         src = pathlib.Path(os.environ["PA_TERRAIN_V4K"]).parents[1] / "apparatus" / "ours" / "cad" / "fusion" / "textures"
     spec.add_material(name="hidden", rgba=[0, 0, 0, 0])      # collision walls the apparatus CAD model draws
+    for name, e in (LOOK.get("materials") or {}).items():    # NIST r3 (ours_v4): the drone build's photo textures, copied into the scene
+        kw = dict(rgba=list(e.get("rgba", [1, 1, 1, 1])), specular=float(e.get("specular", 0.1)), shininess=float(e.get("shininess", 0.2)),
+                  reflectance=float(e.get("reflectance", 0.0)))
+        if e.get("tex"):
+            dst = tex / ("nist_" + pathlib.Path(e["tex"]).name)
+            if not dst.exists():
+                import shutil
+                shutil.copy(pathlib.Path(LOOK["dir"]) / e["tex"], dst)
+            if not any(t.name == "tex_" + name for t in spec.textures):
+                spec.add_texture(name="tex_" + name, type=mujoco.mjtTexture.mjTEXTURE_2D, file=str(dst))
+            sx, sy = e.get("size_m", [1.0, 1.0])
+            spec.add_material(name=name, textures=["", "tex_" + name], texuniform=True, texrepeat=[1.0 / sx, 1.0 / sy], **kw)
+        else:
+            spec.add_material(name=name, **kw)
     for name, rgba in dict(paving=[0.70, 0.68, 0.64, 1], car=[0.62, 0.08, 0.08, 1], rubber=[0.08, 0.08, 0.08, 1],
                            metal=[0.55, 0.57, 0.60, 1]).items():
         spec.add_material(name=name, rgba=rgba, specular=0.2)
@@ -855,7 +895,7 @@ def _reg(b, geom, quat):
 
 def build(scene, out: pathlib.Path):
     global APPARATUS_MODEL
-    if scene in PARKS and any(n == "apparatus:ours_v2" for _, t in PARKS[scene] for n in t) and APPARATUS_MODEL == "cad":
+    if scene in PARKS and any(n in NIST_TILES for _, t in PARKS[scene] for n in t) and APPARATUS_MODEL == "cad":
         # the CAD export (models/acp_depth/runs/park_app) is the old apparatus, not ours_v2: one apparatus model per scene
         print("  apparatus ours_v2: APPARATUS_MODEL cad -> eval (its CAD boxes are physics and drawing)")
         APPARATUS_MODEL = "eval"
@@ -929,6 +969,8 @@ def build(scene, out: pathlib.Path):
                     mat = surface_at(info, scene, cx_, cy_)
                     if mat == "plywood" and float((sub > 0.07).mean()) < 0.5:
                         mat = "concrete"        # ours_v2's tile: plywood on the deck pieces only, the floor around stays concrete
+                    if mat == "nist_osb" and float((sub > 0.07).mean()) < 0.5:
+                        mat = LOOK.get("floor_material", "concrete")    # NIST r3: the venue carpet around the deck
                 elif "driveway" in fa[0]["course"]:
                     mat = fa[1][1] if abs(cy_ - fa[0]["lane_y"]) < 1.5 and float(sub.max()) > 0.01 else fa[1][0]
                 else:
@@ -1100,6 +1142,9 @@ def build(scene, out: pathlib.Path):
         raise
     info.update(scene=scene, ngeom=m.ngeom, boxes=len(boxes), mujoco=mujoco.__version__,
                 grid=None if grid is None else list(grid.shape), x0=x0, y0=y0, res=res)
+    if any(t.get("course") == "apparatus:ours_v4" for t in info.get("tiles", [])):
+        import nist_canonical as NC                            # the r3 md5 stamp (eval/nist_canonical.check_scene reads it)
+        info["nist_canonical"] = NC.stamp()
     (out / "scene.json").write_text(json.dumps(info, indent=1, default=float))
     print("scene %s -> %s (%d geoms, %d boxes, mujoco %s)" % (scene, out / "scene.xml", m.ngeom, len(boxes), mujoco.__version__))
 

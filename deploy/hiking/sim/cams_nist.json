@@ -1,0 +1,33 @@
+{
+  "about": "Spectator cameras for the gamepad sim at the official (NIST) apparatus (mirror_view.py; L1 tap = next, R1 tap = previous). Camera 0 is always the chase camera behind the robot; the cameras below are 1, 2, ... in this order. Each stands still at (x, y), eye h metres above the floor, and turns to keep the robot in view. The viewer re-reads this file when it changes: no restart needed.",
+  "frame": "apparatus (eval/data/apparatus/ours_v4 = NIST r3, same frame as ours_v2): origin = the deck's corner at the start end (the end with the start area and the door), x along the apparatus from the start end towards the stairs and landing (deck x 0 to 10.97 m), y across it (deck y 0 to 2.44 m; y = 0 is the front side, where the stairs are), z up; metres. A spot off the apparatus has x < 0, x > 10.97, y < 0 or y > 2.44. The floor around the deck is 0.14 m below the deck top; h is measured from that floor.",
+  "tile": "apparatus:ours_v4",
+  "tile_also": ["apparatus:ours_v3", "apparatus:ours_v2"],
+  "cams": [
+    {
+      "name": "U1 user marker, front side by the start area",
+      "x": 1.3,
+      "y": -0.55,
+      "h": 1.52
+    },
+    {
+      "name": "U2 user marker, front side by the door and 4x4s",
+      "x": 3.1,
+      "y": -0.55,
+      "h": 1.52
+    },
+    {
+      "name": "U3 user marker, front side mid",
+      "x": 5.0,
+      "y": -0.55,
+      "h": 1.52
+    },
+    {
+      "name": "U4 user marker, front side before the stairs",
+      "x": 7.55,
+      "y": -0.55,
+      "h": 1.52
+    }
+  ],
+  "note_user_markers": "2026-12-06: the user's 4 marked spots, read off their screenshot of the top view (about +-0.2 m), 5 ft (1.52 m) above the floor; placeholders saved in the coordinator's scratchpad."
+}

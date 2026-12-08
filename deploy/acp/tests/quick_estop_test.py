@@ -63,7 +63,8 @@ check("A+X + 3 pumps still e-stops", p.estop)
 p = Fake(); step(p, L1=1)
 for v in (1.0, 0.0, 1.0): step(p, l2=v)
 check("L1 + double L2 does not e-stop any more", not p.estop)
-# 8. turn on the right stick (default): left stick sideways no longer turns
+# 8. turn on the right stick (layout "right", the default until 2026-12-06; the r2 default is tested in turn_r2_test.py)
+P.TURN_STICK = "right"
 p = Fake(); out = step(p, l2=1.0, ly=-1.0, lx=1.0)
 check("left stick sideways does not turn (turn stick right)", out["wz"] == 0.0 and out["vx"] > 0.4)
 out = step(p, rx=-1.0)
