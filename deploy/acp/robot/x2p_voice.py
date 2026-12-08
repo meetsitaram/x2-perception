@@ -108,12 +108,19 @@ class Speaker:
             r = self.PlayTts.Request()
             r.header.header.stamp = self.node.get_clock().now().to_msg()
             r.tts_req.text = text
-            r.tts_req.priority_level.value = prio
+            # 2026-12-08 first robot test: only the e-stop (priority 10, interrupting) was heard; the priority-6 notes were
+            # accepted but not heard. Every note now goes at SYSTEM_L7 or above and interrupts (notes are short and spaced).
+            r.tts_req.priority_level.value = max(prio, 7)
             r.tts_req.domain = "x2p"
             r.tts_req.trace_id = "x2p_%d" % int(time.time() * 1000)
-            r.tts_req.is_interrupted = prio >= SAFETY
-            if self.cli.wait_for_service(timeout_sec=1.0):
-                self.cli.call_async(r)              # fire and forget
+            r.tts_req.is_interrupted = True
+            if not self.cli.wait_for_service(timeout_sec=5.0):    # at start the service may not be discovered yet
+                print("  TTS service not found: %s" % text, flush=True)
+                return
+            f = self.cli.call_async(r)
+            f.add_done_callback(lambda f_, t=text: print("  tts %s: %s" % (
+                "ok" if f_.result() is not None and f_.result().tts_resp.is_success else "FAILED",
+                (f_.result().tts_resp.error_message if f_.result() is not None else f_.exception()) or t), flush=True))
             time.sleep(0.12 * len(text.split()) + 0.4)   # roughly the time it takes to say it: notes do not talk over each other
         elif self.backend == "gtts":
             d = os.path.expanduser("~/.cache/x2p_voice")
