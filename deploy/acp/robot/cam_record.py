@@ -91,8 +91,9 @@ class DepthLog:
 
 # recording on / off from the pad (user, 2026-12-08: "d-pad up to enable recording, d-pad down to disable recording - if the
 # compute is tight"): pad.py creates this file on D-pad down and removes it on D-pad up. While it exists the open segment is
-# closed, no head frame is decoded, the waist colour camera is released (frees its USB 2 share for the depth stream) and depth
-# frames are dropped. It persists across restarts (the start log and the voice say so).
+# closed, no head frame is decoded, waist colour and depth frames are dropped (nothing encoded or written). The colour camera
+# stays open: the model's depth (/dev/video11, d435_pub.py) shares its USB 2 link, and this switch must never touch that link
+# (user, 2026-12-08: "make sure these dont clash with the model's access to the depth cam feed"). It persists across restarts (the start log and the voice say so).
 REC_OFF = os.environ.get("X2P_REC_OFF", os.path.expanduser("~/x2-perception/log/rec_off"))
 _OFF = dict(v=False, t=-1e9)
 
@@ -240,17 +241,15 @@ def colour_loop(dev, size, fps, rec):
             time.sleep(3.0)
             continue
         while not STOP.is_set():
-            if rec_off():                                   # off: give the camera (and its USB share) back
-                break
-            ok, img = cap.read()
+            ok, img = cap.read()                            # kept open while recording is off (frames dropped in rec.add): the
+                                                            # D435's depth for the model shares this USB 2 link, and opening /
+                                                            # closing the colour stream mid-run is not proven safe for it
             if not ok:
                 print("waist colour camera read failed; reopening", flush=True)
                 break
             rec.add("waist_colour", img, time.monotonic())
         cap.release()
         time.sleep(1.0)
-        while rec_off() and not STOP.is_set():
-            time.sleep(0.5)
 
 
 def main():
