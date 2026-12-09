@@ -204,6 +204,33 @@ def riser_reach(data_cfg, rec=None):
     return {"risers": r["risers"], "past_3cm": r["past_3cm"]}
 
 
+def nist_canonical(data_cfg, rec=None):
+    """2026-12-06 (user: "Make sure the training, eval, sim setup all use the same one so we don't get into incorrect maps again and
+    again"): a cfg that trains on the NIST tile (tile_walls["app_nist"] of a trained tile) must carry NIST r3: its rows' md5 and the
+    NIST window of its scan / physics maps (acp/nist_canonical.py, a byte copy of eval/nist_canonical.py; eval/test_nist_canonical.py
+    keeps them equal). Older builds (source tile, r1, r2) are refused unless NIST_NONCANONICAL_REASON names why (recorded)."""
+    from acp import nist_canonical as NC
+    c = json.load(open(data_cfg))
+    g = c.get("goal_tiles")
+    if not g:
+        return {}
+    gt = json.load(open(g["file"] if isinstance(g, dict) else g))
+    used = {(t.get("info") or {}).get("tile_id") for t in gt["tiles"]}
+    tw = gt.get("tile_walls") or {}
+    if NC.TILE_KEY not in tw or NC.TILE_KEY not in used:
+        return {}
+    J = lambda p: p if os.path.isabs(p) else os.path.join(c["dir"], p)
+    ok = NC.check_tile_rows(tw[NC.TILE_KEY], data_cfg)
+    for key, kind in (("hmap", "scan"), ("hmap_phys", "phys")):
+        if c.get(key):
+            ok = NC.check_hmap(J(c[key]), kind) and ok
+    if rec:
+        with open(rec, "a") as f:
+            f.write("nist_canonical %s tile_md5=%s passed=%s override=%r\n" % (NC.CANONICAL, NC.tile_md5(tw[NC.TILE_KEY]), bool(ok),
+                                                                          os.environ.get(NC.OVERRIDE_ENV, "")))
+    return {"nist_r3": int(bool(ok))}
+
+
 def families_or_refuse(data_cfg):
     """trained goal families; [] only for a reference-only cfg (no goal tiles). 2026-11-30: "if fams else {}" skipped the audit;
     goal tiles with no trained family is a cfg error, refused"""
@@ -246,6 +273,7 @@ def check(data_cfg, run_dir, quiet=False):
     # reference-only cfg (no goal tiles): no height-field audit to run; solid_objects below audits its props
     counts = SR.heightfield_gate(data_cfg, fams, record=rec) if fams else {"reference_only": 1}
     counts = dict(counts, **{"riser_reach: " + k: v for k, v in riser_reach(data_cfg, rec).items()})
+    counts = dict(counts, **nist_canonical(data_cfg, rec))
     counts = dict(counts, **{"objects: " + k: v for k, v in solid_objects(data_cfg, rec).items()})
     counts = dict(counts, **{"seen: " + k: v for k, v in seen_phys(data_cfg, rec).items()})
     if rec:

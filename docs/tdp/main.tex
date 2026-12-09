@@ -329,7 +329,7 @@
 
 \begin{abstract}
 We will compete in the mobility tasks with the AgiBot X2 provided at the conference, running our own perceptive locomotion
-software. Its core is Adaptive Contact Planning (ACP), a learned perceptive locomotion controller. ACP was originally developed on the Unitree G1, with height maps from a
+software. Its core is ACP (He et al., 2026)~\cite{acp}, an attention-based contact planner paired with a contact-conditioned tracker, a learned perceptive locomotion controller. ACP was originally developed on the Unitree G1, with height maps from a
 LiDAR; we implemented it for the AgiBot X2 and replaced the LiDAR with a custom-mounted depth camera. The X2's built-in depth
 camera cannot see the ground close to its feet, so we add an Intel RealSense depth camera on a 3D-printed chest mount and train a small depth student
 that turns the camera image into the height maps ACP expects, using only proprioception and the depth stream. In a held-out MuJoCo replica of the competition

@@ -2368,3 +2368,230 @@ point (31,000 recommended) and the std ceiling before it.
 
 ## X11 (2026-12-05) 19 cm slab investigation opened (user: no anchor, slab contacts first)
 - Doc: `docs/findings/SLAB_19CM_INVESTIGATION_20261205.md` (where we are, causes, target swing arc and pass marks, plan, sigma).
+
+## X12 (2026-12-06) Slab scorer missed near starts; the policy steps up during the zero-command stand
+- **Evidence:** at B 34,000, from 0.02 / 0.05 m, the robot steps onto the slab during the first 1.5 s stand, while the stick is centred, before the analyzer's T_ON = 1.5 s (eval/tools/block_step_test.py). In r0.05 seed 3 the left foot is already on top when the stand ends. The scorer showed "0 (0/0)" for those rows. Measured from t = 0: lead toe at the face about +10 cm, with lip / face touches in all 5 seeds.
+- **Open:**
+  - The broad eval analyses swings from t = 0.
+  - It measures uncommanded motion: a foot lifting off or the pelvis moving while the command is zero. On the robot that would be stepping onto a slab without being asked.
+- **Cause (X12, coordinator, 2026-12-06):**
+  - With the stick centred, the node's PadGoal gives the policy the goal (0, 0, heading hold), i.e. "stand here".
+  - Step-ups counted after the 1.5 s stand from 0.02 / 0.05 m: 32,500 10 / 11; B 33,000 10 / 10; B 33,500 8 / 6; B 34,000 0 / 0.
+  - So the uncommanded step-up appeared during slab-only training (33,500 -> 34,000). The frozen planner did not change, so the tracker learned it.
+  - Likely reason: every slab episode starts with the goal already across the slab. The slab curriculum has no "stand still next to the slab" goal, so near a slab the tracker learned "climb", whatever the goal says.
+- **Fix candidate:** slab episodes that begin (and pause mid-route) with a zero goal next to the slab for 1-3 s, and a cost for stepping while the goal is zero (standatgoal already exists for stations). Also score uncommanded motion.
+
+## X13 (2026-12-06) B 34,000's clean step-ups come with backing away, leaning back and uncommanded walking
+- **Evidence:**
+  - Broad eval (eval/out/slab19_broad/compare_B.md; 100 random approaches, the same for each checkpoint):
+    - toe misses 32,500 88 %, B 33,500 57 %, **B 34,000 1 % (noisy 3 %)**, 34,500 68 %, 35,000 69 %;
+    - heel rule unlearned (66-100 % misses);
+    - 100/100 success, no falls.
+  - But 34,000 moved with the stick centred in 100/100 episodes (89 lifted a foot; pelvis p90 43 cm). During the stand it mostly backs away from the step, from 0.7 / 0.95 m to 0.83 / 1.08 m. Its first foot reaches the top at 4.9 s, against 2.0 s at 32,500.
+  - Torso lean on the slab (FK, scorer trajectories): 32,500 p50 -1.3 deg, 12 % of frames below -5 deg; B 33,000 -4.9 deg, 49 %; B 34,000 -6.0 deg (p10 -18), 52 %. The user saw it fall back with no stable stance.
+  - Planned targets behind the pelvis by more than 5 cm, first 3 s: 11 % of targets at 34,000 (down to -21 cm), 0 % at 32,500 / 33,000. The frozen planner follows the robot backing away.
+- **Reading:** to meet the toe rule from near starts, 34,000 learned to retreat during the zero-goal stand and take a run-up, leaning back. That is reward hacking of the toe gate plus the missing "stand here" practice (X12). Without the anchor nothing holds the posture.
+- **Fix candidates for slab19C:**
+  - zero-goal stand / pause episodes beside the slab;
+  - a cost on moving while the goal is zero and on stepping away from the goal;
+  - a torso-pitch band (backward lean beyond 5 deg costs);
+  - judging checkpoints on the broad eval (which now includes uncommanded motion and time to the top).
+
+## X14 (2026-12-06) What the student can see of the NIST contacts (seed 2008, ours_v3, C_c_a + 32,500 robot mode)
+- **In the camera's view within 1 s before contact:** wedge foot hits 24/24, 4x4 foot hits 13/13; the B1 partition 4/9 (its bottom 8/9); stair-wall arm contacts 0/6 (at 0.68-1.62 m, above the waist camera).
+- **Student maps:** they cover every spot. Height within 5 cm: wedges 46-56 %, 4x4 53 % (the student reads them about 5 cm low). Walls show above 0.40 m in 95-97 % of frames, but a 1.6 cm panel lands in a neighbouring 10 cm cell.
+- **Decision (user rule: train only on what the student sees):** in slab19D, ACP_SIDEHIT is on for low obstacles, and wall proximity (feet and pelvis near cells above 0.40 m in the map) is charged instead of wall contact. arm_wall is not raised.
+- **Open:** the student's -5 cm bias on low obstacles goes to the next DAgger round. Detail: agentic/state/eval.md.
+
+## X15 (2026-12-06) Why the planner loss does not fall: it is at the label-entropy floor; the restart "dip" is zero rows (asked for as X14; X14 was taken)
+- **Verdict:** no bug, and the planner is being trained. The affordance loss is a cross-entropy to soft labels (a Gaussian, sigma 0.1 m, on a 0.1 m scan grid; planner.py `planner_loss`), so it includes the labels' own entropy. That entropy is about 2.84 nats inside the footprint and 2.7 averaged over it, near edges and steps (CPU calculation). A planner that matches every label exactly scores about 2.8. The logged 3.1-3.2 is therefore only 0.3-0.4 nats of real error. The loss fell from 5.23 (= ln 187, uniform) to 3.24 in the first 900 iterations of s2_v1 and has been near the floor since stage 2.
+- **Restart "dip" (1.8-2.3) is a logging artifact.** The replay is not saved in checkpoints. After each restart it refills from 0, and until it holds 1,000 samples (6-7 iterations) `pstat` logs `loss_affordance = 0.0` with `updates = 0` (train.py, about line 659). Window means that include those rows look low. The first real update after a restart is 3.17 (M_main 33,384) or 3.33-3.50 (s3_ft1), and then 3.2 again.
+- **It is being updated:** Adam at 1e-4 (no schedule), 10 x 4,096 per iteration, never frozen in these runs. Parameter change between checkpoints (|dw|/|w|): M_main 33,500 -> 36,000 0.33; 36,000 -> 39,000 0.32. On fixed synthetic maps from 36,000 -> 39,000 (flat, 15 cm step up/down, 19 cm slab, gap), foot-target KL was 0.03-0.21. Decoded foot targets moved 4-16 cm on average, and 29-57 % of them changed (the slab and the step up changed most). From s2_v1 4,000 -> M_main 39,000 the targets moved 17-25 cm. Script: `/tmp/claude-1000/-home-stickbot--claude-spares-spare-qi3Bol/6e3fe5b7-4b53-4768-86bb-e8c6258e406f/scratchpad/pl/cmp.py` (temporary).
+- **Labels:** aligned (history, scan, goal and root all sampled at the same even step; labels in the body-yaw frame of that step; scan is terrain minus root z, as are the labels). Remaining error comes from (a) many walks for similar maps landing on different footholds (tracker std 0.22-0.34, bumped walks admitted, ACP_CLEAN_HINDSIGHT off in M_main), which the loss cannot go below, and (b) a 1M buffer that turns over about every 140 iterations. So the planner follows the current data (32 % weight change, targets moving cm on slab/step maps) instead of converging.
+- **Open / to make it learn (next run after slab19D):**
+  - Log `l_aff - H(label)` (the reducible KL) and top-1 foot-target error in cm per family on a fixed held-out label set. Skip the logging of rows with `updates == 0`.
+  - Save the replay with the checkpoint, or require 100k+ samples before updates: today the first ~20 updates after a restart reuse 1-300k samples 10 x 4,096 times.
+  - Make the labels consistent: clean hindsight on, outcome weights (pqv3), and fewer bumped walks for the same map.
+  - LR decay or an EMA planner for exports, so exported targets stop drifting 4-16 cm per 3,000 iterations.
+- **Correction to X10 (2026-12-06, see X15):** "the planner loss is flat, so it is not learning" was wrong. The loss is a cross-entropy to soft Gaussian labels, whose own entropy is about 2.8 nats, so 3.1-3.2 leaves only 0.3-0.4 nats of real error. The planner is updated every iteration (weights change about 33 % per 3,000 iterations; foot targets move 4-16 cm between checkpoints). The low values after restarts are logging artifacts (rows with 0 updates while the replay refills).
+
+## X16 (2026-12-06) The student misses the NIST partition, and the teacher's eval map has no walls at all
+- **Evidence:** NIST seed 2008, B1 station, t 38.0 s and 46.4 s (eval/out/nist_spectator/why_wall.py).
+  - The overlay places cells correctly: on the ramp the student matches the teacher raster within 1-3 cm.
+  - The 0.79 m partition's own cells read +0.05-0.09 m in the student map. Cells 0.1 m beside or behind it read +1.20-1.65 m, two of them over bare floor.
+  - On ours_v2 / v3 the teacher's perfect-map raster has no walls (they are separate collision boxes), so those cells read 0.00.
+- **Implication:** if training maps and student labels also lack walls, the policy never saw walls in its inputs, which would explain the wall bumps. Being checked before slab19D launches.
+- **Overlay now:** student cells coloured by height; no-go cells (> 0.45 m) as solid red columns.
+- **X16 update (slab19D build agent):** the training teacher maps DO include walls. route_seen_maps patches take the maximum of the physics raster, tile_walls and props (NIST 0.93 m panel reads 0.93; garage side wall 3.6). Only the eval course raster (ours_v2 / v3) lacks them. The student's DAgger labels are collected on eval / park courses (models/acp_depth collect.py / park_sims.py), so they likely lack walls. The student would then never learn walls, while the policy was trained with them: a likely cause of the wall bumps in student runs. **Fix after slab19D:** stamp wall boxes into the eval / park height rasters, regenerate the student labels, retrain the student. Owner: student / eval track.
+
+## X17 (2026-12-06) The slab arms' broad-eval swings were measured outside training: the eval uses the pad goal, slab training never did
+- **Evidence:**
+  - The broad eval drives like the robot: a 1.5 s zero-goal stand, then the deploy PadGoal 1 m ahead. B / C slab episodes never had a pad goal or a stand (pad routes at levels 0-4 only; slab episodes are level 9; dbg_pad* = 0).
+  - Same weights, same lift-off bucket (5-15 cm): C 35,000 misses 89/91 in the eval but 22 % in training. C's training misses fell in every bucket over 34,000 -> 35,000.
+  - No reward conflict, no det-vs-noisy gap, no instability (LR 5.7 -> 4.7e-5, KL at target).
+  - B 34,000's 1 % came from backing away during the stand and a run-up. C's zero-goal-motion cost removed the back-off, and the misses came back.
+- **Fix:** slab19D puts pad routes (stand plus PadGoal) on every family and level; logs pad episodes separately; regression alarm and scoring every 250 iterations. Detail: investigation doc, last section.
+
+## X18 (2026-12-06) The NIST training tile still has wedge teeth (the 12-04 "fix" was partial)
+- **Evidence:** independent check, eval/out/slab19D/wedge_check/ (a 1 cm ray on the built training MuJoCo model, sloped ramp cells):
+  - slab19D's ext_app_nist is the 12-04 option-C build (ours_v2 with shortened risers), not slope_tops. Goal tiles 38d84c2e...; physics hmap 91e3721b...; scan hmap 0b649727....
+  - 461 points > 2 cm, 126 > 3 cm, max 4.15 cm; the worst is a flat-topped 16 cm riser (box 682) at the top edge of a 15 deg ramp. The scan patch shows the same (46 cells > 2 cm).
+  - ours_v3 (slope_tops): 19 points > 2 cm, max 3.3 cm. The 12-04 report (">3 cm 23 -> 0") used a coarser grid and missed this.
+  - Open: a seam at y = 1.24 m where the scan reads up to 13 cm above the design.
+- **Action:** rebuild the app tiles from ours_v3 before slab19D; independent re-measure; launch only on the coordinator's "wedge OK".
+- **One canonical NIST source (2026-12-06, eval monitor):** NIST r3 is the only NIST apparatus: eval course `ours_v4` (= the r3 tile's own 720 boxes and physics raster, eval/data/apparatus/ours_v4), training tile app_nist md5 5baa9186, sim tile apparatus:ours_v4 with the drone build's photo textures. Registry eval/nist_canonical.py (+ byte copy models/acp/code/acp/nist_canonical.py); load-time refusal of ours_v2 / ours_v3 / *_nosed / nist / source tile / r1 / r2 in eval/apparatus.py, acp/realism_gate.py (training), deploy/hiking/sim/run_sim.sh + make_scene.py (sim), override only NIST_NONCANONICAL_REASON. Proof per consumer (1 cm ray on a wedge row, 108 ramp-face points, 0 > 2 cm, max 0.22 cm from the CAD design; sim scenes within 0.001 cm of the eval): eval/out/nist_r3_consumers/; test eval/test_nist_canonical.py. Open: node run cfgs other than slab19D still name the source tile (reported, not edited); the node code copy of realism_gate gets the check at the next ACP sync.
+- **X17 confirmed (2026-12-06):** removing the eval's 1.5 s centred-stick stand (and nothing else) gives toe misses of 0-1 / 200 for B 34,000, B 34,500 and C 35,000 (deterministic; noisy 0-2 %), with the pad goal or the training goal. With the stand: 1 % / 68 % / 92 %. The stand alone caused the swings; no slab episode in B / C ever had a zero goal. slab19D's start stops train exactly this. The heel rule still fails without the stand (C 35,000 85 %, B 34,500 42 %). Eval switches: BST_GOAL=station, BST_T_ON=0 (eval/tools/block_step_test.py, opt-in).
+- X19 (2026-12-06) NIST r3 (ours_v4) apparatus, 150 trials each: robot bundle (pair 32,500 + depth student C_c_a) 87/150 to the end (58 %), 32,500 on the teacher map 134 (89 %), M_main 35,500 141 (94 %). NIST stairs up, of the climbs that reached the stairs: bundle 88/104 (85 %), teacher 134/137 (98 %). The stair losses come from the student's TRACKER scan (student scan to the tracker only: 32/38; student map to the planner only: 43/44): tread edges smeared (points within 4 cm of an edge off 5-6 cm, p90 17-21 cm), toe below the nose in 10-35 % of crossings, knee / shin hits on the tread above, all 16 failures are falls (treads 1-4). Open: student retrain with sharper stair edges for the tracker scan (owner: coordinator, needs the user's go). Detail: eval/out/nist_v4_app_20261206/.
+- X20 (2026-12-06) "Skipped a tread" on stairs was a scorer label, not a gait fault: arcs_D counted the second foot's floor-to-tread-2 swing of a normal step-over-step climb. slab19D 35,250 lands a foot on every tread, up and down (0 untouched treads on block and garage stairs); real descent skips existed only in B 34,000 (23/40, with its 24 falls) and C 34,500 (2/40), and slab19D removed them. Weak spot: toe / heel clearance over the landing nose p10 3.8 cm (block stairs) and 2.9 cm (garage), below the 10 cm rule. Label fixed in arcs_D.py ("step-over-step (foot to tread 2)"). Evidence: scratchpad seq.py / clr.py outputs.
+- 4x4 toe scrape cause (2026-12-06, slab19D 35,250): the step-over swing starts with the toe already at the face (median 2.6 cm) and slides up it; the toe gate only charges after the toe moves 1 cm closer than its lift-off point inside a 10 cm zone, and face / lip contact cost 0 (ACP_SLAB_W_FACE=0, strike 0, stand-back terms 0), so a scrape from the face pays ~0 while a swing from further back pays 4-6 (gate replay on the arcs: 0-3 cm lift-off 0.00, 6-10 cm 5.75). History: 32,500 toe at face p50 +5.6 cm / 0.85 contacts per crossing; lost in B / C (2,000 its slab-only goals: beams weight 0) to -0.4 / 1.38-1.47; D brought beams back (levels 8.3-8.5 = 10.5-14 cm beams; the 8.9 cm eval 4x4 is barely drawn) but the gate gap keeps it. Not the cause: reference clips (tp_t4x4u toe at face +11.9 cm p50), the solid audit, a disabled rule. Open risk: tracker scan U(+-0.10 m) noise vs an 8.9 cm step. Proposed fix: a low-face (rise < 12 cm) face-line event charging W x max(0, top + 6 cm - toe)/0.10 at the face line regardless of lift-off, W ~100; then pin some beam episodes at L4-6. Detail: scratchpad gc.py / a1-a4.
+- Raw planner vs cleanup (2026-12-06, slab19D 35,250, same episodes; eval/out/slab19D/raw_35250.md): success identical in every family (slab 100, stairs 40/40 up and down, 4x4 20/20, garage 20/20, 0 falls); NIST det 6/10 raw vs 5/10. The cleanup helps on: block-stairs second swing over riser 2 (toe p50 +8.3 raw vs +19.1 cm cleaned; misses 54 % vs 3 %), slab toe misses 44 % vs 36 %, toe over the edge before step-down (slab p90 +2.1 vs -2.7 cm), slab heel misses 72 vs 66 %, more rolls on garage down / NIST. Unchanged: face / lip contacts, unsafe landings, NIST toe-under-tread (15 % vs 13 %). So the tracker carries most of the quality; the cleanup mainly adds stair / top-support margin - what phase 2 must teach the planner.
+- NIST toe-under-tread cause (2026-12-06, slab19E build): (a) top_support counted the cells under the next tread's nose as support (D share 0.78 with the toe 5 cm behind the nose, 1.0 at or past it), so pushing the foot forward only gained; (b) foothold_clean failed on every r3 tread (32 cm padded footprint vs ~24 cm nose to nose) and passed the raw target through. Fixes behind flags: ACP_SLAB_E (overhang-free support), ACP_SLAB_W_NOSE=60 (penalty), ACP_FC_OPEN (cleanup fallback: toe 3 cm behind the nose). Going into phase 2.
+- X21 (2026-12-06) slab19D 35,750 on the full NIST r3 eval (150 trials, teacher maps): 86/150 (57 %, CI 49-65 %) vs 32,500 134 and M_main 35,500 141. Stairs up 86/86 (100 %), toe hits on tread fronts 0.07-0.22 per trial (32,500: 1.6-2.0); toe past the next nose 11 % of stair stances (max 5.7 cm). Failures: wedges 52 (falls in the left turn in place at B2 with feet hitting wedge sides, stalls / falls toward B1 at x 5.5-5.9), flat 12 (vary / pad). Cause: forgetting from the narrowed slab19D mix (wedge families 0, apparatus 4). Action (decision without the user): phase 2 restores the wedge / apparatus / turn coverage at M_main-like weights, with no new wedge rules. Detail: eval/out/nist_v4_app_20261206/D35750_table.md.
+- X22 (2026-12-07) Why slab19D trails on NIST (eval/out/slab19D/why_D36000.md): the loss is in the TRACKER (fixed, 50 seeds, teacher maps: D tracker + M_main planner 34/50, M_main tracker + D planner 43/50; D 36, M 44). It was lost in the C/D line, not during D (C 34,500 5/50, 35,750 27, 36,000 36: recovering). Failures = turns in place on the ramps: B1 stalls (the tracker refuses to step; the student map's smoothed wedge edges remove them: tracker-only student 38/50 vs 27, B1 stalls 8 -> 0) and B2 left-turn falls (~10 / 50 either way, a tracker skill gap). Wedge families 0 in D's mix, apparatus 4 %, vs ~27 % ramps in M_main's. "Moved with zero goal" at 36,000 = a 20-40 ms right-foot unload <= 8 mm at spawn (trend 0 / 14 / 36 / 42 per 100 from 35,250 to 36,000), not a step; zero-goal costs start 0.5 s into a stop. Proposed metric fix: count a lift-off only above 1 cm or 60 ms.
+- X23 (2026-12-07) Pair exports on the 8-GPU node time out: tools/handover.py runs CPU-only at nice 19, while 8 training ranks at 96k envs keep the node at load ~195 on 192 cores (36,250 hit the 2 h limit). Fix: run the export watcher on acp2 (24 cores, idle CPU) with a 3 h limit. For every 8-GPU run, put exports on another machine.
+- X24 (2026-12-07) The B1 "fence" hits are the kitchen counter's end (eval/out/slab19D/fence_B1.md): a thin end panel (1.2 cm, 0.79 m tall, x 6.09, y 1.22-2.44) and the 0.88 m counter edge, 0.5 m east of B1. Wall contact at B1 in 150 / 150 trials for S4 + 36,000 (foot on panel 90 %, arm on counter / panel 100 %), 147 for S2 + 35,750, 148 for 36,000 on teacher maps, 103 for M_main 35,500 (41 % / 36 %). Pelvis drift in the B1 turn p50 0.22 m (S4) vs 0.15 (M_main), 0.19 m of it toward the wall. Causes: the training map lacks the thin panel tail (y 1.22-1.81, where the feet hit), so the wall-proximity term is blind to it; the eval teacher map has no walls at all; the student shows the counter as floor in 95 % of samples (camera height vs counter top?); ACP_ARM_WALL is flat 0.5 (force mode off since 12-06). Smallest fix: rasterise wall boxes > 0.45 m (thin ones widened to one 4 cm cell) into the ext_app_nist training map and the eval teacher map, and turn ACP_ARM_WALL_FORCE=1 on.
+
+### Correction 2026-12-07 ~10:40 PT: the P2 garage-descent "roll-off" was a metric artifact
+- Claim withdrawn: "P2 36,500/36,750 rolls off the garage stairs (toe +20 cm past the next edge, 19–20/20 episodes)".
+- What the arcs show (eval/out/slab19D/arcs/garage_down_D36000_vs_P2_36750.png):
+  - D 36,000 and P2 36,750 both: 20/20 ok, 0 falls, step-over-step to the floor, heel about 30 cm past the first edge.
+  - Cause: toe_over_next measured floor landings against the lower riser.
+- Real difference: 3/20 low-support landings (support p10 5 % vs 99 %) and one lip contact in P2.
+- Action: overhang term paused (agent ae62799c69f48d77f); P2b stays as stair-alignment only, held for the user.
+- Addendum 18:35 UTC: a replay probe that judges each landing on its own tread (floor landings excluded) found real overhangs in P2 36,750: 6 % of garage-down landings had the toe more than 8 cm past that tread's edge, against 0 % for D 36,000 (`~/acp_local/slab19SA/probe_over_lag1.json`). That is small but real, consistent with the 3/20 low-support landings. The overhang term stays paused. P2b staged = stair alignment only (tree ea900a005c684136), DISARM in place. The hash run slab19SA-hash4 is still running to prove the alignment flags take effect.
+
+### X25 (2026-12-07): garage descent edge landings come from the student map; the stall and slide are not reproduced in sim
+- Evidence (eval/out/slab19D/stepdown_stall.md, 568 sim trials, S4 + D 36,000 vs teacher maps):
+  - 0 step-down refusals and 0 falls.
+  - Garage-down landings with less than 75 % of the sole on the tread: student 8 % det / 15 % noisy, teacher 3.6 % / 3.5 %.
+  - Slides over 2 cm: up to 6 % of landings, none over 5 cm.
+  - Both feet slipping together: 1 / 284 for each map.
+- The planner aims 4–5 cm from the nose. The student map's nose error is within one 10 cm cell, which is enough to put the feet on the edge.
+- Open: the real-depth difference at the drop (sunlit concrete, the orange nosing strips, the 0.3 m minimum range).
+- Next:
+  - run the next robot session with --blackbox and replay its depth offline;
+  - add student data at the top of descents with D435-like dropouts past the nose;
+  - a sole-support term on descents, only if the replay clears the map.
+- Side fix: the S4 bundle lacked release_hold.py (node.py imports it). Copied into the desktop bundle. The robot copy was not touched; it already runs.
+
+### X26 (2026-12-07): first wedge-experiment pairs are no better than the baselines; the wedge panel is too noisy to tell
+- Wedge panel (20 routes, teacher maps): W 36,250 fails 10/20 and WP 36,500 fails 9/20. The baselines on the same node and code: D 36,000 fails 7 and M 35,500 fails 5. Turn-in-place routes: W 4/6 and WP 3/6, against 6/6 for both baselines (the clearest signal).
+- WP has the fewest back-face toe passes below the face (12 %, against 21–32 %), but its heel-down clearance is worse.
+- Panel defects:
+  - The same pair varies by 2–3 fails per 20 between runs.
+  - Route ew_1.65 falls at 0 s for every pair (a spawn defect).
+  - The we_ routes time out for nearly every pair.
+  - So the panel caps at about 15/20.
+- Detail: eval/out/slab19W/wedge_table.md and eval/out/slab19WP/wedge_table.md. The NIST 150 runs for both pairs are running on node acp.
+
+### X27 (2026-12-07, corrected same day after the user pointed at both feet in the air): real garage descent slip = the stance foot slid off the tread nose after a late, short first step (both ankles unloaded ~0.25 s); the stalls at the top are the planner holding its targets on the landing
+- Evidence: run_20261207_230049, synced to the phone clip within ±0.06 s (eval/out/robot_20261207/slip_analysis.md, slip_analysis_stitched.mp4).
+  - Pelvis roll 4 → 18–20° in 0.26 s over the right foot, which rolls 21–23° onto its outer edge with the heel at the nosing.
+  - The leg splay seen in the clip is the recovery step: 0.23 m outboard, and roll is under 5° by 2.75 s.
+  - The planner pulled the first step-down target back mid-swing, from 0.45–0.50 m to 0.20 m.
+  - The student map read the edge correctly (2.6 cm off raw depth).
+- Stalls: 8.0 / 7.3 / 7.8 s at the top of the three descents, shuffling with the stick forward. The drop shows on the map 0.4–0.5 m ahead, but the planner keeps its targets on the landing until the edge is about 0.2 m away.
+- All three descents roll 16–20° (climbs 7–15°), with the feet as close as 4–7 cm apart.
+- Open: why the planner hesitates at the top. The coarse scan reads the far risers 13–16 cm against 18 cm true (unproven as the cause). The sim does not reproduce it (X25).
+
+### X28 (2026-12-07): the depth student shows most thin NIST walls as floor
+- S4 + 36,000, robot mode, NIST r3, about 51,000 planner-map frames (eval/out/slab19D/fence_B1_maps/student_walls.png, student_walls.py).
+- Raised boards (fence rails, frame boards; bottoms 0.7–1.2 m; 338 boxes) were first left out by the coordinator's filter (bottom < 0.3 m); 165 of 234 sampled are also seen less than half the time.
+- 47 of 58 sampled wall boxes (over 0.45 m) are shown as a wall in fewer than half of the samples. Many are at 0–1 %: door stiles (1.9 cm), 3.8 cm frame boards, the 2.2 cm group_36 boards and the 0.6 cm door panel.
+- Where walls do show (the B1 panel, the A1 and C1 walls), the high band sits 5–10 cm behind the true wall.
+- Only the thick walls beside the stairs and landing are reliably seen.
+- So the planner on the robot cannot keep clear of most thin walls. This is open: next step is student data and label checks for thin walls (whether a 2 cm wall survives the 10 cm planner sampling), alongside the map fix for the teacher maps.
+
+### X29 (2026-12-07): garage descents started off-centre stall at the top in sim, like the robot
+- New stair-start route set (node acp dev/stair_starts: 431 routes, 4 levels; realism audit passed), evaluated with D 36,000 (teacher maps).
+- garage_down: 27 of 48 side-start episodes never begin the descent, with no falls. Centred starts all get past the last nose.
+- Success by level, base / +1 / +2 / +3: 16 / 14 / 7 / 8 of 24.
+- garage_up and NIST stairs are 22–24 of 24 at every level.
+- Pattern (per route): all 29 that never entered the flight are SIDE starts at 0.51–0.71 of the half-width (about 0.24–0.33 m off centre, 0.14–0.23 m from the rail). They never reach waypoint 1 in 36 s, with no falls. Pure angled starts (up to 23°, centred): 24/24 entered. L2 side 11/12 stuck; L3 side+angle 14/24 stuck. Garage up and open-sided block stairs down with the same offsets: fine. So the trigger is a descent start near a rail, not the angle.
+- Likely the same refusal as on the robot (X27). Trajectories not yet checked (shuffle vs stand); the descent-costs agent uses these routes as the stall test.
+- X29 update (same day): measured from the robot's raw depth (eval/out/robot_20261207/slip_analysis.md section 5), the robot was right of centre at all three real stalls but not near a rail. Offsets: −0.04 / −0.16 / −0.07 m (±0.07), nearest side 0.59 / 0.58 (0.41 in the last second of D2) / 0.63 m, heading within 5°. It stalled 5–8 s even nearly centred. So the sim's rail-side freeze (0.14–0.23 m from the rail) does NOT explain the robot's stalls.
+- New mismatch: the real garage flight measures 1.42–1.52 m wide (phone about 1.6 m), against the sim garage model's 0.47 m (stair_align) / 0.55 m (scorer edges) half-width, i.e. about 1.0–1.1 m. To check whether the sim garage staircase is narrower than the real one.
+
+### X30 (2026-12-07): the garage descent stalls are not caused by the depth
+- Evidence: eval/out/robot_20261207/depth_real_vs_sim/. 50 real stall frames against sim renders at the same measured poses, both fed through S4 → planner/tracker ONNX. The logged replay reproduces the robot exactly.
+- Real depth past the nose is shallower than sim (median 1.2 against 1.05 m to the camera; heights below the landing p0.5 −1.7 against −3.2 m), and real dropouts (13–15 %) are fewer than the training noise model's (~20 %).
+- Student maps agree. The planner keeps its targets on the landing with either depth; it picks a step down in 15/50 frames with real depth against 5–7/50 with sim depth.
+- The real readings are inside the training range (descent frames reach −1.81 m).
+- Clamps: the ±2 m scan clip is already identical in training, eval and deploy. Raw depth is unclipped on the robot (proposal: zero pixels beyond 6 m, matching sim). Even a tight −0.95 m height clamp leaves the step-down frames unchanged (15/50).
+- So the hold comes from the planner and tracker given proprio history and goal, not from perception. Next: replay the planner with varied proprio and goal; look at the tracker (targets 0.2–0.3 m ahead, no foot lifts more than 3.4 cm).
+- Sim garage width is an estimate: 1.30 m tread, 1.02 m between the rails, against a real 1.42–1.52 m. Only the riser and tread were measured.
+
+### X31 (2026-12-07): P2b 38,500's first slab falls are tangled feet on the slab top
+- Broad slab, det, cleanup on: 2 falls in 100 (k34: 0.45 m, −29°, 18 cm; k67: 0.93 m, −16°, 18.5 cm).
+- Replays match the scored trajectories exactly (eval/out/slab19D/broad/Pb38500/slab_fall_renders/).
+- Both falls happen after a clean step-up. On the top, 0.3–0.4 m past the face and well short of the far edge, the stance narrows to 10–13 cm (18–20 cm before), and the right foot points 30–40° out.
+- The ankle links of the two feet touch from the moment both feet are up. One sole carries the weight tilted 21–25°, the other lands on its outer edge, and the robot tips over to its left.
+- Open: whether successful slab episodes also show foot-on-foot contact. If so, a narrow-stance / foot-collision issue specific to P2b.
+
+### X32 (2026-12-07): the NIST 150 "pad" column was mostly vary trials again; the slab19 line fails gamepad-driven runs
+- The tea()/stu() protocol set APP_PAD=1 without APP_PAD_EVERY=1, so only seeds % 5 == 0 were pad-driven: 10 of 50. The other 40 duplicated the vary trials.
+- Every NIST 150 table of 2026-12-06/07 (D35750, D36000, M355, P2_36250 / 37,500 / 38,250, P2b 38,500, P2w2 39,000, S32, T32) is really 110 independent trials.
+- Pad-driven trials only, of 10: M355 10, P2w2 39,000 5, P2_37500 4, P2_38250 3, P2b 2, D36000 1, P2_36250 0. Of 110 independent: P2w2 92, P2b 91, D36000 73, M355 102.
+- Fixed: a "padall" variant (APP_PAD_EVERY=1), test test_tea_pad.py, and table.py warns on old runs.
+- The gamepad finding matters for demo day (the user drives with the gamepad). A padall rerun is needed for the candidates.
+- X32 update (19:30 PT): the full gamepad-driven test (all 50 trials pad-driven, acpc):
+  - P2w2 39,000: 27/50
+  - M355: 25/50 (its old 10/10 was a lucky subset)
+  - P2b 38,500: 15/50
+  - D36000: 10/50
+  - Fixed routes for comparison: 45 / 44 / 44 / 36.
+  Nearly all failures are at the wedge stations: B2 turn-in-place falls or stalls, and B1 stalls. Open: how the simulated pad driver performs the station turns against how the user drives them on the real course.
+
+### X33 (2026-12-07): P2w2's 4x4 falls come from turning at A1 and stepping back over the beam while still turning
+- Renders (eval/out/nist_v4_app_20261206/renders_P2w2_4x4/) of fixed 2002, vary 2003, 2014 and 2017, and pad 2025:
+  - At the A1 turn in place the left foot presses against the front 4x4's side face (10–440 N).
+  - Leaving for "back over the front 4x4" still yawing at about 1 rad/s, the foot catches the side face (560–3,000 N) and the robot pitches back over the beam.
+  - Several edge landings just before.
+- No foot is trapped under a beam.
+
+### X34 (2026-12-07): P2b 38,500's pair falls in the deploy sim; the likely cause is training on cleaned targets only
+- Headless runs through the real deploy stack (docker, bridge, depth, acp_deploy, RTF 1.00, scripted pad; NIST ramps and flat):
+  - S5 bundle: falls;
+  - S4 bundle: no falls;
+  - S4 student + P2b pair: falls on the ramps;
+  - S5 student + 36,000 pair: no falls.
+- So the pair is at fault, not the student or the packaging. Files are sha-identical, and the deploy core matches the eval adapter (3.7e-05).
+- Lead: P2b trained with ACP_SLAB_FH_MIX clean:1.0, so its tracker only ever saw foothold-cleaned targets, while the deploy node feeds raw planner targets with no cleaner. slab19D (36,000) trained with clean 0.6 / raw 0.3 / script 0.1.
+- Also new in P2b: ACP_P2, ACP_SLAB_E, ACP_FC_OPEN, and the unfrozen planner.
+- The eval harness scores P2b well (126/150); why the harness doesn't show the failure is open.
+- Consequence: P2b, P2w2 and S5 are not robot-ready until the cleaner runs in the deploy node (or raw targets are back in training). S4 + 36,000 stays on the robot.
+
+### X35 (2026-12-07): under the gamepad, the M_main line is more drivable than the slab19 line
+- User, driving the deploy sim: C39 + M_main 39,000 is walkable around the apparatus. The S4 / S5 (slab19) models are hard to navigate and stand still at station 1 for about 15 s.
+- This agrees with the padall eval: M355 25/50 against D36000 10/50 and P2b 15/50 (P2w2 27/50).
+- The slab19 line's stair gains came with worse gamepad drivability: refusals and stalls at the stations.
+
+## X36 (2026-12-07 22:00 PT) The slab line (D -> P2 -> P2b -> P2w2) broke the flat gait; success-rate evals never showed it
+- User saw torso sway and high swing on flat floor in the gamepad sim (P2w2 39,750 and earlier P2 pairs).
+- Measured on flat straight walking (cmd vx > 0.3, |yaw| < 0.25, stance foot level within 1.5 cm, 1 s windows), NIST r3 fixed, 50 routes per model, perfect maps, torso_link FK:
+  torso roll p95 M_main 35,500 6 deg vs P2 line 10-16 deg; sway per second median 8 vs 9-12 (p95 12 vs 22-31); foot lift median 3.3 cm vs 6.5-10.9 cm.
+- D 36,000 already worse (roll p95 8, lift median 8 cm): the regression started with the narrowed slab tiles, before phase 2.
+- Evals score only reach/fall, so these pairs scored 94-126/150 while the gait degraded. Open: add these gait metrics to every eval (awaiting user). Plot + script: eval/out/gait_sway_20261207/.
+- X36 update (2026-12-07 ~22:05 PT): real robot flat walk with S4 + D 36,000 (blackbox run_20261208_134813, 40 s straight at 0.5 m/s, ~/acp_robot_logs/20261207_flatwalk_S4): foot lift median 4.5 cm (p95 28), sway median 8.4 deg, torso roll p95 7.6 deg. Same as M_main in sim (3.3 cm, 7.8 deg, 6 deg) and the robot's 12-03 C_c_a + M_main 32,500 walk (6.6 cm, 8.6 deg); much lower than D 36,000 in sim (flat 7.9 cm, all-terrain 15.8 cm at 0.5 m/s). So D's high swing does not show on the real robot on flat ground; the P2 line has not been on the robot. Scripts: eval/out/gait_sway_20261207/real.py, real_v05.py.
+
+## X37 (2026-12-07 22:30 PT) Robot depth capture stalls every ~1,600 s (26.6 min) after it starts -> DAMP if the robot is up
+- 22:14:36 PT (robot clock 14:14:36, it runs 8 h ahead) the robot (standing) went DAMP: depth age reached 5.36 s. depth.log: "no depth for 1 s (capture stalled)"; d435_pub.py exits, the ritual's loop restarts it (~3.4 s), the deploy node had already damped.
+- Not random: every capture session in every robot log (12-03 to 12-08, 13 stalls) stalls 1,595-1,603 s after "capture attempt" (v4l2-ctl still alive, no frames). D435 is on USB 3 (5000M). Root cause inside v4l2-ctl / uvcvideo / camera not found yet.
+- Not caused by the coordinator's backup copy (last ssh 22:01:42 PT, next 22:15:30).
+- Risk for the competition: a trial that crosses the 26.6-min mark of the depth node damps the robot. Workaround: restart the depth capture (or the stack) shortly before each trial. Fix candidates need the user's OK (robot code).
+
+## X38 (2026-12-07 23:10 PT) Real-robot forward stalls in every robot session (stick forward >= 0.15 m/s, hips/knees nearly still >= 2 s)
+- From the blackbox logs (tick vx, joint_vel hip pitch + knee mean |v| < 0.3 rad/s): 12-04 C_c_a + 32,500: 3 (2.1-3.7 s); 12-05 stairs assist: 2; 12-06 C39: 3 (up to 7.1 s); 12-07 garage S4 + D 36,000: 9 (up to 6.3 s; run 230049 = the stair-descent stalls of X30); 12-07 flat walk S4 + D 36,000: 2 on flat ground (2.6 s, 2.2 s).
+- Turn stalls are not measured (hip yaw not in the test). Terrain per event unknown (no map in the logs): match to the videos.
+- Sim never reproduced them (X30). The sim stall eval (per pair, robot-like variant) is meant to provoke them. Open: terrain of each event (user / video).
+
+### 2026-12-08 Turning in place on the robot: the body pivots on the hips, the waist barely leads (ACP_TURN_LOOK not visible)
+Evidence: models/acp/code/tools/robot_turn_style.py on the blackbox logs of 12/07-12/08 (in-place turn commands > 1 s: |wz| > 0.2, speed < 0.1). This morning's 38k run (20261208_S4_38000, 28 turns): waist-yaw lead peaks at a median 0.08 rad (4 deg; the reward asks up to 0.5 rad) and reaches 10 deg before the first foot lift in 2 / 28; the pelvis rotates a median 0.15 rad (8 deg) on the hip-yaw joints with both feet down before the first lift; first foot inner 7 / outer 12 / none 9. Other runs alike (lead 1-4 deg, pivot 3-8 deg, outer foot first more often). What the user saw as "waist and upper body first" is the whole body twisting over planted feet, not a waist lead. Turn-look rewards (on since 29,750) have not produced their intended style; never A/B'd. Open (after the competition): A/B without TURN_LOOK, or drop it per CLEANUP_CANDIDATES.
+
+### 2026-12-08 Stairs session on the robot (nist_challenge, 38k): D435 drops out under stair walking; robot TTS fails offline
+Evidence: ~/acp_robot_logs/20261208_stairs_nist_challenge (blackbox run_20261209_083745, video run_20261209_083734, logs). Depth age > 300 ms in 7 spells of ~4 s (d435_pub "capture stalled" -> exit -> restart 2 s), 5 of them while walking the stairs (segments walk_t1810.9: 8 / 82 / 87 s in; walk_t1951.4: 29 / 46 s in); the D435's colour stream failed at the same times (6 "read failed; reopening" this session vs 0-1 in every earlier recorder run), so it is the camera / its USB link, not the recording switch (one stall during recording off). Earlier days: 24 restarts on 2026-12-04 (stairs assist), 1-3 on other days. The node handled it: depth older than 0.2 s -> STAND with zero command ("depth stale"), so each stall froze the robot ~4 s on the stairs; no fall under the policy (the two tilts > 25 deg came after a SAFE e-stop, robot damped). Voice: at the stairs Wi-Fi (no internet, 08:55-09:31 robot clock) PlayTts returned offline_cache_miss for every note except "Recording off. Video stops." and "Emergency stop cleared ..."; "All joints in damping mode." played once all day. Open (2026-12-09 before 9 AM): secure the D435 USB cable / connector (user); faster depth recovery (detect 0.3 s, restart at once); a voice fallback through aimdk PlayAudio (raw audio bytes) for offline venues.
+Update (same evening, kernel log via sudo dmesg on PC2): every freeze is a burst of USB protocol errors on the D435 ("uvcvideo 1-3.3:1.1 / 1.4: Non-zero status (-71) in video completion handler", -71 = EPROTO, bit errors on the wire), on the depth (1.1) and colour (1.4) interfaces at once: 7 bursts (09:05:53, 09:06:23, 09:07:37, 09:07:42, 09:09:04, 09:09:22, 09:10:39 robot dmesg clock, 4 s behind the wall clock): 6 match depth freezes to the second, 1 hit the colour stream only; the first freeze (robot limp) had no USB error. None before or after. Detail: docs/findings/D435_FREEZES_20261208.md. No USB disconnect (device nodes unchanged since boot). The D435 runs at USB 2 (480 Mbit/s) behind a USB 2.0 hub (1-3 -> 1-3.3). Not recording load: a signal-integrity fault in the cable / connector / hub path. Fix: reseat or replace the D435 cable (short, shielded, strain-relieved), check the hub; the faster recovery (a6f0d99) limits each burst to ~0.5-1 s.
+Update 18:10 PT: a second cause in our code: d435_pub.py piped v4l2-ctl's stderr and never read it; its ~41 B/s progress output filled the 64 KiB pipe after ~1600 s and the stream stopped (stalls exactly 1597-1603 s apart since 12-04, no USB error, including freeze 1 and two more at 17:37 / 18:04 PT). Fixed: stderr to a file; reproduced and verified with a fake v4l2-ctl on the desktop.
+
+### 2026-12-08 Gamepad pairing reset on the robot
+The Xbox pad's pair button was likely bumped while loading the robot: the pad dropped the link and forgot its pairing; the robot's old record gave a half link (buzz out, no input in). Fixed by removing the robot's record and pairing again. Detail and recovery steps: docs/findings/GAMEPAD_PAIRING_RESET_20261208.md. Open: a "connected but no input" warning in pad.py.

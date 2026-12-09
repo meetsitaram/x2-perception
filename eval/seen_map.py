@@ -24,6 +24,21 @@ import os
 import numpy as np
 
 OVERHEAD_Z, PHYS_CLEAR, TOL, STAND_MAX = 1.2, 1.8, 0.03, 1.2
+# Tall walls one cell wide (2026-12-07, docs/FINDINGS.md X24): EVAL_SEEN_TALL_WALLS=1 stamps every wall box (top > 0.45 m and bottom < 1.2 m
+# over the floor, no route point within 0.30 m of it standing less than 0.30 m below its top) grown by half a cell, as training's
+# ACP_SEEN_TALL_WALLS=1 (models/acp route_seen.py) does, so a wall thinner than a cell (the B1 end panel, 1.2 cm) is in the map. Default off:
+# policies trained without it are scored on the map they trained with; turn it on for checkpoints trained with ACP_SEEN_TALL_WALLS=1.
+TALL_TOP, TALL_BOT, TALL_NEAR, TALL_STAND = 0.45, OVERHEAD_Z, 0.30, 0.30   # bottom below 1.2 m: raised rails, boards, cabinet parts (coordinator 2026-12-07)
+
+
+def tall_walls_on() -> bool:
+    return os.environ.get("EVAL_SEEN_TALL_WALLS", "0") == "1"
+
+
+def box_top_grown(c, h, R, X, Y, g):
+    """box_top_at with the horizontal axes grown by g (an upright axis barely grows), as Terrain.height(grow=g)"""
+    hg = np.asarray(h, float) + g * np.clip(1.0 - R[2, :] ** 2, 0.0, None)
+    return box_top_at(c, hg, R, X, Y)
 GROUP_TERRAIN, GROUP_WALL = 4, 5
 
 
@@ -88,7 +103,8 @@ def route_floor(app):
 
 def attach(app, z):
     """app.seen_grid / app.scan_height from the physics height field z (same grid as app.grid) and the model's boxes"""
-    key = (hash(np.asarray(z).tobytes()), len(getattr(app, "solid_boxes", None) or []), len(app.boxes or []), os.environ.get("APP_NOCONTACT_WALLS", ""))
+    key = (hash(np.asarray(z).tobytes()), len(getattr(app, "solid_boxes", None) or []), len(app.boxes or []), os.environ.get("APP_NOCONTACT_WALLS", ""),
+           tall_walls_on())
     if getattr(app, "_seen_key", None) == key:
         return app
     x0, y0, res = app.x0, app.y0, app.res
@@ -130,6 +146,29 @@ def attach(app, z):
     for k in keep:
         i0, j0, t = tops[k]
         S[i0:i0 + t.shape[0], j0:j0 + t.shape[1]] = np.maximum(S[i0:i0 + t.shape[0], j0:j0 + t.shape[1]], t)
+    n_tall = 0
+    if tall_walls_on():                                      # walls: every cell they overlap (thin ones at least one cell wide)
+        for k in keep:
+            c, h, R = boxes[k]
+            cr = _corners(c, h, R)
+            if route is not None:
+                lo_, hi_ = cr[:, :2].min(0) - TALL_NEAR, cr[:, :2].max(0) + TALL_NEAR
+                nr = (route[:, 0] >= lo_[0]) & (route[:, 0] <= hi_[0]) & (route[:, 1] >= lo_[1]) & (route[:, 1] <= hi_[1])
+                if bool((nr & (route[:, 2] > cr[:, 2].max() - TALL_STAND)).any()):
+                    continue
+            P = np.vstack((cr[:, :2], c[None, :2]))
+            ii = np.clip(np.round((P[:, 0] - x0) / res).astype(int), 0, nx - 1); jj = np.clip(np.round((P[:, 1] - y0) / res).astype(int), 0, ny - 1)
+            fl = float(G[ii, jj].min())
+            if not (cr[:, 2].max() - fl > TALL_TOP and cr[:, 2].min() - fl < TALL_BOT):
+                continue
+            i0 = max(int(math.floor((cr[:, 0].min() - x0) / res)) - 1, 0); i1 = min(int(math.ceil((cr[:, 0].max() - x0) / res)) + 1, nx - 1)
+            j0 = max(int(math.floor((cr[:, 1].min() - y0) / res)) - 1, 0); j1 = min(int(math.ceil((cr[:, 1].max() - y0) / res)) + 1, ny - 1)
+            if i1 < i0 or j1 < j0:
+                continue
+            I, J = np.meshgrid(np.arange(i0, i1 + 1), np.arange(j0, j1 + 1), indexing="ij")
+            t = box_top_grown(c, h, R, x0 + I * res, y0 + J * res, 0.5 * res)
+            S[i0:i1 + 1, j0:j1 + 1] = np.maximum(S[i0:i1 + 1, j0:j1 + 1], t)
+            n_tall += 1
     # cracks narrower than a cell (hair gaps between abutting boxes), checked on the exact boxes half a cell to either side
     q = np.pad(S, 1, mode="edge")
     for axis in (0, 1):
@@ -150,7 +189,7 @@ def attach(app, z):
         ok = np.minimum(hs[0], hs[1]) >= fv - 0.01
         S[ci[ok], cj[ok]] = np.maximum(S[ci[ok], cj[ok]], fv[ok])
     app.seen_grid = S
-    app.seen_stats = dict(boxes=len(boxes), overhead=len([k for k in range(len(boxes)) if tops[k] is not None]) - len(keep))
+    app.seen_stats = dict(boxes=len(boxes), overhead=len([k for k in range(len(boxes)) if tops[k] is not None]) - len(keep), tall_walls=n_tall)
     app.scan_height = lambda x, y: S[app.cell(x, y)]
     app._seen_key = key
     return app

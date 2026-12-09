@@ -14,6 +14,9 @@
 # onnxruntime for the image's python 3.10). Pad: SONIC's layout (hiking_deploy/pad.py).
 # --policy acp: ACP + the fine depth student instead (deploy/acp/PLAN.md): ACP_DIR (the hand-over folder), ACP_STUDENT
 # (student.pt), its 80 x 45 sim camera (deploy/acp/sim/acp_depth_pub.py); CAM_PITCH / CAM_ROLL: the simulated camera's offset;
+# Spectator cameras (2026-12-06): SIM_CAMS_FILE=<json> (default cams_nist.json for --scene park_all_nist) gives the viewer fixed
+# cameras (mirror_view.py --cams) and the pad PAD_SIM_CAMS=1: L1 tap = next camera, R1 tap = previous, speed nudges on D-pad up/down.
+# Practice at the official apparatus with the robot's bundle: deploy/hiking/sim/run_nist_practice.sh.
 # ACP_NODE_ARGS: extra acp_deploy.node arguments (--assist-on-start: no start ritual in sim; the robot stands up and the policy starts at launch and after every reset). BRIDGE_SPAWN="x,y,yaw_deg": start there (bridge_run.py).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -85,6 +88,12 @@ done
 docker ps -q --filter "name=^${NAME}(_view|_web)?$" | grep -q . && { echo "stack already running ($0 --stop first)" >&2; exit 1; }
 
 RD="$X2P_ROBOT_DESC"
+# a rebuilt scene waiting in scenes/<scene>.next goes in now, at this start, never under a running sim (the check above refuses those)
+if [[ -f "$HERE/scenes/$SCENE.next/scene.xml" ]]; then
+  mv "$HERE/scenes/$SCENE" "$HERE/scenes/${SCENE}_prev_$(date +%Y%m%d_%H%M%S)" 2>/dev/null; mv "$HERE/scenes/$SCENE.next" "$HERE/scenes/$SCENE" \
+    && sed -i "s#scenes/$SCENE\.next/#scenes/$SCENE/#g" "$HERE/scenes/$SCENE/scene.xml" \
+    && echo "      scene $SCENE: swapped in the rebuilt one (scenes/$SCENE.next; its asset paths rewritten to scenes/$SCENE)"
+fi
 S="$DEP/logs/$(date +%Y%m%d_%H%M%S)"; mkdir -p "$S"
 SC="$HERE/scenes/$SCENE"
 # sim realism (config/sim_realism.yaml; user 2026-11-30 "make it a hard requirement"): this run's settings must equal the config's;
@@ -98,6 +107,14 @@ python3 "$REPO/config/sim_realism.py" check deploy_sim deploy_sim_enabled=$([ "$
 if [[ -f "$SC/scene.xml" ]]; then
   "${PAD_PYTHON:-$X2P_PY}" "$REPO/config/sim_realism.py" scene "$SC/scene.xml" --record "$S/realism.txt" || {   # needs mujoco (system python3 has none: refused every scoring run 2026-11-30)
     echo -e "\e[31mREFUSED: scene $SCENE has obstacles that are not solid (see $S/realism.txt). Rebuild it with make_scene.py.\e[0m" >&2; exit 3; }
+fi
+# NIST canonical (user, 2026-12-06: "make sure the training, eval, sim setup all use the same one"): a scene with the official
+# apparatus must carry NIST r3 (tile apparatus:ours_v4 with the r3 md5 stamp); ours_v2 / ours_v3 scenes are refused (exit 3) unless
+# NIST_NONCANONICAL_REASON names why (eval/nist_canonical.py)
+if [[ -f "$SC/scene.json" ]]; then
+  python3 "$REPO/eval/nist_canonical.py" "$SC" > "$S/nist_canonical.txt" 2>&1 || {
+    cat "$S/nist_canonical.txt" >&2
+    echo -e "\e[31mREFUSED: scene $SCENE holds an old NIST apparatus build. Rebuild it (make_scene.py, default apparatus:ours_v4 = NIST r3).\e[0m" >&2; exit 3; }
 fi
 DOCK=(docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$HOME:$HOME" -w "$DEP"
       -e PA_ROBOT_DIR="$RD" -e PA_APPARATUS_DIR="$PA_APPARATUS_DIR" -e PA_TERRAIN_DIR="$TP/terrains/extended_v1" -e APPARATUS_MODEL -e PA_TERRAIN_V4K -e PARK_LEVEL -e PARK_LOOSE -e SIM_SOLID_BEAMS --memory "${SIM_MEM:-20g}")
@@ -115,6 +132,8 @@ if [[ "$DEPTH" == flat && ! -f "$FLAT/scene.xml" ]]; then
   echo "      building the flat scene for --depth flat ..."
   "${DOCK[@]}" "$IMAGE" python3 "$HERE/make_scene.py" --scene flat --out "$FLAT" > "$S/scene_flat.log" 2>&1 || { tail -20 "$S/scene_flat.log"; exit 1; }
 fi
+[[ -z "${SIM_CAMS_FILE:-}" && "$SCENE" == park_all_nist ]] && SIM_CAMS_FILE="$HERE/cams_nist.json"
+if [[ -n "${SIM_CAMS_FILE:-}" ]]; then export SIM_CAMS_FILE PAD_SIM_CAMS=1; fi   # sim pad only (pad.py on the robot never gets it)
 VIEW=0; X11=()
 if (( VIEWER )) && [[ -n "${DISPLAY:-}" ]]; then
   VIEW=1      # our mirror viewer (own process); the bridge's in-loop viewer halves the sim speed on the park
@@ -156,7 +175,7 @@ GPUARGS=(); [[ "${SIM_DEPTH_GPU:-1}" == 1 ]] && GPUARGS=(--gpus all -e NVIDIA_DR
     fi
     trap "echo \"\$(date +%T) container got TERM/INT\" >> \"$S/exits.log\"; kill 0" TERM INT; wait' _ "$S" "$SC" "$MODEL" "$GWBC" "$RD" > "$S/container.id"
 if (( VIEW )); then   # the viewer in a container of its own: its crash can never stop the robot; it reopens after a crash
-  "${DOCK[@]}" -d --name "${NAME}_view" --network host --ipc "container:$NAME" --runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all -e NVIDIA_DRIVER_CAPABILITIES=all -e WEB_VIEW_CAM \
+  "${DOCK[@]}" -d --name "${NAME}_view" --network host --ipc "container:$NAME" --runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all -e NVIDIA_DRIVER_CAPABILITIES=all -e WEB_VIEW_CAM -e SIM_CAMS_FILE \
     "${ROSENV[@]}" "${X11[@]}" -w "$HERE" "$IMAGE" bash -c '
       source /opt/ros/humble/setup.bash && source /ros2_ws/install/setup.bash
       until python3 mirror_view.py --scene "$2/scene.xml" >> "$1/viewer.log" 2>&1; do
@@ -190,6 +209,7 @@ case "$PAD" in
   keyboard|terminal) echo "[3/3] keys in this terminal (q quits the pad; $0 --stop ends the sim)."
      "$PY" "$DEP/hiking_deploy/pad.py" --source terminal ;;
   *) echo "[3/3] gamepad (SONIC layout): hold L1+L2+R1+R2 3 s, then Y = stand; hold L2 + left stick = walk (up) / turn (sideways); right stick = camera;"
+     [[ -n "${PAD_SIM_CAMS:-}" ]] && echo "      spectator cameras ($SIM_CAMS_FILE): L1 tap = next, R1 tap = previous (R1 held = orbit); speed -/+ on D-pad down/up"
      echo "      L1/R1 speed -/+; e-stop A+X + pump both triggers; View/Back 1 s = reset. Ctrl-C quits the pad; $0 --stop ends the sim."
      ( "$PY" "$DEP/hiking_deploy/pad.py" --source "$PAD" & echo $! > "$DEP/logs/pad.pid"; wait ) 2>&1 | tee "$S/pad.log" ;;
 esac

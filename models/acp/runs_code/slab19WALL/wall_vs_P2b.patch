@@ -1,0 +1,555 @@
+--- a/acp/route_seen.py	2026-12-07 18:31:07.000000000 +0000
++++ b/acp/route_seen.py	2026-12-08 02:23:39.000000000 +0000
+@@ -19,6 +19,17 @@
+ import torch
+ 
+ MARGIN, OVERHEAD_Z = 2.5, 1.2
++# Tall walls in the seen map (2026-12-07, docs/FINDINGS.md X24; user: "We cannot let [the robot] hit that board in any way"). A box is
++# stamped where a cell centre falls inside it, so a wall thinner than a cell (the NIST B1 kitchen end panel: 1.2 cm, 0.79 m tall) could fall
++# between two centres and be missing from the map the policy and the wall-proximity term (slab19 ACP_SLAB_W_WALL) read. ACP_SEEN_TALL_WALLS=1:
++# every box whose top is more than TALL_TOP above the floor under it and whose bottom is less than TALL_BOT above it is also stamped grown
++# by half a cell in its horizontal axes, so every cell it overlaps holds its top (a thin wall is at least one cell wide). Off = as before.
++# TALL_BOT (coordinator 2026-12-07): raised boxes count (fence rails, frame boards, cabinet parts at arm and hip height; the depth camera
++# cannot tell them from walls): any box with its bottom below the robot (1.2 m = OVERHEAD_Z, above which a box is overhead and left out
++# of the map anyway) and its top above 0.45 m. A raised rail reads as a wall from the floor up: the robot keeps clear, it does not duck.
++import os as _os
++TALL_WALLS = _os.environ.get("ACP_SEEN_TALL_WALLS", "0") == "1"
++TALL_TOP, TALL_BOT = 0.45, OVERHEAD_Z
+ 
+ 
+ def quat_R(q):
+@@ -85,6 +96,110 @@
+     return out
+ 
+ 
++def box_corners(b):
++    from gear_sonic.supermimic.terrain import box_quat
++    h = np.asarray(b["half"], float); R = quat_R(box_quat(b))
++    return np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]) * h @ R.T + np.asarray(b["center"], float)
++
++
++STEP_MAX = 0.32            # largest rise the robot steps between neighbouring 4 cm cells (risers, slabs: <= 0.25 m in the families)
++LAST_CTX = None            # (patch before wall stamping, window, reachable mask) of the last tile_patch call (tools/wall_cover_check.py)
++
++
++LVL_DN, LVL_UP = 0.03, 0.12   # a box is ground when reachable ground lies within 3 cm below to 12 cm above its top, 2 cells around
++FLAT, JUMP = 0.04, 3         # standable cell: its 3 x 3 cells (12 cm) within FLAT; moves between standable cells up to JUMP cells apart
++
++
++def _shift(a, di, dj, fill):
++    out = np.full_like(a, fill)
++    nx, ny = a.shape
++    out[max(di, 0):nx + min(di, 0), max(dj, 0):ny + min(dj, 0)] = a[max(-di, 0):nx + min(-di, 0), max(-dj, 0):ny + min(-dj, 0)]
++    return out
++
++
++def reachable(v, seeds, step=STEP_MAX):
++    """(nx, ny) bool: standable cells (a flat 12 cm patch: foot room) reachable from the seed cells by moves of up to JUMP cells (over a
++    step edge) rising or falling at most `step`. A fence top, a rail, a brace or a board edge is never standable, so the flood cannot
++    climb a fence along its diagonal braces or walk along a wall's top; treads, the landing, slabs, wedges and blocks are. Connected
++    components of the move graph (scipy.sparse.csgraph), not an iterative flood (that took seconds per tile)."""
++    from scipy.sparse import coo_matrix
++    from scipy.sparse.csgraph import connected_components
++    v = np.asarray(v, np.float32)
++    nx, ny = v.shape
++    mx, mn = v.copy(), v.copy()
++    for di in (-1, 0, 1):
++        for dj in (-1, 0, 1):
++            mx = np.maximum(mx, _shift(v, di, dj, -1e9)); mn = np.minimum(mn, _shift(v, di, dj, 1e9))
++    st = (mx - mn) <= FLAT
++    idx = np.arange(nx * ny).reshape(nx, ny)
++    rows, cols = [], []
++    for di in range(0, JUMP + 1):                                     # half of the offsets: edges are undirected
++        for dj in range(-JUMP, JUMP + 1):
++            if (di == 0 and dj <= 0) or abs(di) + abs(dj) > JUMP:
++                continue
++            a_ = (slice(0, nx - di), slice(max(-dj, 0), ny - max(dj, 0)))
++            b_ = (slice(di, nx), slice(max(dj, 0), ny - max(-dj, 0)))
++            ok = st[a_] & st[b_] & (np.abs(v[a_] - v[b_]) <= step)
++            rows.append(idx[a_][ok]); cols.append(idx[b_][ok])
++    r_, c_ = np.concatenate(rows), np.concatenate(cols)
++    _, lab = connected_components(coo_matrix((np.ones(len(r_), np.int8), (r_, c_)), shape=(nx * ny, nx * ny)), directed=False)
++    lab = lab.reshape(nx, ny)
++    keep = set()
++    for i, j in seeds:                                                # a seed: the standable cells within 2 cells of a route point
++        if 0 <= i < nx and 0 <= j < ny:
++            w = (slice(max(i - 2, 0), i + 3), slice(max(j - 2, 0), j + 3))
++            keep.update(np.unique(lab[w][st[w]]).tolist())
++    return st & np.isin(lab, list(keep)) if keep else np.zeros((nx, ny), bool)
++
++
++def tall_walls(boxes, phys, grid, top_min=TALL_TOP, bot_max=TALL_BOT, route=None, ctx=None, why=None):
++    """[(index, floor z, top z)] of the boxes that are walls for the robot (2026-12-07; user: "we got to make sure they are separated from
++    obstacles and stairs"): top more than top_min and bottom less than bot_max above the floor (the physics raster's lowest cell under the
++    footprint corners and centre), and a top the robot cannot reach. ctx = (patch v before wall stamping, window, reachable mask): the
++    box's top is the surface of the cells it covers (v >= top - 3 cm; none = covered by something higher: cleats under treads, frame under
++    the landing = not a wall), and reachable standable ground lies level with that top within 2 cells (route_seen.reachable: steps of at
++    most STEP_MAX between standable cells, so risers and landing skirts flush with a tread count as ground) (stairs, the landing, slabs,
++    blocks one climbs = ground; a fence, a counter, a panel, a raised rail = wall: "a wall has no walkable top"). Without ctx: geometry only."""
++    x0, y0, res = grid
++    out = []
++    if ctx is not None:
++        V, (i0, j0, nx, ny), RCH = ctx
++    for k, b in enumerate(boxes):
++        cr = box_corners(b)
++        P = np.vstack((cr[:, :2], np.asarray(b["center"][:2], float)[None]))
++        ii = np.clip(np.round((P[:, 0] - x0) / res).astype(int), 0, phys.shape[0] - 1)
++        jj = np.clip(np.round((P[:, 1] - y0) / res).astype(int), 0, phys.shape[1] - 1)
++        fl = float(np.asarray(phys)[ii, jj].min())
++        top, bot = float(cr[:, 2].max()), float(cr[:, 2].min())
++        if not (top - fl > top_min and bot - fl < bot_max):
++            continue
++        if ctx is not None:
++            ia, ib = int(math.ceil((cr[:, 0].min() - x0) / res)) - i0, int(math.floor((cr[:, 0].max() - x0) / res)) - i0
++            ja, jb = int(math.ceil((cr[:, 1].min() - y0) / res)) - j0, int(math.floor((cr[:, 1].max() - y0) / res)) - j0
++            if ib < ia:
++                ia = ib = int(round((float(b["center"][0]) - x0) / res)) - i0
++            if jb < ja:
++                ja = jb = int(round((float(b["center"][1]) - y0) / res)) - j0
++            ia, ja = max(ia, 0), max(ja, 0); ib, jb = min(ib, nx - 1), min(jb, ny - 1)
++            if ib < ia or jb < ja:
++                continue                                                      # outside the patch
++            cv = V[ia:ib + 1, ja:jb + 1]
++            vis = cv <= top + 0.03                                            # not under something higher
++            if not vis.any():
++                if why is not None:
++                    why[k] = "covered"
++                continue                                                      # covered everywhere (cleats under treads)
++            pa, pb, qa, qb = max(ia - 2, 0), min(ib + 2, nx - 1), max(ja - 2, 0), min(jb + 2, ny - 1)
++            dv = V[pa:pb + 1, qa:qb + 1] - top
++            lvl = RCH[pa:pb + 1, qa:qb + 1] & (dv >= -LVL_DN) & (dv <= LVL_UP)   # reachable ground level with its top or just above it
++            if lvl.any():
++                if why is not None:
++                    why[k] = "reached"
++                continue                                                      # stairs, landing and their frame, slabs, blocks
++        out.append((k, fl, top))
++    return out
++
++
+ def walls_as_boxes(W):
+     """(n, 10) wall rows (centre, half, quat wxyz; park rows at z -50 dropped) -> box dicts"""
+     W = np.asarray(W, dtype=np.float64)
+@@ -101,7 +216,7 @@
+     return i0, j0, i1 - i0 + 1, j1 - j0 + 1
+ 
+ 
+-def tile_patch(boxes, phys, grid, win, device, overhead_z=OVERHEAD_Z, route=None, seen_grow=0.0):
++def tile_patch(boxes, phys, grid, win, device, overhead_z=OVERHEAD_Z, route=None, seen_grow=0.0, wall_out=None):
+     """(nx, ny) float32 patch: max(physics raster cells, Terrain.height of the boxes at the cell centres); overhead boxes (overhead()) out"""
+     from gear_sonic.supermimic.terrain import Terrain
+     x0, y0, res = grid
+@@ -126,6 +241,22 @@
+     wy = torch.as_tensor(Y.reshape(1, -1), dtype=torch.float32, device=device)
+     c0 = torch.zeros(1, dtype=torch.long, device=device)
+     top = T.height(wx, wy, c0).view(nx, ny)
++    if TALL_WALLS:                                                     # walls: every cell they overlap (thin ones at least one cell)
++        global LAST_CTX
++        v0 = torch.maximum(torch.as_tensor(base, device=device), top).cpu().numpy()
++        cand = [keep[k] for k, _, _ in tall_walls(keep, phys, grid)]       # geometry only; the reachability test only when needed
++        if cand:
++            seeds = [] if route is None else [(int(round((px - x0) / res)) - i0, int(round((py - y0) / res)) - j0) for px, py in np.asarray(route)[:, :2]]
++            LAST_CTX = (v0, win, reachable(v0, seeds))
++            tw = [b_ for b_ in (cand[k] for k, _, _ in tall_walls(cand, phys, grid, ctx=LAST_CTX))]
++        else:
++            LAST_CTX = (v0, win, np.zeros(v0.shape, bool)); tw = []
++        wl = torch.zeros(nx, ny, device=device)
++        if tw:
++            wl = Terrain(["t"], {"t": tw}, device, "", world_slots=True).height(wx, wy, c0, grow=0.5 * res).view(nx, ny)
++            top = torch.maximum(top, wl)
++        if wall_out is not None:                                       # the wall label (top of the wall over the cell, 0 = none)
++            wall_out.append(wl)
+     v = torch.maximum(torch.as_tensor(base, device=device), top)
+ 
+     def half(cells, axis):                                             # exact heights half a cell either side of cell centres
+@@ -166,14 +297,17 @@
+     return out
+ 
+ 
+-def build(tiles, phys, grid, device, fp16=False, margin=MARGIN, seen_grow=0.0, seen_out=None):
++def build(tiles, phys, grid, device, fp16=False, margin=MARGIN, seen_grow=0.0, seen_out=None, wall_out=None):
+     """tiles: list of (spawn, route, box dicts). Returns flat, off, i0, j0, nx, ny (one entry per tile, in order). seen_grow > 0
+     (ACP_SEEN_FOOTMAX): the footprint-max copy (same layout) is appended to the list seen_out as one flat tensor."""
+     out, off, I0, J0, NX, NY, n = [], [], [], [], [], [], 0
+-    outs = []
++    outs, outw = [], []
+     for spawn, route, boxes in tiles:
+         win = patch_window(spawn, route, grid, phys.shape, margin)
+-        p = (tile_patch(boxes, phys, grid, win, device, route=route_z([spawn[:3]] + [w[:3] for w in route]), seen_grow=seen_grow))
++        wl_ = [] if TALL_WALLS else None
++        p = (tile_patch(boxes, phys, grid, win, device, route=route_z([spawn[:3]] + [w[:3] for w in route]), seen_grow=seen_grow, wall_out=wl_))
++        if TALL_WALLS:
++            outw.append((wl_[0] if wl_ else torch.zeros(win[2], win[3], device=device)).reshape(-1).to(torch.float16 if fp16 else torch.float32))
+         if seen_grow > 0:
+             p, ps = p
+             outs.append(ps.reshape(-1).to(torch.float16 if fp16 else torch.float32))
+@@ -183,9 +317,83 @@
+     flat = torch.cat(out) if out else torch.zeros(1, device=device)
+     if seen_grow > 0 and seen_out is not None:
+         seen_out.append(torch.cat(outs) if outs else torch.zeros(1, device=device))
++    if TALL_WALLS and wall_out is not None:
++        wall_out.append(torch.cat(outw) if outw else torch.zeros(1, device=device))
+     return flat, off, I0, J0, NX, NY
+ 
+ 
++# ---- cache (2026-12-07, coordinator: every launch rebuilt the 9,134 patches in ~24 min on each of 8 ranks while the GPUs idled).
++# ACP_ROUTE_SEEN_CACHE (default 1; 0 = off, build as before). Key = sha256 over everything build() reads: every tile's spawn, route and
++# box list (walls from Dataset.goal_walls included, i.e. wall_slots), the physics raster bytes + grid, fp16, SEEN_GROW, MARGIN,
++# OVERHEAD_Z and the source of this file and gear_sonic/supermimic/terrain.py (Terrain's slab test). File = beside the goal tiles:
++# <goal file>.routeseen_<key16>.pt, written to a temp name then os.replace (atomic). Rank 0 (env RANK, torchrun) builds on a miss; other
++# ranks wait for the file (CACHE_WAIT s) and load it, building themselves only if it never appears. A write failure (read-only directory)
++# only means no cache.
++import os as _os
++CACHE = _os.environ.get("ACP_ROUTE_SEEN_CACHE", "1") == "1"
++CACHE_WAIT = float(_os.environ.get("ACP_ROUTE_SEEN_CACHE_WAIT", "5400"))
++
++
++def cache_key(tiles, raster_phys, grid, fp16, seen_grow):
++    import hashlib
++    import json
++    h = hashlib.sha256()
++    h.update(json.dumps([[list(map(float, sp)), [list(map(float, w)) for w in rt], bx] for sp, rt, bx in tiles],
++                        sort_keys=True, default=float).encode())
++    g = np.ascontiguousarray(np.asarray(raster_phys["grid"].cpu() if torch.is_tensor(raster_phys["grid"]) else raster_phys["grid"]))
++    h.update(str((g.shape, str(g.dtype), [float(x) for x in grid], fp16, float(seen_grow), MARGIN, OVERHEAD_Z)).encode())
++    h.update(str(("tall_walls", TALL_WALLS, TALL_TOP, TALL_BOT, STEP_MAX, FLAT, JUMP, LVL_DN, LVL_UP)).encode())   # wall experiment (slab19WALL)
++    h.update(g.tobytes())
++    here = _os.path.dirname(_os.path.abspath(__file__))
++    for f in (_os.path.join(here, "route_seen.py"), _os.path.join(here, "..", "gear_sonic", "supermimic", "terrain.py")):
++        h.update(open(f, "rb").read())
++    return h.hexdigest()
++
++
++def cache_path(cfg, tiles, raster_phys, grid, fp16, seen_grow):
++    g = (cfg.get("goal_tiles") or {}).get("file")
++    if not g:
++        return None
++    return g + ".routeseen_" + cache_key(tiles, raster_phys, grid, fp16, seen_grow)[:16] + ".pt"
++
++
++def _build_cpu(tiles, phys, grid, device, fp16, seen_grow):
++    so, wo = [], []
++    flat, off, i0, j0, nx, ny = build(tiles, phys, grid, device, fp16=fp16, seen_grow=seen_grow, seen_out=so, wall_out=wo)
++    return flat, off, i0, j0, nx, ny, (so[0] if so else None), (wo[0] if wo else None)
++
++
++def load_or_build(path, make):
++    import time
++    rank = int(_os.environ.get("RANK", "0") or 0)
++
++    def _load():
++        d = torch.load(path, map_location="cpu", weights_only=False)
++        print(f"[data] route_seen cache hit: {_os.path.basename(path)}", flush=True)
++        return d["flat"], d["off"], d["i0"], d["j0"], d["nx"], d["ny"], d["flat_seen"], d.get("flat_wall")
++    if _os.path.exists(path):
++        return _load()
++    if rank != 0:
++        t0 = time.time()
++        while time.time() - t0 < CACHE_WAIT:
++            if _os.path.exists(path):
++                return _load()
++            time.sleep(10)
++        print(f"[data] route_seen cache: waited {CACHE_WAIT:.0f} s for rank 0, building here", flush=True)
++        return make()
++    out = make()
++    flat, off, i0, j0, nx, ny, fs, fw = out
++    try:
++        tmp = f"{path}.tmp{_os.getpid()}"
++        torch.save(dict(flat=flat.cpu(), off=off, i0=i0, j0=j0, nx=nx, ny=ny, flat_seen=fs.cpu() if fs is not None else None,
++                        flat_wall=fw.cpu() if fw is not None else None), tmp)
++        _os.replace(tmp, path)
++        print(f"[data] route_seen cache written: {_os.path.basename(path)}", flush=True)
++    except OSError as e:
++        print(f"[data] route_seen cache not written ({e}); continuing without", flush=True)
++    return out
++
++
+ def for_dataset(ds, cfg, raster_phys):
+     """Dataset hook (cfg "route_seen_maps"): one patch per goal tile from its slotted walls (ds.goal_walls) and its boxes (the clip's
+     Terrain props); props_as_walls clips -> their route's patch. Sets ds.terrain's patches; returns a short summary dict."""
+@@ -210,9 +418,19 @@
+         tiles.append((t["spawn"], t["route"], walls + list(t["boxes"])))
+         clip_of_patch.append(c)
+     from gear_sonic.supermimic.terrain import SEEN_GROW
+-    so = []
+-    flat, off, i0, j0, nx, ny = build(tiles, raster_phys["grid"], grid, ds.device, fp16=bool(cfg.get("route_seen_fp16", False)),
+-                                      seen_grow=SEEN_GROW, seen_out=so)
++    so, wo = [], []
++    fp16 = bool(cfg.get("route_seen_fp16", False))
++    cpath = cache_path(cfg, tiles, raster_phys, grid, fp16, SEEN_GROW) if CACHE else None
++    got = load_or_build(cpath, lambda: _build_cpu(tiles, raster_phys["grid"], grid, ds.device, fp16, SEEN_GROW)) if cpath else None
++    if got is not None:
++        flat, off, i0, j0, nx, ny, fs, fw = got
++        if fw is not None:
++            wo.append(fw.to(ds.device))
++        flat = flat.to(ds.device)
++        if fs is not None:
++            so.append(fs.to(ds.device))
++    else:
++        flat, off, i0, j0, nx, ny = build(tiles, raster_phys["grid"], grid, ds.device, fp16=fp16, seen_grow=SEEN_GROW, seen_out=so, wall_out=wo)
+     patch_of = torch.full((len(m.names),), -1, dtype=torch.long)
+     for p, c in enumerate(clip_of_patch):
+         patch_of[c] = p
+@@ -221,7 +439,7 @@
+     for n, r in (cfg.get("_clip_route") or {}).items():
+         if n in idx and r in tile_patch_of:
+             patch_of[idx[n]] = tile_patch_of[r]; n_ref += 1
+-    T.set_route_seen(flat, off, i0, j0, nx, ny, patch_of, grid, flat_seen=so[0] if so else None)
++    T.set_route_seen(flat, off, i0, j0, nx, ny, patch_of, grid, flat_seen=so[0] if so else None, flat_wall=wo[0] if wo else None)
+     s = dict(seen_footmax=bool(so), patches=len(tiles), ref_clips=n_ref, cells=int(flat.numel()), mb=round(flat.numel() * flat.element_size() / 2 ** 20, 1),
+              s=round(time.time() - t0, 1))
+     print(f"[data] route_seen_maps: {s['patches']} route patches, {s['ref_clips']} props_as_walls clips on their route's patch, "
+--- a/acp/slab19.py	2026-12-07 18:31:07.000000000 +0000
++++ b/acp/slab19.py	2026-12-08 02:23:36.000000000 +0000
+@@ -279,6 +279,22 @@
+ W_LEAN = _e("ACP_SLAB_W_LEAN", 0.0)                   # per second: torso_link pitch backward beyond LEAN0, full at LEAN1
+ W_WALL = _e("ACP_SLAB_W_WALL", 0.0)                   # per second and body (2 feet, pelvis): 1 with a wall cell within 5 cm, 0 beyond
+ WALL_H, WALL_R = _e("ACP_SLAB_WALL_H", 0.45), _e("ACP_SLAB_WALL_R", 0.25)   # WALL_R + one 4 cm cell; wall = cell > WALL_H over the sole
++# B1 panel (2026-12-07, docs/FINDINGS.md X24; user: "We cannot let [the robot] hit that board in any way"): a margin and the arms.
++# Charge per body: 1 with a wall cell within R0 of the body point, falling to 0 at R1 (before: R0 = 0.05, R1 = WALL_R + 0.04 for every body;
++# the defaults below keep that). Proposed for the next restart (flags_wall_b1.env): feet 0.17 / 0.33 (the sole reaches 0.13 m ahead of and
++# 0.065 m beside the foot link: full charge inside about 10 cm of the shoe), pelvis 0.25 / 0.41 (trunk half width ~0.15 m + 10 cm).
++# ACP_SLAB_WALL_ARMS=1: also both elbows and both wrists (wrist pitch links), a wall for them = a cell higher than WALL_H over the ground
++# under the pelvis AND higher than the body point minus ARM_DZ (the wall reaches up to the arm: the 0.88 m counter, the 0.79 m panel),
++# radii ACP_SLAB_WALL_ARM_R0 / R1, weight W_WALL x ACP_SLAB_WALL_ARM_W per arm body.
++WALL_FR0, WALL_FR1 = _e("ACP_SLAB_WALL_FOOT_R0", 0.05), _e("ACP_SLAB_WALL_FOOT_R1", WALL_R + 0.04)
++WALL_PR0, WALL_PR1 = _e("ACP_SLAB_WALL_PELVIS_R0", 0.05), _e("ACP_SLAB_WALL_PELVIS_R1", WALL_R + 0.04)
++WALL_ARMS = os.environ.get("ACP_SLAB_WALL_ARMS", "0") == "1"
++# ACP_SLAB_WALL_LABEL=1 (2026-12-07, user: "we got to make sure they are separated from obstacles and stairs"): a probe point is a wall
++# where the map's wall label (Terrain.wall_top: the wall box's top, 0 = not a wall; acp/route_seen.py, ACP_SEEN_TALL_WALLS=1) is higher
++# than the threshold, instead of "any cell higher than WALL_H over the sole": a 1 m landing or stair is not a wall, a 1 m fence is.
++WALL_LABEL = os.environ.get("ACP_SLAB_WALL_LABEL", "0") == "1"
++WALL_AR0, WALL_AR1, WALL_ARM_W, WALL_ARM_DZ = (_e("ACP_SLAB_WALL_ARM_R0", 0.08), _e("ACP_SLAB_WALL_ARM_R1", 0.24), _e("ACP_SLAB_WALL_ARM_W", 1.0),
++                                              _e("ACP_SLAB_WALL_ARM_DZ", 0.10))
+ LEAN0, LEAN1 = _e("ACP_SLAB_LEAN0_DEG", 5.0) * 0.017453292519943295, _e("ACP_SLAB_LEAN1_DEG", 15.0) * 0.017453292519943295
+ DCOLS = ("d_goal_steps", "d_zg_steps", "d_zg_act", "d_zmove", "d_zlift", "d_td", "d_away", "d_lean5", "d_lean_cost", "d_centre_steps",
+          "d_centre_cost", "d_ls_n", "d_ls75", "d_ls50", "d_dfar_n", "d_dfar_cost", "d_zg_eps", "d_wall", "d_wall_steps")
+@@ -920,7 +936,7 @@
+         if self.p2acc is not None:
+             P2.add_grades(self.p2acc, fm, bad, why)
+ 
+-    def step_d(self, gm, fam, F, zg, anc, p, v, u, exempt, pitch, cnow, cprev, fxy, Fz=None, Fxy=None, P9=None, clip=None):
++    def step_d(self, gm, fam, F, zg, anc, p, v, u, exempt, pitch, cnow, cprev, fxy, Fz=None, Fxy=None, P9=None, clip=None, ARMS=None):
+         """slab19D, env hook after step(): zero-goal motion, steps away from the goal, backward lean. Returns {term: (N,)}."""
+         N, dev = self.N, self.dev
+         out = {k: torch.zeros(N, device=dev) for k in ("slab_zmove", "slab_zlift", "slab_away", "slab_lean", "slab_wall")}
+@@ -931,14 +947,28 @@
+             ctr = torch.cat((P9[gi, :, :2], p[gi, None, :2]), 1)           # the ground under the pelvis within WALL_R (+ one 4 cm cell)
+             ref = torch.cat((P9[gi, :, 2] - 0.073, self.height_fn(p[gi, 0:1], p[gi, 1:2], clip[gi])), 1)       # (n, 3)
+             ang = torch.arange(8, device=dev).float() * 0.7853981633974483
+-            rad = torch.arange(0.05, WALL_R + 0.041, 0.04, device=dev)
++            r1max = max(WALL_FR1, WALL_PR1, WALL_AR1 if (WALL_ARMS and ARMS is not None) else 0.0)
++            rad = torch.arange(0.05, r1max + 0.001, 0.04, device=dev)
+             dx = (rad[:, None] * torch.cos(ang)[None]).flatten(); dy = (rad[:, None] * torch.sin(ang)[None]).flatten()
++            r0 = torch.tensor([WALL_FR0, WALL_FR0, WALL_PR0], device=dev); r1 = torch.tensor([WALL_FR1, WALL_FR1, WALL_PR1], device=dev)
++            wb = torch.ones(3, device=dev)
++            thr = ref + WALL_H                                                                            # (n, 3)
++            if WALL_ARMS and ARMS is not None:                                                            # elbows + wrists (n, 4, 3)
++                A = ARMS[gi]
++                ctr = torch.cat((ctr, A[..., :2]), 1)
++                thr = torch.cat((thr, torch.maximum(ref[:, 2:3] + WALL_H, A[..., 2] - WALL_ARM_DZ)), 1)
++                k_ = A.shape[1]
++                r0 = torch.cat((r0, torch.full((k_,), WALL_AR0, device=dev))); r1 = torch.cat((r1, torch.full((k_,), WALL_AR1, device=dev)))
++                wb = torch.cat((wb, torch.full((k_,), WALL_ARM_W, device=dev)))
++            nb = ctr.shape[1]
+             px = (ctr[..., 0:1] + dx).reshape(n, -1); py = (ctr[..., 1:2] + dy).reshape(n, -1)
+-            hh = self.height_fn(px, py, clip[gi]).reshape(n, 3, len(rad), 8)
+-            tall = (hh > (ref[..., None, None] + WALL_H)).any(-1)                                            # (n, 3, R)
++            wf = getattr(self, "wall_fn", None) if WALL_LABEL else None
++            hh = (wf if wf is not None else self.height_fn)(px, py, clip[gi]).reshape(n, nb, len(rad), 8)
++            tall = (hh > thr[..., None, None]).any(-1)                                                    # (n, nb, R)
++            tall = tall & (rad[None, None] <= r1[None, :, None] + 1e-6)
+             rmin = torch.where(tall, rad[None, None], torch.full_like(rad[None, None].expand_as(tall), 9.0)).amin(-1)
+-            c_ = ((WALL_R + 0.04 - rmin) / (WALL_R + 0.04 - 0.05)).clamp(0.0, 1.0)
+-            wall_c[gi] = c_.sum(-1)
++            c_ = ((r1[None] - rmin) / (r1[None] - r0[None])).clamp(0.0, 1.0)
++            wall_c[gi] = (c_ * wb[None]).sum(-1)
+             out["slab_wall"] = wall_c
+         acc = getattr(self, "acc", None)
+         zg = zg & gm
+--- a/acp/env.py	2026-12-07 18:31:07.000000000 +0000
++++ b/acp/env.py	2026-12-08 02:23:36.000000000 +0000
+@@ -485,6 +485,8 @@
+         self.fh = (FH.FHLog(N, dev, self.zones._height if self.zones is not None else self.terrain.height)   # Q_stairs log only
+                    if FH.ON else None)
+         self.slq = SL.SlabQ(N, dev, self.zones._height) if (SL.ON and self.zones is not None) else None   # slab19: never an input
++        if self.slq is not None and getattr(SL, "WALL_LABEL", False):     # 2026-12-07: wall term reads the wall label (Terrain.wall_top)
++            self.slq.wall_fn = self.terrain.wall_top
+         self.sa = SA.StairAlign(self, N, dev) if (SA.ON and not eval_mode and hasattr(self.data, "goal_wp")) else None   # slab19SA
+         if self.slq is not None:
+             self.slq.setup(self)                                      # scripted footholds per clip (tile info), source draw
+@@ -1335,7 +1337,8 @@
+                     _pitch = NT.torso_roll_pitch(_Rt)[1]
+                     tg.update(self.slq.step_d(gm, self.g_fam, len(self.data.goal_families), _zg, _anc, p, v, _u, _pex, _pitch,
+                                               c_meas[:, :2] > 0.5, self.c_prev[:, :2], P9[:, :2, :2], Fz=Fz, Fxy=Fxy, P9=P9[:, :2],
+-                                              clip=self.motion.clip_id[self.f]))
++                                              clip=self.motion.clip_id[self.f],
++                                              ARMS=(wp.to_torch(self.dd.xpos)[:, self.arm_elb + self.arm_wrp] if (SL.WALL_ARMS and getattr(self, 'arm_elb', None) is not None) else None)))
+             # POOL>
+             if self.gait is not None:                                 # fix31g: stride / arm swing on level ground (acp/gait.py)
+                 lv_gs = self.gait.step(tg, gm, p, q, P9, c_meas[:, :2] > 0.5, self.c_prev[:, :2], g_v, (g_xy < 0.5) & (dist > 0.3),
+--- a/acp/realism_gate.py	2026-12-07 18:31:07.000000000 +0000
++++ b/acp/realism_gate.py	2026-12-08 02:23:36.000000000 +0000
+@@ -11,6 +11,7 @@
+ 0 = not trained on), (3) seen height = physics height on every route and reference clip (seen_phys). The result, with the config's sha256, is appended to <run>/launch_flags.txt.
+ """
+ import argparse
++import hashlib
+ import json
+ import os
+ import sys
+@@ -147,7 +148,8 @@
+     rs = bool(c.get("route_seen_maps"))
+     key = _sha(files)[:16]
+     fm = os.environ.get("ACP_SEEN_FOOTMAX", "0") == "1"           # seen = max over the map cell (the audit then reads it that way)
+-    cache = "%s.seenaudit_rs%d%s_%s.json" % (gt or data_cfg, int(rs), "_fm1" if fm else "", key)
++    tw = os.environ.get("ACP_SEEN_TALL_WALLS", "0") == "1"       # tall walls stamped one cell wide (route_seen.TALL_WALLS): another map
++    cache = "%s.seenaudit_rs%d%s%s_%s.json" % (gt or data_cfg, int(rs), "_fm1" if fm else "", "_tw1" if tw else "", key)
+     if os.path.exists(cache):
+         res = json.load(open(cache))
+     else:
+@@ -163,7 +165,7 @@
+             json.dump(res, open(cache, "w"))
+         except OSError:
+             pass
+-    out = {"routes off": res.get("routes", {}).get("units_off", 0), "clips off": res["clips"]["units_off"], "seen_footmax": int(fm)}
++    out = {"routes off": res.get("routes", {}).get("units_off", 0), "clips off": res["clips"]["units_off"], "seen_footmax": int(fm), "seen_tall_walls": int(tw)}
+     bad = []
+     for k in ("routes", "clips"):
+         r = res.get(k)
+@@ -222,6 +224,54 @@
+     return SR.check_contact_model(m, record=rec, label="acp training model")
+ 
+ 
++def wall_cover(data_cfg, rec=None):
++    """2026-12-07 (B1 kitchen end panel, docs/FINDINGS.md X24; user: "We cannot let [the robot] hit that board in any way"): every wall box
++    (top > 0.45 m, bottom < 1.2 m over the floor, raised rails included, not walked on; acp/route_seen.tall_walls) of every goal tile of the trained families must
++    be in the per-route map the policy and the wall-proximity term read, along its whole length (tools/wall_cover_check.py gate_check: each
++    cell-long piece has a cell >= its top - 5 cm). The NIST panel (1.2 cm thick) was missing over half its length. Cached beside the goal
++    tiles by the sha256 of the inputs and the code. Refused on any miss; ACP_ALLOW_WALL_MISS='<reason>' overrides (printed, recorded)."""
++    SR = _sr()
++    here = os.path.dirname(os.path.abspath(__file__))
++    sys.path.insert(0, os.path.join(os.path.dirname(here), "tools"))
++    c = json.load(open(data_cfg)); d = c["dir"]
++    J = lambda f: f if os.path.isabs(f) else os.path.join(d, f)
++    g = c.get("goal_tiles")
++    if not g or not c.get("route_seen_maps") or not c.get("hmap_phys"):
++        return {"wall_cover": "n/a (no goal tiles / route_seen_maps / hmap_phys)"}
++    if os.environ.get("ACP_SEEN_TALL_WALLS", "0") != "1":           # the wall experiment's gate (slab19WALL); off = the recipe without it
++        return {"wall_cover": "n/a (ACP_SEEN_TALL_WALLS off)"}
++    gt = J(g["file"] if isinstance(g, dict) else g)
++    fams = sorted(families_or_refuse(data_cfg) or [])
++    files = [data_cfg, gt, J(c["hmap_phys"]), os.path.join(here, "route_seen.py"), os.path.join(here, "data.py"),
++             os.path.join(os.path.dirname(here), "tools", "wall_cover_check.py"), os.path.join(os.path.dirname(here), "tools", "audit_seen_phys.py"),
++             os.path.join(os.path.dirname(here), "gear_sonic", "supermimic", "terrain.py")]
++    tw = os.environ.get("ACP_SEEN_TALL_WALLS", "0") == "1"
++    key = _sha(files)[:16] + hashlib.sha256(",".join(fams).encode()).hexdigest()[:8]
++    cache = "%s.wallcover_tw%d_%s.json" % (gt, int(tw), key)
++    if os.path.exists(cache):
++        res = json.load(open(cache))
++    else:
++        import wall_cover_check as WC
++        nw, misses = WC.gate_check(data_cfg, set(fams), log=lambda m: print("[realism] " + m, flush=True))
++        res = dict(walls=nw, misses=misses)
++        try:
++            json.dump(res, open(cache, "w"))
++        except OSError:
++            pass
++    out = {"walls": res["walls"], "misses": len(res["misses"]), "seen_tall_walls": int(tw)}
++    why = os.environ.get("ACP_ALLOW_WALL_MISS", "").strip()
++    if rec:
++        with open(rec, "a") as f:
++            f.write("wall_cover %s %s\n" % (json.dumps(out, sort_keys=True), ("OVERRIDDEN by ACP_ALLOW_WALL_MISS=%r" % why if why else "REFUSED")
++                                            if res["misses"] else "ok"))
++    if res["misses"] and why:
++        sys.stderr.write("\033[1;33mACP_ALLOW_WALL_MISS=%r: launching with %d walls missing from the map:\n  %s\033[0m\n" % (why, len(res["misses"]), "\n  ".join(res["misses"][:20])))
++    elif res["misses"]:
++        raise SR.RealismError("sim realism refused (%d wall boxes not in the map the policy and the wall term read; set ACP_SEEN_TALL_WALLS=1, "
++                              "or ACP_ALLOW_WALL_MISS='<reason>'):\n  %s" % (len(res["misses"]), "\n  ".join(res["misses"][:30])))
++    return out
++
++
+ def check(data_cfg, run_dir, quiet=False):
+     SR = _sr()
+     rank0 = os.environ.get("RANK", "0") == "0"
+@@ -252,6 +302,7 @@
+     counts = dict(counts, **{"riser_reach: " + k: v for k, v in riser_reach(data_cfg, rec).items()})
+     counts = dict(counts, **{"objects: " + k: v for k, v in solid_objects(data_cfg, rec).items()})
+     counts = dict(counts, **{"seen: " + k: v for k, v in seen_phys(data_cfg, rec).items()})
++    counts = dict(counts, **{"walls: " + k: v for k, v in wall_cover(data_cfg, rec).items()})
+     if rec:
+         with open(rec, "a") as f:
+             f.write("sim_realism_summary sha256=%s data=%s map_delay=%s solid_audit=%s\n" % (r["sha256"], data_cfg, os.environ.get("ACP_MAP_DELAY", "0"),
+--- a/gear_sonic/supermimic/terrain.py	2026-12-07 18:31:10.000000000 +0000
++++ b/gear_sonic/supermimic/terrain.py	2026-12-08 02:23:36.000000000 +0000
+@@ -158,7 +158,8 @@
+         self.grid = _grid(self.device)
+         self.patch = None                                # per-route seen maps (set_route_seen; cfg "route_seen_maps"), None = off
+ 
+-    def set_route_seen(self, flat: torch.Tensor, off, i0, j0, nx, ny, patch_of, grid: tuple, flat_seen: torch.Tensor | None = None):
++    def set_route_seen(self, flat: torch.Tensor, off, i0, j0, nx, ny, patch_of, grid: tuple, flat_seen: torch.Tensor | None = None,
++                       flat_wall: torch.Tensor | None = None):
+         """Per-route seen maps (2026-12-01, user: "make sure such discrepancies don't creep up into training or evals"): patch p covers
+         global cells i0[p] <= i < i0[p] + nx[p], j0[p] <= j < j0[p] + ny[p] of the grid (x0, y0, res) and is stored row-major in the
+         flat tensor at off[p]; patch_of (C,) = each clip's patch, -1 = none. height() then reads a clip's patch instead of the global
+@@ -169,6 +170,23 @@
+                           x0=float(grid[0]), y0=float(grid[1]), res=float(grid[2]))
+         if flat_seen is not None:                        # ACP_SEEN_FOOTMAX: the footprint-max copy read by seen queries
+             self.patch["flat_seen"] = flat_seen.to(d)
++        if flat_wall is not None:                        # ACP_SEEN_TALL_WALLS (2026-12-07): wall label, the wall's top (0 = no wall)
++            self.patch["flat_wall"] = flat_wall.to(d)
++
++    def wall_top(self, wx: torch.Tensor, wy: torch.Tensor, clip: torch.Tensor) -> torch.Tensor:
++        """(B, N) top (m) of the wall box over the nearest patch cell, 0 where no wall, outside the patches or without labels. A wall
++        here is acp/route_seen.tall_walls (not ground the route stands on), so a 1 m landing reads 0 and a 1 m fence reads 1 m."""
++        P = self.patch
++        if P is None or "flat_wall" not in P:
++            return torch.zeros(wx.shape, device=self.device)
++        i = torch.round((wx - P["x0"]) / P["res"]).long(); j = torch.round((wy - P["y0"]) / P["res"]).long()
++        p = P["of"][clip]; pc = p.clamp(min=0)
++        di, dj = i - P["i0"][pc][:, None], j - P["j0"][pc][:, None]
++        pnx, pny = P["nx"][pc][:, None], P["ny"][pc][:, None]
++        ins = (p >= 0)[:, None] & (di >= 0) & (di < pnx) & (dj >= 0) & (dj < pny)
++        idx = P["off"][pc][:, None] + di.clamp(min=0) * pny + dj.clamp(min=0)
++        v = P["flat_wall"][torch.where(ins, idx, torch.zeros_like(idx))].float()
++        return torch.where(ins, v, torch.zeros_like(v))
+ 
+     def cell(self, i: torch.Tensor, j: torch.Tensor, clip: torch.Tensor, seen: bool = False) -> torch.Tensor:
+         """(B, N) raster value at global cells (i, j) (B, N) for clips `clip` (B,): the clip's route patch inside it, else the global
+--- a/tools/audit_seen_phys.py	2026-12-07 18:31:03.000000000 +0000
++++ b/tools/audit_seen_phys.py	2026-12-08 03:45:34.000000000 +0000
+@@ -116,6 +116,18 @@
+         k = int(round(FP / res))
+         ras_max = np.max(np.stack([ras(PH, P + np.array([a, b]) * res) for a in range(-k, k + 1) for b in range(-k, k + 1)]), 0)
+         hi_fp = np.maximum(ras_max, _th(T, 1, P, grow=FP))
++    if patch is not None and getattr(patch[0], "patch", None) is not None and "flat_wall" in patch[0].patch:
++        # ACP_SEEN_TALL_WALLS (slab19WALL, 2026-12-08): walls are stamped over every cell they overlap (grown by half a cell, so a 1.2 cm
++        # panel is one cell wide). Where the map's wall label marks the cell, seen may reach the physics of the boxes grown by 1.5 cells
++        # (half a cell of growth + the query's distance to its cell centre + one cell): the wall is really there, next to the point.
++        # Only wall-labelled cells; steps, treads and every other cell keep the exact check.
++        q = torch.as_tensor(P, dtype=torch.float32, device=patch[0].device)
++        lab = patch[0].wall_top(q[None, :, 0], q[None, :, 1], torch.tensor([patch[1]], device=patch[0].device))[0].cpu().numpy()
++        wl = lab > 0
++        if wl.any():
++            phg = _th(T, 1, P, grow=1.5 * res)
++            ext = np.where(wl, phg, -np.inf)
++            hi_fp = ext if hi_fp is None else np.maximum(hi_fp, ext)
+     return judge(seen, ph, zref, hi_fp)
+ 
+ 
+@@ -127,13 +139,13 @@
+     for t in tiles:
+         P = np.array([t["spawn"][:2]] + [w[:2] for w in t["route"]])
+         spec.append((t["spawn"], t["route"], wall_rows(TW.get((t.get("info") or {}).get("tile_id"), []), slots, P) + list(t["boxes"])))
+-    so = []
+-    flat, off, i0, j0, nx, ny = build(spec, PH[3], grid, DEV, seen_grow=SEEN_GROW, seen_out=so)
++    so, wo = [], []
++    flat, off, i0, j0, nx, ny = build(spec, PH[3], grid, DEV, seen_grow=SEEN_GROW, seen_out=so, wall_out=wo)
+     names = [t["name"] for t in tiles]
+     T = Terrain(names, {t["name"]: t["boxes"] for t in tiles}, DEV, "", world_slots=True)
+     if SC is not None:
+         T.raster = dict(x0=SC[0], y0=SC[1], res=SC[2], grid=SC[3], t=torch.as_tensor(SC[3], device=DEV))
+-    T.set_route_seen(flat, off, i0, j0, nx, ny, list(range(len(tiles))), grid, flat_seen=so[0] if so else None)
++    T.set_route_seen(flat, off, i0, j0, nx, ny, list(range(len(tiles))), grid, flat_seen=so[0] if so else None, flat_wall=wo[0] if wo else None)
+     return T, flat
+ 
+ 

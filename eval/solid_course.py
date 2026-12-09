@@ -284,7 +284,8 @@ def slope_report(app, lo=SLOPE_LO, hi=SLOPE_HI, tol=SLOPE_TOL, walk_top=None):
     full rotation). -> dict(cells, over, share, max_over, max_under)"""
     from scipy.ndimage import binary_erosion
     ensure(app)
-    src = np.asarray(app.grid, float)
+    # prebuilt courses (ours_v4 = NIST r3): app.grid is the built surface, so the check is against the CAD design raster
+    src = np.asarray(getattr(app, "design_grid", None) if getattr(app, "design_grid", None) is not None else app.grid, float)
     xs = app.x0 + app.res * np.arange(src.shape[0]); ys = app.y0 + app.res * np.arange(src.shape[1])
     gx, gy = np.gradient(src, app.res); sl = np.degrees(np.arctan(np.hypot(gx, gy)))
     m = binary_erosion((sl > lo) & (sl < hi), iterations=1)

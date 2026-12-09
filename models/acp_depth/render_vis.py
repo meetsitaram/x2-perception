@@ -48,6 +48,50 @@ class Both:
         self.legend_text = (overlays.ACPOverlay.legend_text + " | grey: remembered, outside the depth camera's view now | orange: the depth camera's field of view (edges from the lens, outline on the ground)") if extra else None
         if self.acp is not None:
             self.acp.seen = self.seen
+        # student runs: student-only overlay by default (user, 2026-12-06); ACP_OVERLAY=full restores the 2026-11-27 overlay
+        self.student_only = self.acp is not None and os.environ.get("ACP_OVERLAY", "student") != "full"
+        if self.student_only:
+            self.acp.student_only = True
+            self.legend_text = ("student's own heights: every cell the depth camera sees now (inside the orange outline), elsewhere only "
+                                "cells over 4 cm | blue level to orange +0.45 m above its stance ground | solid red: no-go, over 0.45 m "
+                                "(ACP's RISE_MAX) | discs: planned landings, squares: stance | inset: waist depth camera")
+
+    # The fine student's memory (models/acp_depth/fine_student.py): the U-Net reads the current bird's-eye grid and the grids of
+    # 4 / 8 / 12 camera frames before (25 Hz: 0.16 / 0.32 / 0.48 s), each built from that frame's depth only; the camera frame
+    # itself is ACPD_CAM_DELAY_MS old (60-120 ms in robot mode). A cell has evidence when it is inside the waist camera's view
+    # (87 x 58 deg, within 4 m, field of view only, no occlusion test) at one of those frames, for delays 60 / 90 / 120 ms.
+    MEM_LAGS_S = (0.0, 0.16, 0.32, 0.48)
+    DELAYS_S = (0.06, 0.09, 0.12)
+
+    def evidence(self, P, t):
+        import mujoco
+        ins = self.inset
+        z, m = getattr(self, "z_now", None), getattr(ins, "m", None)
+        if z is None or m is None:
+            return np.ones(len(P), bool)
+        if getattr(self, "_ev_d", None) is None:
+            self._ev_d = mujoco.MjData(m)
+        key = round(float(t), 4)
+        if getattr(self, "_ev_key", None) != key:            # camera poses of this frame's memory, computed once per frame
+            poses = []
+            for dl in self.DELAYS_S:
+                for lg in self.MEM_LAGS_S:
+                    k = int(np.clip(np.searchsorted(z["t"], t - dl - lg), 0, len(z["t"]) - 1))
+                    dd = self._ev_d
+                    nq = min(m.nq, z["qpos"].shape[1])
+                    dd.qpos[:nq] = z["qpos"][k][:nq]
+                    mujoco.mj_kinematics(m, dd)
+                    mujoco.mj_camlight(m, dd)
+                    poses.append((dd.cam_xpos[ins.cid].copy(), dd.cam_xmat[ins.cid].reshape(3, 3).copy()))
+            self._ev_key, self._ev_poses = key, poses
+        th, tw = math.tan(math.radians(29.0)), math.tan(math.radians(43.5))
+        out = np.zeros(len(P), bool)
+        for c, R in self._ev_poses:
+            v = (np.asarray(P, float) - c) @ R                  # camera frame: x right, y up, -z forward
+            zc = -v[:, 2]
+            ok = (zc > 0.05) & (np.abs(v[:, 0]) < tw * zc) & (np.abs(v[:, 1]) < th * zc) & (np.linalg.norm(v, axis=1) < 4.0)
+            out |= ok
+        return out
 
     def seen(self, P):
         """True where the depth camera sees the point in this frame: inside its field of view and not behind what the depth image
@@ -65,13 +109,14 @@ class Both:
         dep = ins.depth[row, col]
         return inside & (zc <= dep + 0.05)
 
-    def footprint(self, scn, d, app):
+    def footprint(self, scn, d, app, ground=None):
         """The depth camera's field of view where it meets the ground: a trapezoid (narrow near the robot, wide far away), as a
         thin orange outline 1 cm above the terrain (user, 2026-11-27: "trapezoid -- that's what I was expecting to get out of
         the render"). Each edge of the image is followed as a fan of rays, each ending where it first hits the terrain (the
         raster, 2 cm steps, up to 3 m); rays that hit nothing within 3 m end at 3 m."""
         import mujoco
         ins = self.inset
+        gh = ground if ground is not None else app.height     # student mode: the student's own map, never the true terrain
         o = d.cam_xpos[ins.cid].copy(); Rm = d.cam_xmat[ins.cid].reshape(3, 3)
         th = math.tan(math.radians(ins.FOVY / 2)); tw = th * ins.RW / ins.RH
         edge = [(-1 + 2 * u, -1) for u in np.linspace(0, 1, 13)] + [(1, -1 + 2 * u) for u in np.linspace(0, 1, 9)][1:] + \
@@ -82,10 +127,10 @@ class Both:
             hit = None
             for s_ in np.arange(0.1, 3.0, 0.02):
                 q = o + v * s_
-                if q[2] <= float(app.height(q[0], q[1])) + 0.005:
+                if q[2] <= float(gh(q[0], q[1])) + 0.005:
                     hit = q; break
             hit = hit if hit is not None else o + v * 3.0
-            pts.append(np.array([hit[0], hit[1], max(float(app.height(hit[0], hit[1])), hit[2]) + 0.012]))
+            pts.append(np.array([hit[0], hit[1], max(float(gh(hit[0], hit[1])), hit[2]) + 0.012]))
         segs = [(a_, b_, 0.008) for a_, b_ in zip(pts, pts[1:] + pts[:1])]
         segs += [(o, pts[c], 0.004) for c in (0, 12, 20, 32)]     # the field of view's four edges from the lens to the ground corners
         for a_, b_, w in segs:                                    # (user, 2026-11-27: "include the field of view lines in the render")
@@ -98,9 +143,19 @@ class Both:
     def scene(self, scn, x, d, app, t, z, k):
         self.inset.scene(scn, x, d, app, t, z, k)                  # first: this frame's depth image, for the seen / remembered test
         self.inset.d_now = d
+        self.z_now = z
         if self.acp is not None:
             self.acp.scene(scn, x, d, app, t, z, k)
-            self.footprint(scn, d, app)
+            if not self.student_only:
+                self.footprint(scn, d, app)
+            elif getattr(self.acp, "_P_last", None) is not None:    # the view outline on the student's own map heights
+                P, ref = self.acp._P_last, self.acp._ref_last
+
+                def gh(px, py):
+                    dd = (P[:, 0] - px) ** 2 + (P[:, 1] - py) ** 2
+                    j = int(np.argmin(dd))
+                    return float(P[j, 2]) if dd[j] < 0.0081 else ref
+                self.footprint(scn, d, app, ground=gh)
 
     def image(self, im, dr, t, top, bottom, font):
         self.inset.minimal = getattr(self, "minimal", True)

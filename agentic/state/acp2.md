@@ -541,3 +541,234 @@ CPU only, ACPD_RENDER=ray). Model: robot bundle = C_d + pair M_main 36,000, robo
   (descent support, edge<75 / <50, clean) and fh/td_miss_mean_m/ext_garage_stairs in each run's metrics.jsonl; check every render sheet.
 - At the end: light check at 40,500 only: apparatus ours_v3 fixed / vary / pad 50 seeds (copy dev/t_tight/score_Ttight.sh with the Q pairs)
   and the v2 route plans + 55 changed routes on their original plans (student_C39 watch tooling, teacher adapter). Not scripted yet.
+
+## HOW TO RESUME (slab19, 2026-12-06 09:45 UTC)
+- **Running.**
+  - **A `slab19_1gpu`** (acp2, tmux `slab19_train`, export watcher `slab19_export`, chain `slab19_chain`): from gaitall ckpt_032500, planner frozen, to 35,000 (~10 s/it, ends ~16:45 UTC). Pairs go to `eval/pair_slab19_1gpu_<it>` every 500 iterations.
+  - **B `slab19B_1gpu`** (desktop 5090, systemd --user unit `slab19B`, MemoryMax 40G): the same, but a gate miss is a cost only. 6,000 envs, ~5.4 s/it, to 35,000 (~13:15 UTC). Status `~/acp_local/slab19B/STATUS`; pairs `~/acp_local/slab19B/eval/pair_slab19B_<it>`.
+  - **Scorer** (desktop unit `slab19-scorer`): block course per pair, planner + cleanup and raw planner. Outputs `eval/out/slab19/` (A) and `eval/out/slab19B/` (B): score_<it>.md, arcs/arc_<it>.png.
+- **Kit and README** (every switch ON / OFF, reward-hacking table, parity): `models/acp/runs_code/slab19_1gpu/`.
+  - Node: `dev/slab19/` (code tree 4a1223b7d03e00d0, chain.status, smoke_summary.txt).
+  - Ledger row text: `models/acp/runs_code/slab19_1gpu/LEDGER_row.md` (not yet appended to models/acp/LEDGER.md).
+- **Last results.**
+  - Smoke A at 32,500: toe-rule fails 93 % of gate swings, heel rule 99 %, and 99.98 % of goal episodes end on a gate miss. Iteration time 10.0 s; planner hash unchanged.
+  - Scorer baseline 32,500 (planner + cleanup): toe-rule fail 97 %, heel-rule fail 100 %, face contacts 0.21 per step-up.
+- **Next check.**
+  - At ~11:00 UTC: first A pair (33,000) and B pairs (33,000 / 33,500) scored.
+  - Read `slab/gate_fail_share`, `slab/gate_deficit_mean_cm`, `slab/down_gate_*`, `ppo/action_std`, and goal/fall for slab19 in each metrics.jsonl.
+  - Stop rule: A whose gate-fail share does not fall below 0.9 by 33,500 while B's does → termination is the worse teacher.
+- **Open items.**
+  - `slab/peak_up_toe_*` includes floor approach steps, and `slab/td_*_speed_mean` reads 2.3-2.8 m/s. Both are logging defects with no reward weight; fix them.
+  - The 0.05 m mp4 is not rendered: the desktop has no OSMesa.
+  - Run A uses a derived object audit (no extended_v5 sources on any machine).
+
+## HOW TO RESUME (slab19 r2, 2026-12-06 10:55 UTC) - supersedes the block above for arm A
+- **A is NOT training.**
+  - r1 was stopped at 09:43 UTC before its first iteration and moved to `_trash/slab19_1gpu_r1_20261206`, on the coordinator's order (a miss at about 0 beat refusing).
+  - The acp2 GPU has been idle since 10:49 UTC, waiting for the coordinator's decision on the smoke below.
+- **r2 changes** (`dev/slab19/flags_slab19_r2.env`; code tree on the node 1fdc705ac5d2d0be):
+  - A miss costs 60 x (seconds left + 1).
+  - The gates count planned step-up (toe) and step-down (heel) swings only.
+  - The episode-ending height starts at top - 6 cm (toe) and top - 20 cm (heel), +2 cm when the miss share over 100 iterations is under 30 %.
+- **Reward-table r2, 15 s episode totals:** miss -927 < refusing -631 < clean +461.
+- **Smokes (each 20 iterations, planner hash unchanged, metrics finite, iteration time ~10 s):**
+  - (a) toe +2 / heel 0 cm: 72 % / 79 % swing misses.
+  - (b) -10 / -10 cm: 62 % / 40 %. Floor placements near the face were being counted, hence the planned-swing filter.
+  - (c) -6 / -20 cm with the filter: 38 % / 0.5 % swing misses, but a gate-miss episode share of 0.99. The check failed on that.
+  - The episode share is biased: in 10 s of simulation only the fast-failing episodes end, and no episode finished (success 0).
+- **Pending local change.** `models/acp/runs_code/slab19_1gpu/code/acp/slab19.py`: the curriculum uses max(toe, heel) miss share. It passes the CPU tests and is not yet on the node.
+- **Next step, after the coordinator decides:**
+  - Sync slab19.py to `dev/slab19/code`, refresh CODE_TREE, then either accept smoke (c) or re-smoke with the per-swing criterion.
+  - Then: `tmux new -d -s slab19_chain "HOME=$NODE_HOME RUN_NAME=slab19_1gpu_r2 bash /mnt/filesystem-g4/tracks/acp/dev/slab19/chain_slab19.sh"`.
+- **Arm B** (desktop unit `slab19B`) has trained since 09:27 UTC, untouched.
+- 2026-12-06 10:52 UTC:
+  - Smoke check fixed (coordinator): per-swing miss share at stage 0 < 0.90 for the toe and for the heel; the episode-end share is logged only.
+  - slab19.py synced to the node: the stage advances only when both the toe and heel shares are under 30 %. Code tree 4b36f8b51934590f.
+  - Chain restarted for a fresh smoke; it launches slab19_1gpu_r2 itself if the smoke passes.
+- **Arm B caveat.** B's gate still counts near-face FLOOR steps: it runs without ACP_SLAB_GATE_PLANNED, so a floor step landing within 10 cm of the face is charged as a toe-gate miss. B is left untouched as ordered, so the A vs B comparison is weakened. B also has no fail cost and no curriculum (by design).
+
+## slab19C (2026-12-06; user "Yes, both"; on acp2 per the coordinator ~05:00 PT, after arm A r2 was stopped at 33,040)
+- Recipe: arm B + step-down terms on the slab families (ACP_DESC_FAMS) + top_support (W 100 / s) + planned-swing gates.
+  Start: B ckpt_034000 (sha ee307993; 34,500 rejected because B regressed after 34,000). End: 36,000. 12,000 envs.
+  Detail: `models/acp/runs_code/slab19_1gpu/README.md` "Arm C"; ledger row in `LEDGER_row.md`.
+- Gates passed:
+  - tests;
+  - flags-off parity on acp2 CPU: 1,746 values identical, weights hash ea63df6c on both;
+  - probe 36/36: the slab face is found behind a floor landing, the far edge = nosing, and the lip cost follows the overhang;
+  - reward table: refuse -631 < B's lip fault +211 < clean +485.
+- What went wrong:
+  - (1) The first desktop parity run put MuJoCo Warp on the 5090 next to arm B (CUDA not hidden). It was stopped within ~20 min. B kept training. Both parity scripts now hide CUDA, and the parity ran on acp2 CPU instead.
+  - (2) Probe v1 failed at +11 cm (cost 0.78 vs 1.0) because the 9-row sole grid is coarse. The top-support grid is now 1 cm.
+  - (3) The chain first waited on tmux slab19_export, which never exits. It now waits for A's pair 33,000 DONE.
+  - (4) B's scores fell after 34,000 (coordinator FK check), so the start was moved to 34,000.
+
+## HOW TO RESUME (slab19C, 2026-12-06 ~14:40 UTC)
+- **acp2:**
+  - tmux `slab19C_chain`: `HOME=$NODE_HOME bash /mnt/filesystem-g4/tracks/acp/dev/slab19C/chain_slab19C.sh`, status in `dev/slab19C/chain.status`.
+  - The chain runs the smoke (runs/slab19C_smoke_1gpu) -> `smoke_check_C.py` -> the run `runs/slab19C_1gpu`.
+  - The run uses tmux `slab19C_train` + `slab19C_export`, with pairs in `eval/pair_slab19C_1gpu_<it>` every 500 iterations.
+  - Code: `dev/slab19C/code` (CODE_TREE 172cf8f990ad6aca). Start: `runs/slab19C_start/ckpt_034000.pt`, recorded in START_INFO.
+  - Arm A's `slab19_export` is left running, as the coordinator ordered.
+- **Desktop:**
+  - The unit `slab19-scorer` pulls the C pairs into `eval/out/slab19C/`. New rows for every arm: top support before step-down, and lift-off inside the zone.
+  - The unit `slab19C-regress` writes REGRESSION to chain.status and to `eval/out/slab19C/REGRESSION` when the 0.4 m toe-at-face p50 drops by more than 5 cm between two pairs. Baseline: B 34,000 at +16.4 cm.
+  - `desktop_C/run_C.sh` / `install_C.sh` exist but are not used; the 5090 is free after B.
+- **Next:**
+  - Check the scores at 34,500 / 35,000: the top-support row (target toe <= -4 cm, share over the edge falling), down_land heel p50 (target <= 12 cm), the toe / heel rules, and REGRESSION.
+  - Keep every pair; the best one is picked, not the last.
+  - First restart: back-and-forth slab routes with 180 deg in-place turns (floor and top), flat_turns ~10 %, and the scorer's back-and-forth course plus a flat turn check (user 2026-12-06).
+- 2026-12-06 14:56:36 UTC: **slab19C_1gpu launched** on acp2 (tmux slab19C_train / slab19C_export; ~9.5 s/it, to 36,000 at about 20:10 UTC).
+  - Smoke at 34,001-34,020: VERDICT OK. Planner hash 5046e5f2 unchanged; metrics finite; slab share 100 %; realism gate passed.
+  - top_support: share p10 0.73 / p50 0.98, 12 % of top stance steps under 0.75.
+  - desc_land fired in 15 of 20 rows; down_land heel p50 19 cm.
+  - Per-swing miss share in training: toe 57 %, heel 68 % (planned-swing count, not comparable with B's scorer 13 %). Watch it.
+
+## slab19D (2026-12-06; user "narrow down the universe of motions": 4x4s and the slab at home, garage stairs, then NIST)
+- Recipe, mix, every flag and weight: `models/acp/runs_code/slab19_1gpu/README.md` "slab19D"; ledger row in `models/acp/LEDGER.md`.
+- Start: slab19C ckpt_034500 (sha 75a244a9), checked on D's broad eval (eval/out/slab19D/primary_ref.md): stairs descent 38/40 vs B 34,000 14/40 (24 falls); no X13 run-up; toe rule 30 % misses vs B's 1 %. C 35,000 is worse (toe misses 92 %).
+- Checks done for the coordinator: top_support replay of C 34,500 (r0.4 s0): share 0.39 (toe +14.6 cm past the edge), cost 1.0, 48 per stance at W 100 -> D W 200 + 50 per landing. desc_land at 22 cm pays 4e-5 of its weight (Gaussian, sigma 6 cm) -> desc_far. NIST tile = option-c build (v2 == v3c: walls b2608c92, tiles 6cea385d). Training maps include walls (route_seen_maps patch = physics raster + tile walls + props; scan raster NIST panel 0.93, garage wall 3.6).
+- What went wrong while building (fixed): parity script syntax error (":" line with parentheses); probe needed the robot assets link (local code copy ~/acp_local/slab19D/code); garage copies lacked levels 4-9 (data.py needs every level; levels cycled); the goal file path in the cfg must be absolute (OUT dir); NIST far starts capped at 0.8 m (a 0.93 m panel at x 49.3); slab19_test assumed tiles at y 0 (uses info.slab.y0 now) and footholds on every slab tile (back-and-forth tiles have none).
+- 2026-12-06 ~20:15 UTC additions (coordinator / user): curved gamepad-like routes (nist_curved 87 of 149, curved nist_stairs / garage),
+  the user's stick style in pad episodes (held stick, PadGoal pulses, big pulses for in-place turns, frequent stops), pad share 0.6 on all
+  levels (B / C slab episodes never had pad goals: the broad eval measured untrained behaviour), slabpad/* logs, scorer_D regression /
+  best-pair watch (regress_watch_D.sh), pairs every 250. Wedge fix of the NIST tile delegated (round 2: user-marked boxes 682 / 714 /
+  plate / front block, checker measure, y = 1.24 seam). LAUNCH HELD until the coordinator's "wedge OK".
+
+## HOW TO RESUME (slab19D, 2026-12-06 ~20:15 UTC)
+- Desktop (units): slab19D-probe4 (CPU probe, log ~/acp_local/slab19D/probe_D.log), slab19D-parity3 (flags-off parity, ~/acp_local/slab19D/parity/parity.txt),
+  slab19D-smoke (waits for both, writes PROBE_OK, then desktop_D/smoke_D.sh on the 5090: STATUS ~/acp_local/slab19D/STATUS, smoke_summary.txt).
+  Local code copy ~/acp_local/slab19D/code (= kit code/ + assets link; sync_code.sh), data ~/acp_local/slab19D/data/goals (build_data.sh).
+- Wedge fix: agent output in ~/acp_local/slab19D/nist_fix/ (round 1: tilted riser pieces, 760 boxes; round 2 pending). When accepted:
+  apply apply_nist_fix.py in build_data.sh and in the node chain before build_slab19D.py (cfg hmap / hmap_phys -> the fixed npz, absolute
+  paths), rebuild, re-derive the audit, re-run the probe on it, push GOAL_MD5 + code + flags to acp2 dev/slab19D, restart the chain.
+- acp2: dev/slab19D staged (code, flags, launcher, chain, START_INFO = runs/slab19D_start/ckpt_034500.pt sha 75a244a9); chain stopped
+  (last: FAILED probe 19:56, fixed). The chain waits for PARITY_OK + SMOKE_OK_DESKTOP (copy them from the desktop), stops slab19C after
+  pair 35,500 (exists), node smoke, run to 37,500 (tmux slab19D_train / slab19D_export). slab19C ends at 36,000 (~20:40 UTC) by itself.
+- Scorer: scorer_D/install_D.sh (unit slab19D-scorer; arcs added) and scorer_D/regress_watch_D.sh (start as unit slab19D-regress) at launch.
+- Open: EMA tracker export (next run); speed changes not possible with PadGoal; 2-step block stairs variant only if the user wants it.
+- 20:30 UTC: agent handed back while the gates run (detached; no turn-polling). Wedge round-2 agent id afd3755123a3c276f writes to
+  ~/acp_local/slab19D/nist_fix/ (expect wedge_close_a_old_vs_new.png, profile_nist_wedges.png, updated apply_nist_fix.py, proof_summary.json).
+  Resume when: (a) the coordinator says "wedge OK" (then the NIST-fix integration steps above, push, restart the chain), or (b) the desktop
+  smoke fails (~/acp_local/slab19D/STATUS). Gates pass = PROBE_OK + parity/PARITY_OK + SMOKE_OK in ~/acp_local/slab19D.
+- 20:40 UTC: probe4 failed 1 of 30 (a centred foot read 1.8 cm offset on the 1 cm grid x 4 cm raster -> cost 0.22): added a 2 cm dead zone (ACP_SLAB_CENTRE_DEAD); re-running probe5 / parity4 / smoke2 (units). Wedge round 2 done (relayed to the coordinator; files ~/acp_local/slab19D/nist_fix/, apply_nist_fix.py = round 2).
+
+## HOW TO RESUME (slab19D on NIST r3, 2026-12-06 ~21:50 UTC) - supersedes the slab19D block above for data and gates
+- NIST r3 (coordinator "wedge OK"; user on the r3 render "This looks clean and accurate") replaces round 2, which was never wired in.
+  LOCAL ONLY (never in tracked files): desktop `~/acp_local/nist_r3/r3/`, node `dev/slab19D/nist_r3/` (r3 files, apply_nist_r3.py,
+  derive_objaudit_r3.py, route_check_r3.py, stamp/ = audit_app_tiles.py stamp of the r3 goal + rasters). Desktop scripts in `~/acp_local/slab19D/nist_fix/`.
+- Data path (desktop build_data.sh and node chain, same steps): apply_nist_r3 (v3c source goal + r3 app_nist walls 723 -> 720, cfg hmap /
+  hmap_phys = r3 npz by absolute path, refuses unless r3 md5s = manifest and the rasters differ from v3c only in the NIST window: scan 3968,
+  phys 3792 cells) -> derive_objaudit_r3 (v3c cache + r3 apparatus stamp judged by audit_objects.app_audit_check) -> build_slab19D -> derive_objaudit_D
+  -> route_check_r3 (node chain gate ROUTES_OK).
+- cfg loads (node chain.status 21:44:12): hmap 53497dab, hmap_phys 76d61a76, app_nist walls 720 md5 5baa9186 = r3 manifest; goal file 5df2b173 = desktop GOAL_MD5.
+- Gates on r3: apparatus solid audit stamp: 296 tiles, 0 height-field-only faces, 0 dropped solids, 0 waypoints in a box, slope over 3 cm 0
+  (NIST 2386 cells, max 0.54 cm). Object audit stage-3 dropped 0. slab19_test OK (desktop). Route check: FAILED first (6 nist_curved
+  pass-through points inside r3 wedge back strips / a 14 cm box: the curve reads the 4 cm scan raster, the thin solids are finer) ->
+  build_slab19D.curve() now refuses a curve with any point 10 cm above its stand height inside a tile box (the audit_app_tiles rule):
+  nist_curved 87 -> 81 of 149, garage curved 23 -> 20; re-run: 0 fails (ext_app_nist 149 tiles / 2301 points, nist_curved 81 / 1636,
+  nist_stairs 240 / 728), all 10 levels kept. Kit code changed: code/tools/build_slab19D.py only (node CODE_TREE 3ddce3516c45c76a).
+- Re-run on r3: desktop probe (unit slab19D-probe6) and desktop smoke (slab19D-smoke3, after_gates_r3.sh); node build/tests/probe in the chain.
+  Not re-run: parity (slab19D-parity4 continues; flags-off parity on the slab19 A data, independent of the D tiles and of build_slab19D.py).
+  probe5 / smoke2 (pre-r3 data) were stopped.
+- Unit slab19D-forward (~/acp_local/slab19D/forward_gates_r3.sh, log forward.log) copies PARITY_OK / SMOKE_OK (-> SMOKE_OK_DESKTOP) to acp2,
+  writes DESKTOP_FAILED on a failed desktop gate, then starts slab19D-scorer (install_D.sh) and slab19D-regress.
+- acp2: tmux slab19D_chain (`HOME=$NODE_HOME bash dev/slab19D/chain_slab19D.sh`; $NODE_HOME = the dir holding acp_env, see the node, not
+  the login home: the first start with the login home failed "no acp_env"). slab19C was DONE at 36,000; chain step 2 passes through.
+  Run slab19D_1gpu from C ckpt_034500 (sha 75a244a9) to 37,500, pairs every 250. Pre-r3 node outputs moved to dev/slab19D/_trash/pre_r3_*.
+- Open: wedge far-row slope question (separate agent; if r3 changes: rebuild r3 files, update the manifest md5s, re-run build_data.sh,
+  audit stamp, route check, push nist_r3/ + GOAL_MD5, restart). armfix frame count on r3 probe 676,242 vs 676,260 earlier (not checked).
+- 2026-12-06 ~23:00 UTC update: slab19D moved to acp8 (see agentic/state/acp8.md). acp2 runs **slab19Dpl_1gpu** (planner trained, ACP_SLAB_FREEZE=0,
+  no --freeze-planner, 12,000 envs) via tmux slab19Dpl_chain (`dev/slab19Dpl/chain_Dpl.sh`, status dev/slab19Dpl/chain.status): 10-iteration
+  smoke runs/slab19Dpl_smoke_1gpu + planner weight-change check -> SMOKE_OK -> run runs/slab19Dpl_1gpu (tmux slab19Dpl_train / slab19Dpl_export,
+  pairs eval/pair_slab19Dpl_1gpu_<it>). The acp2 slab19D chain was stopped 22:22 UTC (outputs kept in dev/slab19D; data/tests/probe passed there).
+  Launches now owned by the coordinator (23:00 UTC). Desktop: no training (5090 for evals / renders); slab19Dpl-scorer (loop_Dpl.sh) pulls
+  acp2 pairs and writes eval/out/slab19D/compare_<it>.md (D vs D_pl); slab19D-forward stops both runs if the desktop smoke3 ends FAILED.
+  Flags-off hashes running (desktop unit slab19D-hash8, acp8 tmux slab19D8_hash, acp2 tmux slab19Dpl_hash): compare the HASH lines; not a launch gate.
+  Open: foothold clean share raw vs frozen planner (needs the planner's raw targets in the broad eval's plan dumps; not built).
+
+## HOW TO RESUME (slab19E, 2026-12-07 ~06:45 UTC / 22:45 PT): HELD, nothing running on acp2
+- Coordinator HOLD (user changed priorities: stairs first, then the planner unfrozen, 4x4 later): slab19E is NOT launched. acp2: GPU 0 %, 0 MiB,
+  no acp.train, no slab19E tmux. Staged: dev/slab19E (code CODE_TREE 6dbaede4 = kit, flags_slab19E.env, launch_slab19E.sh, chain_slab19E.sh,
+  reward tables, smoke_check_E.py, FLREPLAY_OK, HOLD), runs/slab19E_start/ckpt_035250.pt (sha 9357f0f4 = slab19D_8gpu ckpt_035250) + states.
+  Missing for the chain: HASH_OK and PROBE_E_OK were not copied (gate files only after the coordinator lifts the HOLD).
+- Kit: models/acp/runs_code/slab19_1gpu README "slab19E" (switch table, check results). Local: ~/acp_local/slab19E (code, flags_E.env, probe_E.json/log,
+  hash/, fl_replay.txt, reward_table_E.txt, fc_r3_test.py, nosetest/, arcstest/).
+- Stairs flags (for phase 2 on acp8): ACP_SLAB_E=1 (+ACP_SLAB_D=1), ACP_SLAB_OPEN_FAMS, ACP_SLAB_W_NOSE=60, ACP_SLAB_NOSE_BACK/FULL/RISE/HMAX,
+  ACP_FC_OPEN=1 (+_BACK 0.06, _MARGIN 0.01). 4x4 flags parked off: ACP_SLAB_W_FACELINE (+ACP_SLAB_FL_H), ACP_LEVEL_PIN / ACP_LEVEL_PIN_P.
+- Scorer changes live for every run scored from now: analyze_D.py NIST toe-past-nose metric (nose_* in fam json, a line in report_D.py), arcs_D.py
+  NIST open-stair panel (cache VERSION 3). scorer_D/loop_E.sh prepared, not installed.
+- Open: single beams L4 is 11.7 cm, not 8-9 (pin level to re-pick before the 4x4 run); probe_slab19E.py corrected (clean-placement expectation,
+  F needs ACP_FC_OPEN) but not re-run.
+
+## slab19W (2026-12-07; coordinator brief "wedge experiment"; user approved starting it on acp2): kit README "slab19W"
+- Measured on CPU with D 36,000 (eval/out/slab19W; wedges_D/wedge_arcs.py on the 150 NIST r3 eval trials + M_main 35,500 + probe routes):
+  36 of 49 failures during commanded IN-PLACE TURNS on the wedges (B2 falls, B1-side stalls / falls); D turns 31.7 s per trial on the wedges
+  (M 18.9 s), pelvis drifts off the station (p50 0.15 vs 0.10 m). Face bumps 3x higher in the 3 s before a failure than in successful turns
+  (back 1.50 vs 0.44 / s, side 0.21 vs 0.04). Forward crossings, landings, foot tilt, toe/heel-only stance: D = M_main (the 94 % policy).
+  Official wedge section WITH its turns (wedge_eps offt_*, 90 s): D 5/6 complete (42-72 s), M 6/6 (36-43 s).
+- Built: wedge face clearance in the foot's own direction (rules 1 + 2 as one term, ACP_WEDGE, W 100/s) + wedge_turn family (1,230 tiles,
+  weight 14/112) + wedge / ramp coverage 27 %. Not built (no evidence): step-down heel, one-panel landing, flat-on-slope, wedge cleanup.
+- What went wrong while building (fixed): wedge_eps.py crashed on the 2026-12 harness (heading_tol of copied stations, unused sections);
+  sn_/ns_/dg_ probe routes start outside the field walls (dropped); first wedge_arcs typed walls as faces (tops > 35 cm excluded); the
+  failure context first read the fixed-mode trajectory for every mode; build_wedge_turn first put NIST turn points on the stairs and on a
+  wedge back strip (route check failed: now NIST wedge window only, no box top within 5 cm, seen = physics ground); `pkill -f` on the
+  builder killed my own shell once. The CPU eval lock queue was hours long: the D 36,000 measurements ran OUTSIDE the lock in capped units
+  (MemoryMax 30G, 6-8 workers, nice).
+
+## HOW TO RESUME (slab19W, 2026-12-07 ~10:10 UTC)
+- acp2 tmux `slab19W_chain` (dev/slab19W/chain_slab19W.sh, status dev/slab19W/chain.status): data (build_wedge_turn -> GOAL_MD5_W 064a3c54,
+  route check, objaudit derived) -> tests -> waits for desktop gates HASH_OK / PROBE_W_OK (present) / W_SIMSMOKE_OK -> writes
+  students/student_S/YIELD_ACP2, waits until no `collect|train_fine` process and the GPU idle -> 20-it smoke + smoke_check_W.py -> run
+  runs/slab19W_1gpu 36,000 -> 38,000 (tmux slab19W_train / slab19W_export, pairs eval/pair_slab19W_1gpu_<it> every 250).
+  Restart after a FAILED line: fix, then the same tmux command (finished steps skipped by their *_OK files).
+- Desktop: units slab19W-hash (~/acp_local/slab19W/hash, flags-off HASH must equal D's 963e3fbb...), slab19W-simsmoke
+  (~/acp_local/slab19W/simsmoke/simsmoke.log, W_SIMSMOKE_OK); copy the OK files to acp2 dev/slab19W/ (or write HASH_FAIL / W_SIMSMOKE_FAIL).
+  Scorer unit slab19W-scorer (scorer_D/loop_W.sh; log eval/out/slab19W/scorer_W.log): broad eval + arcs per pair (compare_W_<it>.md vs D 36,000),
+  wedge panel eval/out/slab19W/wedge_table.md (+ panel/W<it>.*), NIST 150 teacher + robot mode (newest trained student) on 37,000, 38,000
+  and the best panel pair -> eval/out/slab19W/nist150/ (table.txt, W<it>_arcs.md, W<it>_turns.txt).
+- Local: ~/acp_local/slab19W (code = kit code, data/ = W goal file + route check, flags_W_all.env). Nothing committed.
+
+## HOW TO RESUME (slab19W, 2026-12-07 13:52 UTC) - supersedes the 10:10 block
+- LAUNCHED 13:49:59 UTC (5:50 am PT): runs/slab19W_1gpu 36,000 -> 38,000 on acp2 (tmux slab19W_train / slab19W_export; chain tmux
+  slab19W_chain waits for its end). Student yielded at 12:00 UTC (YIELD_ACP2 in students/student_S). Smoke 12:00-13:49 (realism gate computed
+  the new goal file's audits, ~1 h): VERDICT OK, iter 10.8 s, planner frozen (hash unchanged), wedge term live on all wedge families
+  (deficit share 6-13 % of judged swing steps), wedge_turn ~1.6 finished episodes / iteration (episodes are long; ~14/112 of goal envs
+  are on wedge_turn at any time). Expected end ~19:50 UTC (11:50 am PT); pairs every 250 (~45 min).
+- Desktop scorer unit slab19W-scorer (loop_W.sh): baseline panels D36000 / M35500, then per pair broad + arcs + wedge panel
+  (eval/out/slab19W/wedge_table.md), NIST 150 teacher + robot mode at 37,000 / 38,000 / best panel pair (eval/out/slab19W/nist150/).
+  Robot mode uses the newest trained student (~/acp_local/student_S/S<k>/student.pt) as recorded in nist150/W<it>_robot.STUDENT.
+- Next check ~14:40 UTC: pair 36,250 exported (eval/pair_slab19W_1gpu_036250/DONE), heartbeat advancing, raw/goal/wedge_face and
+  slab/wedge_def_share/<fam> in metrics.jsonl. Acceptance: panel turn routes 6/6 with median turn-section time toward M's ~40 s; NIST 150 vs D 36,000 100/150.
+
+## slab19WP (2026-12-07 14:17 UTC): slab19W + pivot foot, restart from W's 36,250 (kit README "slab19WP")
+- What went wrong since the last block: slab19W's launch rebuilds the route-seen maps (1,808 s) before its first iteration, so it trained
+  from ~14:22 UTC, not 13:50: 36,250 is due ~15:08 UTC (not 14:35) and its end ~20:20 UTC. Every launch pays this; it is why WP has no
+  separate 20-iteration GPU smoke (it would idle the GPU ~35 min more): the smoke is WP's own first >= 22 iterations (chain step 4).
+- Probe (eval/out/slab19W/pivot/probe_summary.txt): no pivot today, inner foot lands p50 19 cm from its spot on the wedges, feet skate
+  while loaded; the costs do not separate failed and successful turns (the wedge failures are slab19W's face bumps / drift).
+
+## HOW TO RESUME (slab19WP, 2026-12-07 14:20 UTC) - supersedes the 13:52 block
+- acp2 tmux `slab19WP_chain` (dev/slab19WP/chain_slab19WP.sh, status dev/slab19WP/chain.status): inputs + tests done (code c608f6bc =
+  W 454e6f93 + pivot); waits for the desktop gates HASH_OK / PIVOT_SIMSMOKE_OK (desktop unit slab19WP-forward copies them, or *_FAIL ->
+  chain stops, W keeps running); then waits for runs/slab19W_1gpu/ckpt_036250.pt + pair (<= 40 min), stops slab19W (tmux slab19W_train,
+  _export, _chain; marker STOPPED_FOR_WP), launches runs/slab19WP_1gpu 36,250 -> 38,000 (tmux slab19WP_train / slab19WP_export), in-run
+  smoke -> dev/slab19WP/PIVOT_SMOKE_OK (or ALERT_WP + fallback slab19Wb_1gpu = W unchanged), then links WP pairs as
+  eval/pair_slab19W_1gpu_<it> for the desktop scorer (slab19W-scorer, loop_W.sh: rows W<it> above 36,250 are WP).
+- Restart after a FAILED line: fix, then the same tmux command (TESTS_OK / START_INFO / run dir / PIVOT_SMOKE_OK steps are skipped).
+- Desktop: ~/acp_local/slab19WP (code, hash/, simsmoke/, forward_gates.sh, forward.log); units slab19WP-hash, slab19WP-simsmoke, slab19WP-forward.
+- Next check ~16:30 UTC: chain.status says "pivot smoke ok"; raw/goal/pivot_* in metrics.jsonl; iteration time ~11 s. Expected end ~21:40 UTC.
+- Nothing committed.
+
+## HOW TO RESUME (slab19WP, 2026-12-07 15:58 UTC) - supersedes the 14:20 block
+- slab19WP_1gpu LAUNCHED 15:52:38 UTC (7:52 am PT) from slab19W ckpt_036250 to 38,000 (tmux slab19WP_train / _export); realism gate ok in
+  1 min (cache); seen-map build ~30 min, first iteration ~16:23 UTC; end ~21:20 UTC. slab19W stopped 15:52 (STOPPED_FOR_WP).
+- What went wrong: (1) the chain waited the full 40 min for W's 36,250 pair (export_pair still running at 15:55, ~45 min, CPU shared with
+  P2's export), so W trained 36,250 -> ~36,480 for nothing and the switch cost ~70 min of GPU (40 wait + 30 seen maps), not one pair.
+  Next time: switch at the checkpoint, never wait for the export. (2) The chain's step 5 would have linked WP pairs as pair_slab19W_1gpu_*
+  while the coordinator's new slab19WP-scorer reads pair_slab19WP_1gpu_* -> double scoring; step 5 removed, chain restarted 15:56 (now in
+  step 4, the in-run smoke: verdict ~16:45 UTC in dev/slab19WP/PIVOT_SMOKE_OK or ALERT_WP + fallback slab19Wb_1gpu).
+- slab19W_export (tmux) still exports 36,250 (pair dir has the tracker; no DONE yet); its watcher keeps looping afterwards (W has no
+  DONE marker): kill tmux slab19W_export once eval/pair_slab19W_1gpu_036250/DONE exists. slab19W-scorer scores that pair.
+- Desktop scorer slab19WP-scorer (coordinator's loop_WP.sh): reads pair_slab19WP_1gpu_*, candidates ~/acp_robot_candidates/slab19WP_<it>,
+  panel / NIST 150 in eval/out/slab19WP; broad tags stay "W<it>" in eval/out/slab19D/broad (no clash: W has no pair above 36,250).
+- Desktop gates all passed before the 07:50 PT outage (HASH_OK 963e3fbb at 15:08, PIVOT_SIMSMOKE_OK); nothing of WP lost.

@@ -87,7 +87,7 @@ def build_map(scene):
     for t_ in tiles:
         px, py = int((t_["x_from"] - x_lo) * PXM), int((y_hi - (t_["lane_y"] + 4.0)) * PXM)
         dr.rectangle([px, py, px + 8 * PXM - 1, py + 8 * PXM - 1], outline=(70, 70, 70))
-        name = t_["course"].strip().replace("tp:", "").replace("apparatus:eval", "OUR APPARATUS").replace("apparatus:ours_v2", "APPARATUS (ours_v2)")
+        name = t_["course"].strip().replace("tp:", "").replace("apparatus:eval", "OUR APPARATUS").replace("apparatus:ours_v2", "APPARATUS (ours_v2)").replace("apparatus:ours_v3", "OFFICIAL APPARATUS (ours_v3)").replace("apparatus:ours_v4", "OFFICIAL APPARATUS (NIST r3)")
         dr.rectangle([px + 2, py + 2, px + 6 * len(name) + 6, py + 13], fill=(240, 240, 235)); dr.text((px + 4, py + 2), name, fill=(20, 20, 20))
     dr.text((int((-4 - x_lo) * PXM) + 4, int((y_hi - 4) * PXM) + 3), "start (flat)", fill=(20, 20, 20))
     spawns = info.get("spawns", [])                     # named spawn points (make_scene.py: the captured stairs' feet, 2026-12-05)

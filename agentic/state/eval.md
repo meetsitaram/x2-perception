@@ -1833,3 +1833,251 @@ nearest fair spot (any distance) or kept if none.
   Routes C_or vs C_d+36k: v2 161 141 vs 145, v2 144 139 vs 139, orig 55 41/54 vs 45/54; paired 14 lost / 6 won (p 0.12), 7 of the
   14 losses are nosed_stairs/real_stairs routes (closed risers). Files: eval/out/student_Cor/{table_app.md,table_nosed.md,shadow_err.txt,
   table_routes.txt,paired_routes.txt,sq_summary.txt,stairfail_*}. Verdict: better on open risers, regression signal on closed-riser stairs.
+
+## 2026-12-06 ~16:00-16:35 UTC: slab19 broad (consistency) eval
+- Built `models/acp/runs_code/slab19_1gpu/scorer/broad.py` (100 random single-step approaches: placed toe distance 0.02-0.95 m, yaw +-30 deg, height 17-21 cm; det and noisy at the policy std from goal-on), `broad_analyze.py` (analyze.py measures, planned step-ups via the cleaned planner target at lift-off, swings judged from t = 0, uncommanded motion while the stick is centred, episode-bootstrap CIs, compare table + plot), `broad_one.sh` (CPU eval lock, 40 GB cap), `broad_batch_B.sh`, `broad_C.sh`.
+- Results (eval/out/slab19_broad/compare_B.md, toe_rule_B.png; doc section "Consistency"): toe-rule misses det / noisy: 32,500 88 / 87 %, B 33,500 57 / 63 %, B 34,000 1 / 3 %, B 34,500 68 / 71 %, B 35,000 69 / 70 % (about 200 planned step-ups each). 34,000 is consistent on the toe rule but moves uncommanded (lift-off in 89/100 stands, pelvis p90 43 cm) and is half as fast (first stance on top 4.9 s vs about 2 s). Heel rule missed 66-100 % by all. Raw planner gives the same split.
+- What went wrong: first launch failed (`timeout` on a shell function), second OOM-killed at 40 GB (20 sim workers + per-height scene cache); fixed (16 sim workers, 8 analysis workers, one scene per worker). Narrow scorer faults found: B starts are not where labelled (stand drift / step-up during the stand), swings before goal-on never judged.
+- Wired: loop.sh (slab19-scorer, restarted 16:09 UTC via install.sh) now pulls tracker_ckpt_*.pt with each C pair and runs broad_C.sh -> eval/out/slab19C/primary_<it>.md (primary) + compare_C.md / toe_rule_C.png; narrow score_<it>.md stays as secondary. Tested end to end with B 34,000 as a test label (reproduced exactly, test outputs removed).
+HOW TO RESUME (broad eval): nothing running for it. slab19-scorer polls acp2 every 10 min; per C pair about 3 min narrow + 3 min broad (8 workers in the 20 GB unit). Check `cat eval/out/slab19/STATUS`, `eval/out/slab19C/broad/broad.log`, primary_<it>.md. Rerun one pair: `bash models/acp/runs_code/slab19_1gpu/scorer/broad_one.sh LABEL PAIR STD_CKPT OUTDIR 100 16`. Open: broad eval at training command speeds to explain the train/eval gap for 34,000.
+
+## 2026-12-06 NIST spectator check (user: "wall missing between wedges and stairs"; "learn not to bump into that wall")
+- Wall check: no wall missing. Every tall CAD panel between the ramps and the stairs has its collision box in ours_v2 cad_walls.json,
+  in the ext_app_nist training tile walls and in park_all_nist (group 5, collides). The open gap the robot used is open in the CAD
+  and the official route goes through it. Cause of the impression: the chase/spectator render draws walls at 30 % alpha and fades
+  walls between camera and robot to 3 %. Detail (local only, NIST-derived): eval/out/nist_spectator/wall_check_topview.png.
+- Seed 2008 contacts: the 40 counted side hits are all foot-vs-terrain-riser (wedge 24, 4x4 13, stair 3); 16 at the B2 station.
+  Wall contacts (16: 11 arm, 5 foot; 9 at the B1 station, up to 1.1 kN) are logged but never counted by the harness (side hits count
+  only obstacle classes). Open: whether wall contacts should count in "clean" (user decision).
+- Training: ACP_SIDEHIT off in M_main v3 / slab19 A-C; ACP_ARM_WALL on (W 2, binary >5 N per arm); face_contact_any_phase on but
+  faces are 4-45 cm rises only (never a tall wall). slab19D kit has no flags yet.
+- Follow-up (same day): can the student see the seed 2008 contacts? Script and output (local): scratchpad wallchk/vis.py, vis.out.
+  Camera (waist, 63 deg down, 87 x 58, no occlusion test): spot in view within 1 s before contact: wedge 24/24, 4x4 13/13,
+  B1 partition 4/9 (its foot 8/9), stair-arm 0/6 (spots above the waist; wall foot 6/6). Maps cover every spot; heights: low
+  obstacles read about 4-5 cm low (right within 5 cm in about half the frames); the B1 partition shows near the spot (student > 0.40 m in
+  95 % of frames) but not in the exact cell (1.6 cm panel vs 10 cm cells). Stair walls are in the plan map (97 %), tracker scan covers
+  the arm spot in 39 % of frames.
+
+## 2026-12-06 19:10 UTC slab19D baseline arc panels (eval monitor)
+- Done: eval/out/slab19D/arcs_baseline/{baseline_32500.png, baseline_B34000.png, baseline.md}. 32,500 det episodes run fresh (arcs_D/sim_det.sh, 362 s under the CPU lock); B 34,000 reuses scorer_D's broad run.
+- Tool for every D pair: models/acp/runs_code/slab19_1gpu/arcs_D/run_arcs.sh BASE D<it> "D <it>" eval/out/slab19D/arcs/arcs_<it>.png (after primary_D.sh; takes the CPU lock, ~2 min with 8 workers). Not yet wired into scorer_D (not ours to edit); build agent to add the call.
+- Findings: B 34,000 block stairs first step down lands heel +21 cm past a 28 cm tread, sole support p50 25 %, 15/18 unsafe (toe over the next edge, matches analyze_D over_next 18-19 cm); 23/40 stairs_down episodes fall off the back of the landing. 4x4: B toe at the face p50 -0.4 cm, 25/25 crossings miss +10 cm, 146 short bumps; 32,500 +5.6 cm, 26/33.
+- HOW TO RESUME: nothing running from this job. Next: when the first D pair is scored, run run_arcs.sh for it and compare with baseline.md.
+
+### 2026-12-06T19:22Z: why C degraded on the broad eval (analysis, no jobs started)
+Cause (likely, unconfirmed): eval goal regime (PadGoal stand + 1 m carrot) never occurs in slab training (pad routes levels 0-4 only; slab is level 9); no reward conflict, no det/noisy gap, no instability. Detail: docs/findings/SLAB_19CM_INVESTIGATION_20261205.md, last section. Open: matched-goal broad eval of B34000/B34500/C35000 (CPU, eval lock); D scorer lacks regression alarm / best pick.
+
+### 2026-12-06T19:40Z: stand confirmed as cause
+No-stand evals: B34000 0%, B34500 0%, C35000 0% toe misses (station goal and pad goal alike) vs 1/68/92% with the 1.5 s stand. Results eval/out/slab19_station, eval/out/slab19_padnostand; eval code opt-in env BST_GOAL / BST_T_ON (worktree, uncommitted).
+- 2026-12-06 19:45 UTC two-step view (user review via coordinator): arcs_D.py v2 draws stairs steps 1+2 (same foot, one path; garage down = last two steps), 4x4 approach swing dashed + stance dot; numbers and table per step. Baselines rerun (baseline_32500.png, baseline_B34000.png, baseline.md; old table baseline_v1.md.old). run_arcs.sh unchanged (cache version-checked), so the scorer hook gets the new view.
+
+### 2026-12-06 ~22:40 UTC: NIST r3 is the one canonical NIST source (coordinator task; user: "training, eval, sim setup all use the same one", "and the render tools too")
+- Eval course `ours_v4` registered (eval/apparatus.py PREBUILT): data eval/data/apparatus/ours_v4 (gitignored) from ~/acp_local/nist_r3/build_ours_v4.py = the r3 tile's 720 boxes (432 walls + 288 solids) + r3 physics raster at 2 cm; scan = built surface + walkable wall tops; design = CAD walk raster (slope gate 3/12,164 > 2 cm, pass); solid audit 0; fixed route PASS. Photo textures (r3_look.json) in eval/x2.py add_look (EVAL_LOOK=0 off).
+- Registry eval/nist_canonical.py (+ byte copy models/acp/code/acp/nist_canonical.py). Guards: Apparatus() refuses ours_v2/ours_v3/*_nosed/nist; acp/realism_gate.nist_canonical (training cfg with app_nist: rows md5 + map windows); make_scene default apparatus:ours_v4 + scene.json md5 stamp; run_sim.sh refuses a scene without it (exit 3). Override NIST_NONCANONICAL_REASON only.
+- Sim: park_all_nist / park_all / park_all_v2 rebuilt (.next, textured); nist-pad-sim restarted while idle (pad in DAMP, zero commands since 09:58 PT).
+- What went wrong: first scan raster dropped stair treads that are eval wall boxes (route check "step of 1.01 m"); fixed by walkable wall tops, data + md5s rebuilt; first sim restart OOM-killed at MemoryMax 2G (scene audit), restarted at 6G.
+- Proofs eval/out/nist_r3_consumers/ (profile json + close png per consumer); test eval/test_nist_canonical.py (6 ok).
+HOW TO RESUME: nothing running from this item after unit nist-r3-parks2 (scenes/_build_parks_r3_20261206.status ALL DONE). If the NIST geometry changes again: rebuild with build_ours_v4.py, update OURS_V4_MD5 in eval/nist_canonical.py, copy it to models/acp/code/acp/, rebuild the park_all* scenes, run the test and nist_consumer_proof.py.
+
+## 2026-12-06 23:36 UTC (3:36 pm PT): ours_v4 (NIST r3) apparatus eval of the robot bundle (coordinator; user "numbers on the nist official apparatus with the recent fixes")
+- Unit nist-v4-app (eval/out/nist_v4_app_20261206/tools/run.sh; env tools/env.sh): S32 = gaitall 32,500 + student C_c_a robot mode (waist, -2.0, D435 noise, 60-120 ms),
+  T32 = 32,500 true maps, M355 = M_main 35,500 true maps; 50 seeds 2000-2049 x fixed/vary/pad, latch v1, gate strict, keep-traj all; then S32plan / S32track fixed (attribution).
+  Shared CPU lock per stage, MemoryMax 40G scope per stage. STATUS, <stage>.STAGE_DONE, ALL_DONE. Tools: tools/table.py (sections, fall/stall), tools/stairs_v4.py (stairs-up breakdown, toe clearance, student map vs true).
+- Smoke (seed 2000 fixed): S32 success 111.8 s; T32 fell on the stairs at tread 3 (17 toe passes under tread boards 1-2, 54 shin/knee board hits).
+- Note: "M_main 35,500 = 136/150 on ours_v3" in the brief: the 136/150 found is C_app 35,500 latch v1 (46/45/45 to C2, apparatus_v3/table.txt); M_main_035500 is a different pair (planner sha differs), no ours_v3 apparatus score of it found.
+- Note: ours_v4 route.json beams "top 0.126" is the old 4x4 height; curbs are 0.100 on r3 (metadata only? check what uses it).
+HOW TO RESUME: `cat eval/out/nist_v4_app_20261206/STATUS`; after ALL_DONE: `python3 tools/table.py > table.md`; `$PY tools/stairs_v4.py S32_fixed S32_vary S32_pad T32_fixed ... > stairs.txt`; render one struggling S32 climb (side view).
+- RESULTS (ALL_DONE 00:41 UTC 12-07; table.md, stairs_S32_fixed.txt, stairs_S32_vp.txt, stairs_T32.txt, stairs_attr.txt, scan_err.py output in this entry):
+  to C2 / to the end of 150: S32 104 / 87; T32 137 / 134; M355 141 / 141. Stairs climbs (reached the foot -> top): S32 88/104, T32 134/137, M355 141/141;
+  S32plan (student map to planner only) 43/44, S32track (student scan to tracker only) 32/38 -> the stair struggle is the student's tracker scan
+  (edges smeared: scan |err| p90 17-21 cm on treads 2-4, edge points p50 5-6 cm), not the planner map and not the tracker policy.
+  All 16 S32 stair failures are falls (treads 1-4), knee/shin and toe hits on the tread above first. Render renders/S32_fixed_2025_stairs_side_sheet.jpg (checked: robot visible, fall at 107.2 s matches).
+- Went wrong: (1) first table used harness headline_success as "to C2" (it is the strict end stop); fixed to summarize.py's rule. (2) legs-view render
+  with the overlay was unreadable (red side-obstacle columns, a wall filled one frame); replaced by a fixed side camera without overlay.
+  (3) The brief's "M_main 35,500 = 136/150 on ours_v3" is C_app 35,500's number; M_main 35,500 has no ours_v3 apparatus score.
+HOW TO RESUME: nothing running (unit nist-v4-app finished). Rerun a stage: delete its <stage>.STAGE_DONE and start the unit again with the same systemd-run line.
+
+### 2026-12-07 05:29 UTC: stairs clips for slab19D 35,250 (coordinator request)
+Running: systemd unit eval-stairs-clips-35250 (MemoryMax 24G, CPU only, holds eval/out/cpu_eval.lock): eval/out/slab19D/renders_stairs_35250/tools/run.sh.
+Four det re-runs of scorer_D route jobs with a map recorder (garage_up 0, garage_down 0, nist 3 = scored success, NIST descent from the
+landing on render-only route eval/data/apparatus/ours_v4/route_render_stairs_down.json, NOMINAL), stats (nose clearance, face/lip, toe under
+tread), legs-camera renders 0.5x 1280x720 with software EGL, 8-frame sheets. Status: ../run.log, DONE / FAILED.
+HOW TO RESUME: if FAILED, read run.log and work/<tag>.*.log; rerun run.sh (skips finished re-runs). Then look at every sheet before reporting.
+05:29 UTC partial (unverified by frames): re-runs match the scored trajectories exactly (garage up / down: max |qpos diff| 0). Garage up: success,
+toe over nose min +2.7 / median +6.7 cm over 36 crossings, face 1, lip 1. Garage down: success, heel over nose min +1.3 / median +6.7 cm, face 11, lip 2.
+NIST up (seed 3) re-run success; NIST down (render route) success in 3.3 s of wall time: check it really descended. Renders pending.
+05:29 UTC NIST up (seed 3, re-run identical to scored, max |qpos diff| 0): success, face 0, lip 0, BUT toe under the next tread in 256
+replay samples (sub 4), up to 3.5 cm past the nose; lowest toe at a nose crossing -19.8 cm (median +8.0, 10 crossings). r3 treads overlap
+~3 cm (tread k back edge is past tread k+1's nose), so a toe at the back of a tread sits under the next tread's nose: a breach of the
+user's "never" rule, to be confirmed on the frames (per-crossing rows in work/nup/stats_nist__003.json). Report to the coordinator.
+05:29 UTC NIST down (render route, nominal): success 3/3 waypoints in ~6.8 s on the flight (real descent: 10 heel crossings), heel over nose min +3.3 / median +10.1 cm, face 1, lip 3, toe under tread 0 samples. Renders running.
+05:36 UTC garage up clip done (40.8 s). Sheet checked: legs and feet visible on both flights, matches success (both feet on the top landing at the end); head cut at top. Defect: the green handrail crosses in front of the shins/feet in 2 of 8 frames (sheet frames 3 and 7, mid-flight), and on the landings the camera is front/back-on, not side. Fix if needed: fade thin rails in the legs view (render.py keeps thin rails solid by user rule 2026-12-05) or take the other side.
+05:43 UTC garage down clip done (37.8 s). Sheet checked: whole descent of both flights, ends standing on the floor (matches success); feet visible in all 8 frames; handrail diagonal crosses the shins/feet in frames 2 and 6 (as garage up); landings filmed front/back-on.
+05:45 UTC NIST up clip done (13.4 s). Sheet checked: NOT ready to send. Side camera from y<0: the stair side board / framing (floating 2x4s, walls not drawn in legs view) crosses in front of the feet in frames 3-4 (mid-flight, treads 1-3 illegible); frames 1-2 are floor approach, 5-8 top tread to landing (feet visible, ends standing on landing = success). Toe-under-tread cannot be judged from this sheet. Fix: camera from the other side (+y, RENDER_FIXED or flip side) or fade solids between camera and legs; consider a slightly higher elevation.
+
+### 2026-12-07 05:52 UTC: slab19D 35,250 with foothold cleanup OFF (raw planner, as on the robot)
+- Switch added (default unchanged): BROAD_FH=raw in scorer_D/sim_D.py common_env and broad.py --set default; runner scorer_D/raw_D.sh.
+- Running: unit slab19D-raw35250 (MemoryMax 36G, queued on eval/out/cpu_eval.lock), out eval/out/slab19D/broad_raw/D35250raw,
+  status broad_raw/STATUS_35250, marker RAW_DONE_35250 / RAW_FAILED_35250; then report_D.py side-by-side
+  eval/out/slab19D/raw_35250_report.md and arcs eval/out/slab19D/arcs/arcs_raw_35250.png. Final table -> eval/out/slab19D/raw_35250.md.
+- HOW TO RESUME: if the unit is gone without a marker, rerun the same systemd-run (jobs resume from existing jobs/*.json).
+05:59 UTC NIST up v2 sheet PASSES: legs and feet clear in all 8 frames, treads solid, other course geoms ghosted consistently, ends standing on the landing (success); banner + red toe ball in frames 4-6; stills sheet shows the R toe tucked at the back of tread 2 / tread 4 under the next nose (2 stills, black right half of the 4-wide tile is padding). Do not start scratchpad/nist/run_all.sh: coordinator queued it as nist-stair-arcs-35250.
+06:01 UTC NIST down v2 sheet PASSES: legs and feet clear in all 8 frames, from the landing down every tread to the floor, ends standing on the floor (success); white box and framing ghosted; no toe-under-tread events. All four clips delivered: garage up/down (v1), NIST up/down (v2).
+- 06:37 UTC DONE. Table eval/out/slab19D/raw_35250.md (compare_raw.py in broad_raw/), arcs arcs/arcs_raw_35250.png. Cleanup-on NIST
+  toe-under-next-tread from a re-analysis (broad_raw/D35250cleanRe_fam_*). Known defect: arcs_D.py subtitle hard-codes "foothold_clean".
+  Headline: success identical except NIST det 6/10 raw vs 5/10; raw worse at stairs riser 2 (toe p50 +8.3 vs +19.1 cm, 43/80 vs 1/40 misses),
+  slab toe misses 44 vs 36 %, slab top support p90 +2.1 vs -2.7 cm.
+- 2026-12-06 23:30 PT: D35750 full ours_v4 (teacher) 86/150; table eval/out/nist_v4_app_20261206/D35750_table.md; tools run_D.sh / post_D.sh / nose_D.py / rend_D.sh (render via miniconda python + xvfb; gwbc venv cannot render on CPU). Open: pair OBS_CHECK_PAIR_MISSING (rerun the obs check).
+
+## 2026-12-07 ~09:50 UTC: why D 36,000 (eval/out/slab19D/why_D36000.md)
+- Cross-pair NIST r3 fixed x 50: D trk + M_main 35,500 pl 34/50, M trk + D pl 43/50, C 34,500 pair 5/50. The loss is in D's tracker (C/D line, wedges at weight 0); D is recovering, not forgetting.
+- Shadow S2 vs teacher maps (8 failing seeds of 35,750): the student shows a median 61 % of wedge-edge steps in the tracker scan and 22 % in the planner map. St_fixed (student map to tracker only) removes all B1 stalls (38/50 vs 27/50); the B2 turn falls stay.
+- Zero-goal motion: a right-foot 20 ms unload at t 0.06-0.10 s, at most 8 mm travel. The trend is 0/14/36/42 lift-offs at 35,250 to 36,000, inside the 0.5 s training grace. A scorer rule change was suggested, not made. 36,250 / 36,500 not scored yet.
+- What went wrong: the brief's "35,500 about 1/100" is 14/100. Nothing running from this task (units xpair-d36, standmove-d36, shadow-d357 finished).
+
+### 2026-12-07 15:30 UTC: B1 "fence" hits (eval/out/slab19D/fence_B1.md)
+- At B1 the robot hits the kitchen end panel (group_38, 1.2 cm thick, 0.79 m tall, x 6.09) and the counter edge (group_11, 0.88 m),
+  not the back fence. B1 wall contact in 150/150 trials for S4+36000, 147 for S2+35750, 148 for 36000 on teacher maps and 103 for
+  M_main 35,500. S4 / S2 hit during the turn; D on teacher maps already hits on the approach (11 stalls and 7 falls at B1).
+- Maps: the training scan has the counter but not the panel tail. The eval teacher scan has neither (train/eval mismatch). The
+  S4 student shows the counter as floor in 95% of samples. W_WALL=30 cannot see the panel tail.
+- Fix proposed: stamp the wall boxes (dilated to at least one cell) into the training and eval scans, and ARM_WALL_FORCE=1.
+  The pivot rule (WP) is active at B1 but does not constrain the outer foot.
+- Nothing running from this item. Tools: eval/out/slab19D/fence_B1_tools/.
+
+### 2026-12-07 garage S4 descent slip analysis (in progress)
+- Task: match phone clip descent_after_first_climb_0717.mov to the black box, locate the slip, stalls at descent tops, stitched video, eval/out/robot_20261207/slip_analysis.md.
+- Waiting for robot-logpull DONE in ~/acp_robot_logs/20261207_garage_S4/ (background until-loop, 10 min checks, 4 h cap from ~16:15 UTC).
+- Phone: both clips carry com.apple.quicktime.creationdate 15:17:12Z (original recording start; clips are trims), container creation_time 15:25:29Z (climb) / 16:09:56Z (descent) = export times. Do not use either as clip time.
+- Phone slip: clip 2.1-2.5 s right leg (image left) kicks up and out; lands wide at ~2.6 s; operator holds head/shoulder from ~2.5 s.
+- Tools: eval/out/robot_20261205/scripts (load/der/grf/td); policy.csv logs plan 187 / track 63 / targets / goal per tick.
+HOW TO RESUME: if DONE exists, run the loaders on the new run dir (copy scripts into eval/out/robot_20261207/scripts with D pointed there).
+
+## 2026-12-07 16:00-19:00 UTC: S4 step-down stall + foot support / slip (coordinator; robot report "refuses to move going down", "both feet sliding")
+- Tools: eval/out/slab19D/stepdown/tools/{stepdown.py (families block_down, garage_route, garage_pad, nist_route, nist_pad, block_up, garage_up_route; SD_WHO=student|teacher), analyze.py (stall, support, slip), edge_maps.py (student map vs truth at the top edge, planner proposals), render_sheet.py}. Data ~/acp_local/stepdown (env.sh, run/<who>_<mode>, STATUS).
+- Student det (142 jobs): 0 refusals, first step down p50 1.9-2.1 s, max 2.7 s on every descent family; map at the edge faithful (lower-tread bias +0.5-2 cm).
+- Went wrong: student noisy timed out (39/142 in 2 h): torch imported in the pool's parent made forked student workers ~30x slower (640-2100 s per job vs 19 s). Fixed (std loaded in a child process; verified 19 s); unit stepdown-finish completes it after the chain.
+- Result (19:20 UTC): 0 refusals in 568 trials (student/teacher x det/noisy, 5 descent families incl. pad); first step down p50 1.9-2.2 s, max 2.8 s. Student descent landings < 75 % support 8 % / 15 % (garage, det/noisy) vs teacher 3.6 % / 3.5 %; no slide > 5 cm; both-feet slip 1/284 each. Report eval/out/slab19D/stepdown_stall.md, sheet eval/out/slab19D/stepdown/edge_landing_sheet.png.
+HOW TO RESUME: nothing running from this item. Next: robot blackbox at the refusals (none recorded on 2026-12-07), replay its depth through the student.
+- 19:27 UTC results (node acp, same code for all four): wedge panel fails of 20: W36250 10 (turn routes 4/6, other 6/14), W36500 (WP) 9 (3/6, 8/14);
+  node baselines D36000 7 (6/6, 7/14), M35500 5 (6/6, 9/14). Earlier desktop runs: D36000 8 (slab19W) / 5 (slab19WP), M35500 6 / 7.
+  Same pair, same code, node vs desktop-WP: sim_s identical on 5/20 (D) and 6/20 (M) routes -> run-to-run spread of 2-3 fails per 20.
+  Turn routes are the clear regression (baselines 5-6/6 in all four runs). ew_1.65 falls at 0 s for every pair (spawn defect). Broad W36250 placed
+  on desktop; W36500 broad waits for the desktop arcs waiter to clear. NIST teacher 150 running on node since 19:27 (collector places it).
+- Note: an ACP-track GPU job (stair_starts ss_eval.py, slab19D 36000) started on node acp at ~19:21; our 18 CPU NIST processes share the CPU with it.
+- 20:14 UTC: 4 h wait ended with no robot logs (robot-logpull still scanning, robot not on Wi-Fi). Phone-only partial written: eval/out/robot_20261207/slip_analysis.md + phone_slip_feet_sheet.jpg. Phone reading: feet together/touching 1.90-2.03 s, left steps down 2.10 s, right leg swings out wide 2.23-2.43 s, wide catch 2.55 s, operator hand on robot ~2.5 s. Blocked on logs for tasks 1-4.
+- 2026-12-07 ~20:40 UTC DONE: logs arrived; slip analysis complete in eval/out/robot_20261207/slip_analysis.md (+ slip_analysis_stitched.mp4, slip_keyframes.jpg, edge_profiles_1886.png, scripts/). Offset clip = robot t - 1886.65 (+-0.06; r 0.785 / 0.741). Upset at robot 1888.04-1888.30 (clip 1.39-1.65): first step down, R target pulled back to the nosing (x 0.20, half a riser), L unloaded before R support, roll 18-20 deg right over R outer edge; visible splay = R catch step clip 2.15-2.71. Student edge 2.6 cm short of raw depth (not the cause). Stalls at descent tops 8.0 / 7.3 / 5.0+2.8 s: shuffles <=3.4 cm, planner targets stay on the landing until the edge is ~0.2 m away. Nothing committed, nothing published.
+- 2026-12-07 lateral-offset follow-up: slip_analysis.md section 5. Stalls: D1 -0.04 m (right of centre), near R side 0.59 m; D2 -0.16 (end -0.33), near R 0.58 (end 0.41); D3 -0.07 (end -0.10), near R 0.63. Heading within +-3 deg (D2 end -5). Real flight width 1.42-1.52 m vs model half-width 0.47: flag to the coordinator.
+
+## 2026-12-07 23:35 UTC-: urgent main-run scoring P2b 38,500 / P2 38,250 (/ 37,500) (coordinator; pause decision)
+- NIST r3 150 teacher (tea() protocol, parts of 5 seeds), node acp: P2b 38,500 126/150 (44/45/37), P2 38,250 106/150 (42/34/30) vs D36000 100, P2_36250 111, M355 141.
+  Wedge split (tools/wedge_split.py: B1 = next wp 13-17, B2 = 18-22): P2b 17 (B1 3, B2 14), P2 38250 42 (B1 28, B2 14), D 46 (18/27), P2_36250 35 (20/15), M355 7 (0/7).
+  Results copied to eval/out/nist_v4_app_20261206/{P2b_38500,P2_38250}_{fixed,vary,pad}; table_P2b_38500_all.txt.
+- Wall rule: 0/150 under the event rule for every pair (M355 2); every trial has an arm touch ~1.5 s near wp 0; notouch_rescore replay finds 0 (wall_rp 0 vs wall_ev 149): detectors disagree -> unverified. Open, owner eval monitor.
+- Node acp ($HOME/x2p_eval, eval/*.py synced from the desktop 23:38; adds wall fields only): eval/out/p2_nist150/{STATUS, tools/node_run.sh (P2_37500 x150 then broad Pb38500/P38250),
+  tools/node_routes.sh (extended_v5 161+144 routes, M_main watch settings; Pb38500, P38250, then D36000, P36250), tools/node_panel_v2.sh (wedge panel after the routes), tools/node_ss.sh (stair_starts GPU, P2b then P2)}.
+  Node route setup checked: D36000 on wedges_L0_v1_r6_fix gives the same result (penalty 4.39) on node and desktop.
+- Went wrong: a pgrep -f pattern matched my own ssh shell and killed it while stopping the first panel run; orphaned wedge_eps killed by PID, panel restarted deferred. Desktop and acp2 not used (desktop load 40+, acp2 has no eval env).
+HOW TO RESUME: read node acp eval/out/p2_nist150/STATUS; route tables routes/*.table.md; broad in eval/out/slab19D/broad on the node (BROADD_DONE_Pb38500 / P38250) -> copy to the desktop eval/out/slab19D/broad and write compare_*.md with report_D.py.
+- 23:57 UTC: stair_starts P2b38500 stopped (SIGTERM 23:57:19, EVAL_FAILED_P2b38500 = stop, not a result); node_ss queue killed. No GPU jobs on acp until the coordinator says (S5 training 00:40). Rerun ~45 min GPU each (seen-map build 40 min).
+- 00:00 UTC: stair_starts moved to acp2 GPU (coordinator): /mnt/filesystem-g4/eval/p2_ss/{acp2_ss.sh,STATUS}, HOME=/var/tmp/acp2home; P2b38500 then P2_38250; ETA 00:45 / 01:30. Tell the coordinator at each end (descent-costs needs acp2 ~01:00).
+
+### 2026-12-07: garage stalls, real D435 vs sim depth at the same poses (user hypothesis "deep reading past the nose")
+- Verdict: NOT confirmed. At the 50 measured stall poses (D1 21, D2 18, D3 11 frames) the sim garage renders DEEPER readings past the nose
+  (to -3.24 m, the open side to the ground) than the real D435 (p0.5 -1.6..-1.7 m). Inside the student map (x<0.875, |y|<0.54) both reach
+  -0.93..-0.99 m rel root (real min -1.16); training descents reach that in 23 % of frames (p1 -1.53, min -1.81). Student scans real vs sim:
+  planner err vs true flight +0.3..+1.7 cm (real) / -0.6..-1.4 cm (sim); track scan |diff| 2.6-4.7 cm. Planner targets with real depth
+  step down in 15/50 frames, with sim depth 5/50 (noisy 7/50): real depth is not the more hesitant one. Replay check: logged scans ->
+  logged targets and actions exactly. Real dropouts past the nose 13-15 % (training noise model 20 %). >6 m pixels 0.5/frame, all outside the map.
+- Clamp check (coordinator): existing clips = scans +-2 m (train env.py:531, eval adapters/acp.py:88/324, deploy core.py:164/172); none on
+  depth (d435_pub.py, node.py:112 nan->0 only) or on the student's projected heights / fine map (fine_student.py:79-88). Sim depth range 6 m
+  (adapters/acp_depth.py ray cast 6.0), real unbounded. Even a tight -0.95 m point clamp on real frames left step-down frames unchanged (15/50).
+- Sim garage width: tread 1.30 m (estimated, not measured: terrain-park make_garage_stairs.py REAL width=1.30; Pico README "~1.2 m estimated"),
+  clear between handrails 1.02 m; real 1.42-1.52 m from depth.
+- Files: eval/out/robot_20261207/depth_real_vs_sim/ (real_vs_sim_stalls.png, poses.json, sim.npz, scripts/). Scratch arrays (cmp*.npy, tr.npz) in the session scratchpad.
+HOW TO RESUME: nothing running. Rerun: scripts/real_poses.py -> sim_render.py (gwbc venv) -> compare.py (miniconda; HMIN=... CMP_OUT=... for a clamp) -> analyze.py, track_check.py, fig.py; train_ranges.py ~15 min.
+- 00:25 UTC: NIST P2_37500 116/150 (43/39/34; wedges 27: B1 4, B2 23). Routes extended_v5: Pb38500 282/300 (wedge field 13/18, beam pile 13/18), P38250 287/300. Baselines D36000/P36250 routes running.
+- 00:45 UTC: stair_starts P2b38500 DONE (acp2): garage_down 48/96 vs D 45 (side 16/48 vs 15, never wp1 25 vs 27), garage_up 94 = 94, NIST stairs 75/84 vs 84 (9 falls vs 1), slab19 up 87/95 vs 78, down 60/60. P2_38250 running on acp2 (ETA 01:30).
+- Wedge panel (node acp, tools/panel_rows.py): fail/20 (excl. ew_1.65 + we_*: /14), turn ok/6: Pb38500 8 (2/14), 6/6; P38250 9 (3/14), 5/6; P37500 8 (2/14), 5/6; node baselines D36000 7 (1/14) 6/6, M35500 5 (0/14) 6/6. Repeats r1-r3 identical on one node (det): the +-2-3 spread is between machines, not seeds.
+- 01:00 UTC routes baselines: D36000 287/300, P2_36250 285/300 (P2b 282, P2_38250 287). Copied routes/ wedge/ STATUS to desktop eval/out/p2_nist150/.
+- 01:19 UTC: P2w2 watcher on node acp (tools/node_p2w2.sh, nice 5; NIST 150 + routes + panel r1 per pair, newest first; w2_scored.txt, w2_summary.txt). Compare vs P2b 38500: 126/150, 282/300, wedge field 13/18, panel 8/20.
+- 01:29 UTC: stair_starts P2_38250 DONE on acp2 (garage_down 58/96 vs P2b 48, D 45; side 17/48, never wp1 25; NIST stairs 78/84). acp2 GPU released.
+- 01:35 UTC: SD watcher (tools/node_sd.sh, nice 7) for pair_slab19SD_1gpu_<it>: waits while any exported P2w2 pair is unscored; NIST 150 + routes; sd_scored.txt / sd_summary.txt.
+- 01:40 UTC: broad Pb38500 DONE (node) -> desktop eval/out/slab19D/broad/Pb38500*, eval/out/slab19P2b/compare_P2b_38500.md (NIST det 47/50, noisy 37/50; slab det 98/100, 2 falls). broad P38250 running on node.
+
+## 2026-12-07 P2b 38,500 slab falls (broad det k34, k67) - renders + cause
+- Renders: eval/out/slab19D/broad/Pb38500/slab_fall_renders/ (k34/k67 _sheet.jpg, _chase.mp4, _legs.mp4). CPU re-sim with the pulled pair is bit-identical to the scored traj (max |dq| 0; same t_up/t_both/t_fall/reason). json times = sim clock minus 1.5 s.
+- Cause (both): not the far edge, not the face. After both feet are on the top (feet 0.3-0.4 m past the face, 0.6 m from the far edge) the feet touch each other continuously (L/R ankle_roll links in contact ~1.0 s until the fall, up to 1 cm penetration; R ankle also hits L knee/ankle pitch link). Stance 10-13 cm wide in the pelvis frame, R foot yawed 30-40 deg out; R stance foot stands tilted ~25 deg on the L foot while L steps; L lands on its outer edge, COM 6-12 cm outside the L foot, pelvis rolls left 15 -> 60 deg. Open: check whether successful slab episodes show the same foot-on-foot contact.
+
+## 2026-12-08 01:50Z: P2b 38,500 extended_v5 route failures rendered (18 of 300)
+- Renders of the check's own recorded trajectories (exact): models/acp_depth/runs/fail_P2b38500_v5routes/recorded/ (18 mp4 + key jpg), contact sheet contact_sheet.jpg; failures.json lists route, seed, reason, onset.
+- Re-sim on the desktop (node code copy, same seed/plan/settings, acp_depth record = perfect maps + overlay capture) is NOT reproducible: 9/18 identical, 3 near-identical, 2 fail elsewhere, 4 now succeed (wedge_field L6_v1 r14 fix, L8_v2 r14, beam_pile L4_v1 r14, L9_v2 r9). Overlay renders only for the 12 matching: resim_overlay/.
+- Open: whether the nondeterminism is desktop-vs-node CPU or ACPDepth-vs-ACPHandover; marginal routes flip, so 282/300 carries per-route noise.
+- 02:05 UTC: P2w2_39000 fixed 45/50 (fails: stairs 2, 4x4 1, flat 1, wedge B2 1).
+- 02:35 UTC: P2w2_39000 125/150 (45/42/38; wedges 10: B1 2, B2 8; 4x4 fails 8, new), routes 282/300 (wedge field 17/18, wedges 17/18, beam pile 13/18, nosed stairs 22/28), panel 9/20 (3/14), turn 6/6. Copied to desktop.
+HOW TO RESUME (02:40 UTC): node acp watchers keep running unattended: node_p2w2.sh (pid 217206, 48 h), node_sd.sh (pid 228470, 48 h), node_run.sh broad P38250 (then done). Read node acp $HOME/x2p_eval/eval/out/p2_nist150/STATUS ("w2"/"sd" lines), w2_summary.txt, sd_summary.txt, routes/*.table.md, wedge/panel/*.md; copy NIST dirs to the desktop eval/out/nist_v4_app_20261206/ and the rest to eval/out/p2_nist150/. Broad P38250: copy eval/out/slab19D/broad/P38250* from the node (exclude traj/) and run report_D.py as for compare_P2b_38500.md. Open: wall-rule detectors disagree (event 147-150/150 vs replay 0); stair-starts use D36000's flags for every checkpoint.
+
+### 2026-12-08 02:40 UTC: raw vs foothold_clean descents, robot bundle S4 + slab19D_8gpu 36,000 (running)
+Question (user via coordinator): the robot slipped going down the garage stairs; its node runs the RAW planner (bundle core.py, no
+foothold_clean). Does the cleaner land descents better? Networks = the bundle's own files, sha256 checked against SHA256SUMS (all OK):
+planner_attn.onnx, actor.npz (== tracker.onnx, max |da| 9e-6), student_waist.onnx (onnx run in the loop; == S4 student.pt to 1e-4).
+Arms: raw | true (cleanup as in training, true raster) | fine (cleanup on the student's fine map: what the robot could run) |
+fineopen / trueopen (the same with ACP_FC_OPEN=1, slab19E's short-tread fallback). Finding: without ACP_FC_OPEN the cleanup finds no
+flat 32 cm padded footprint on the garage treads and passes the raw target through on ~85 % of step-down targets (smoke: 414 / 483).
+Tools: eval/out/slab19D/stepdown/tools/{stepdown.py --fh, sd_clean.py, ext_clean.py, sum_clean.py}; run ~/acp_local/stepdown_clean
+(run.sh under systemd unit sdclean_*, MemoryMax 40G, nice 10, 10 workers, no CPU lock per coordinator; STATUS, PHASES, DONE).
+HOW TO RESUME: when PHASES has a line, `PY ext_clean.py raw=run/raw_det ... --out ext.json; PY sum_clean.py ext.json`.
+- 02:45 UTC: PAD BUG: the 150 protocol's pad column (APP_VARY=1 APP_PAD=1) pad-drives only seed%5==0; 40/50 pad trials = vary trials (identical, every checkpoint). Fix: variant padall (APP_PAD_EVERY=1) in tools/run.sh tea()/stu(), node_p2w2.sh, node_sd.sh; test tools/test_tea_pad.py (PASS desktop + node); table.py warns; docs/EVAL.md note. Watchers restarted 02:43 (pids 287110 w2, 287112 sd). Old tables not rerun. Counts: tools/vary_pad_dups.py.
+- 03:15 UTC: acpc (16-core CPU node, HOME=/home/<NODE_USER>; env copied from node acp via /mnt/filesystem-g4/eval/xfer_acpc/env.tar): padall NIST r3 for P2b_38500, P2w2_39000, D36000, M355 (tools/acpc_padall.sh; out ~/x2p_eval/eval/out/acpc_padall/STATUS). Smoke seed 2003 D36000 ok (35 s/trial).
+- 03:14 UTC: acpc padall P2b_38500 15/50 (wedges 31: B2 23 (16 stall), B1 8; stalls at wp 20-21). acpc reproduces node acp exactly on the 10 old pad-driven seeds. Renders P2w2 4x4 falls: desktop unit rend-p2w2-4x4 -> eval/out/nist_v4_app_20261206/renders_P2w2_4x4/ (DONE marker). Robot-mode padall (S5+P2b, then S4+36000) later on the desktop after unit stu-r5P.
+- 03:18 UTC: acpc padall P2w2_39000 27/50 (wedges B2 13 (7 fall, 6 stall), B1 4, 4x4 5, flat 1). tools/padall_split.py.
+- 03:27 UTC: acpc padall all four: P2w2 27/50, M355 25/50, P2b 15/50, D36000 10/50 (wedge B1/B2 dominate). Copied to eval/out/acpc_padall/. Render unit relaunched (first launch failed: relative path).
+- 03:31 UTC: renders P2w2 39000 4x4 falls DONE (eval/out/nist_v4_app_20261206/renders_P2w2_4x4/, 5 trials x chase+legs, sheets+mp4; all checked). Pattern: A1 turn-in-place with the left foot pressed on the front 4x4's side face; on leaving (wp 8, "back over the front 4x4", turning at 1 rad/s) the foot catches the beam face (560-3000 N), robot pitches back over the beam; edge landings on the beam just before in 3 of 5; pad 2025 falls during the turn itself (knee on the beam). No foot under a beam. Seed 2002 legs view: first 4 frames blocked by the 4x4 near the camera.
+- Robot-mode padall queued on the desktop: unit robot-padall (eval/out/nist_v4_app_20261206/tools/run_robot_padall.sh), waits for stu-r5P, then the CPU lock; S5_P2b38500_padall then S4_D36000_padall; status STATUS_ROBOT_PADALL. Label text in results says "gaitall 32,500 + C_c_a" (stu() hard-coded), ignore.
+HOW TO RESUME (03:32 UTC): node acp watchers (P2w2 pid 287110, SD pid 287112; padall protocol) -> node acp eval/out/p2_nist150/STATUS; acpc idle (padall done, results in desktop eval/out/acpc_padall/); desktop unit robot-padall pending.
+
+## 2026-12-08 05:15Z: live teacher sim of P2w2 39,750 (coordinator: user watches live; render dropped)
+- Bundle ~/acp_deploy_bundles/teacher_P2w2_39750_20261207 (pair from pair_slab19P2w2_8gpu_039750 via ~/acp_robot_candidates/pkg_P2w2_39750; tracker.onnx parity 1.27e-05 PASS; obs_check PASS; planner pair recording missing as for S5; student_waist.onnx = S5 copy, unused).
+- Unit nist-pad-sim runs reference/run_nist_truth.sh in the bundle (= run_nist_practice.sh + ACP_TRUTH=1 + node --truth-scans), scene park_all_nist canonical OK, spawn nist_start. pad-sim-old stopped.
+- HOW TO RESUME: stop with `systemctl --user stop nist-pad-sim; bash deploy/hiking/sim/run_sim.sh --stop`. No eval or render running.
+
+## 2026-12-08 07:15Z: slab19R / slab19RN new route families (desktop, eval monitor)
+- Sample eval/out/slab19R/sample.json (tools/make_routes.py): 145 fixed routes from new_route_families_course.json = beams 24, ramps 18, stair routes 30 (all), station1 40 (4/level, 2 L + 2 R), wedge drills 33 (10 turn, 10 circle, 10 line, all 3 rect). Written as APP_ROUTE files eval/data/apparatus/ours_v4/route_r19_<name>.json. One harness trial each (ACPHandover, ours_v4, NIST env.sh = teacher maps, latch v1, randomised protocol, seed 3000+i). ~2 min per checkpoint at 20 workers.
+- Baselines (headline success): D 36,000 129/145 (station1 39/40, drills 23/33, beams 23/24, ramps 18/18, stair routes 26/30); M_main 39,000 129/145 (40/40, 28/33, 20/24, 18/18, 23/30).
+- Wall rule: harness event rule flags an arm touch at ~0 s near spawn in every trial (artefact); after wp 0 it still flags most routes (stair routes 0/30 clean for both) -> reported as "no wall (unverified)", not the headline. Open, owner eval monitor: check stair-route touches against geometry (handrails?).
+- Failure plots: eval/out/slab19R/renders/<tag>_fails.png (top-down trajectory plot over the scan raster, not a camera render). D36000: drills fail on turn-in-place / circles on wedges (falls), one stall at the A1 station.
+- Units on the desktop (systemd --user, MemoryMax 48G, nice 10, CPU only): r19-extras (M39000 NIST 150 fixed/vary/padall + sway + wedge panel; tools/extras.sh), r19-watch (starts after extras; tools/watch.sh: every 10 min pulls node acp/acpc p2_nist150 R_*/RN_* results + sway + panel rows, scores newest new pair per run with run_fam.sh, plot_fails.py, build_scores.py; 36 h).
+HOW TO RESUME (07:15 UTC): read eval/out/slab19R/STATUS (lines fam/extras/REDFLAG), eval/out/slab19R/scores.md, REDFLAGS. Restart: systemd-run --user --unit=r19-watch -p MemoryMax=48G --nice=10 bash <repo>/eval/out/slab19R/tools/watch.sh. D 36,000 panel row from eval/out/slab19WP (15/20). First slab19R pairs ~09:15 UTC.
+
+## 2026-12-08 07:25Z: stall / refusal eval + extended_v5 routes for slab19R / slab19RN (user 2026-12-07 23:05/23:12 PT)
+- Detector eval/out/slab19R/tools/stall.py (saved traj: t, qpos, cmd, hold, wp). Stall = walk cmd (|cmd_xy| >= 0.15, not hold) with base
+  speed < 0.05 m/s, or turn cmd (|wz| >= 0.3 = >= 11.5 deg left) with yaw rate < 5 deg/s, >= 2 s, upright. turn_short (turn stopped
+  < 30 deg short of a station heading) counted apart: ACP does it in ~2/3 of NIST trials (A1 turns), harness then moves on. legs-still =
+  robot X38 definition (hip pitch + knee mean |v| < 0.3 rad/s under a walk cmd). ACP gets a unit goal for any stick > 0.05 m/s
+  (deploy node.py PadGoal), so the gamepad's 0.15 / 0.2 / 0.35 m/s are one input; run as one gamepad-driven condition.
+- Standstill starts: route_ss_{up_far,up_face,down_far,down_edge,4x4_far,4x4_face}.json (eval/data/apparatus/ours_v4/), tools/ss_slow.sh
+  TAG PAIR tea|rob N WK; 20 seeds x 6 = 120 per mode; rob = S4 student waist cam, D435 noise, cam delay 60-120 ms, ACPD_DELAY_STEPS=2,
+  CPU ray cast (~45 s/trial). No proprio-noise switch exists in the eval (training-only). ss success = reached all waypoints upright.
+- Baseline stalls (trials with a stall / total s, excluding turn_short): D36000 NIST fixed 15/50 (84 s), vary 17/50 (75 s), padall
+  35/50 (288 s; 12 walk stalls at B1/B2, 44 turn stalls mostly A1); new families 32/145 (336 s); routes v5 (node acp) 156-plan 1, extra 4
+  (walk stalls; not recovered 6). M39000 new families 13/145 (98 s; 5 walk stalls at stairs w2). Nearly all recover by themselves.
+- Running: node acp + acpc tmux stallN (tools/node_stall.sh: every 10 min stall.py over R_/RN_ NIST dirs with DONE + routes .DONE ->
+  p2_nist150/stall_node.json); desktop unit r19-stall (tools/stall_watch.sh, MemoryMax 36G, nice 10, 36 h): pulls those, queue =
+  ss tea D36000/M39000, routes D36000desk/M39000 (desktop, 8 workers), ss rob both, then per R/RN pair newest first ss tea, routes (RN
+  only), ss rob; builds stalls.md (appended to scores.md by build_scores.py) and REDFLAGS. Status lines "stall ..." in eval/out/slab19R/STATUS.
+- 07:30Z: ss tea (standstill, gamepad, perfect maps): D36000 120/120 ok, 1 stall (turn); M39000 105/120 ok, 0 stalls; M39000 falls 13/40
+  on the stair ascent from standstill (up_face 8/20, up_far 5/20, all before wp 0 = on the flight), 4x4_far 2/20. Desktop routes run
+  ~7 s/route at 8 workers (both plans ~6 min).
+- What went wrong: acpc ssh login HOME differs from the eval tree (/home/<NODE_USER>/x2p_eval; start tmux with HOME=/home/<NODE_USER> as evalRN
+  does); first stall pass counted ACP's turn dead band (stops 20-25 deg short of a station heading, harness moves on) as stalls
+  (D36000 fixed 41/50) -> split out as turn_short.
+HOW TO RESUME (stall eval, 07:30Z): running = desktop unit r19-stall (systemctl --user status r19-stall; restart
+  `systemd-run --user --unit=r19-stall -p MemoryMax=36G -p MemorySwapMax=0 --nice=10 bash <repo>/eval/out/slab19R/tools/stall_watch.sh`;
+  idempotent, failed jobs listed in eval/out/slab19R/stall_failed), node acp tmux stallN + acpc tmux stallN (node_stall.sh, 40 h;
+  restart on acpc with HOME=/home/<NODE_USER>). Read: eval/out/slab19R/STATUS ("stall" lines), stalls.md (also appended to scores.md),
+  REDFLAGS, stall_desk.json / node/*/stall_node.json (per-event detail: id, t0, dur, kind, where, recovered). First R/RN pairs ~09:15Z.
+  Open: renders of stall events (none yet); RN NIST stalls come from acpc's traj (node_R.sh); R routes from node acp.
+- 08:02Z baselines done: ss rob (robot-like) D36000 116/120 ok, 0 stalls (4 falls at the 4x4, stepping back over); M39000 108/120, 0
+  stalls. Neither the standstill starts nor the robot-like maps path reproduce the real stair stalls (X30/X38): 0 walk stalls in 480 ss
+  trials. Routes v5 desktop: D36000desk 287/300 (= node acp 287/300), M39000 283/300 (nosed stairs 21/28). Queue now waits for R/RN pairs.
+  Next check ~09:45Z (01:45 PT).

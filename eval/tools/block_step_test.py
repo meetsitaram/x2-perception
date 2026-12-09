@@ -163,7 +163,8 @@ class Stop(Exception):
     pass
 
 
-T_ON = 1.5
+T_ON = float(os.environ.get("BST_T_ON", "1.5"))   # BST_GOAL=station sets 0 (no stand; eval monitor 2026-12-06)
+DESC_GOAL_X, DESC_POST = -1.5, 3.0          # descent start ("d<m>"): pelvis goal x (1.5 m past the bottom riser), s run on after
 UP_Z, T2_Z, T3_Z = 0.12, 0.31, 0.50          # sole bottom height for "on step 1", "on tier 2", "on tier 3"
 WIN_S = 0.05                               # s: force and touchdown-speed window (20 eval physics steps of 2.5 ms)
 LEGS = ("hip_pitch", "hip_roll", "hip_yaw", "knee", "ankle_pitch", "ankle_roll")
@@ -198,6 +199,11 @@ def work(job):
     RH = release_hold_mod()
     d_toe = float(start[1:])
     single = geometry == "single"
+    # descent start (2026-12-06, eval monitor, coordinator request): "d<m>" = at rest on the TOP of the course facing down (-x),
+    # front toe <m> back from the top edge, stick forward until the pelvis is DESC_GOAL_X (1.5 m past the bottom riser), then
+    # centred; ends DESC_POST s after both feet are on the floor past the bottom riser. Existing starts are unchanged.
+    desc = start.startswith("d")
+    post_down = float(os.environ.get("BST_POST_DOWN", "1.5"))     # single: s run on after the step-down (default unchanged)
     XFAR = edges(geometry)[-1]
     app = course(geometry, -2.0)
     adapter = Hn.load_adapter(os.environ["PROBE_ADAPTER"], None)
@@ -210,12 +216,16 @@ def work(job):
     tr.reset(0, dict(Hn.NOMINAL, start_xy=0.0, start_yaw_deg=0.0))          # toe offset of the default pose
     toe_off = max(float(tr._sole_world(b)[:, 0].max()) for b in x.foot_ids) - float(d.qpos[0])
     app.spawn = [-d_toe - toe_off, 0.0, 0.0]
+    if desc:
+        e_ = edges(geometry)
+        app.spawn = [e_[-2] + d_toe + toe_off, 0.0, 180.0]      # facing -x; front toe d_toe behind the top riser edge
     pg = PG(0.05, 1.0, turn_dead=0.12, goal_len=1.0)
     pg.expo = 2.0
     rh = RH.ReleaseHold(0.08, 0.03, 3.0) if variant.endswith("fix") else None
     rel = None if variant == "hold" else float(variant[3:6])
     t_lim = T_ON + (20.0 if start.startswith("w") else 15.0)
     cur = {"g": np.zeros(3)}
+    STN = dict(e0=float(os.environ.get("BST_STATION_E0", "0.375"))) if os.environ.get("BST_GOAL") == "station" else None
     route_v2.PadDriver.goal = staticmethod(lambda carrot, p, yaw: cur["g"])
     Hn.STALL = 1e9
     tr._off_route = lambda px, py: 0.0
@@ -267,7 +277,10 @@ def work(job):
                     S["t_t3"] = t - T_ON
         if t >= T_ON and S["t_both"] is None and all(S["stance"].get(b) and sole_z(b) > UP_Z for b in x.foot_ids):
             S["t_both"] = t - T_ON
-        if single and S["t_both"] is not None and S["t_down"] is None and all(
+        if desc and S["t_down"] is None and t >= T_ON and all(
+                S["stance"].get(b) and sole_z(b) < 0.05 and float(tr._sole_world(b)[:, 0].max()) < 0.0 for b in x.foot_ids):
+            S["t_down"] = t - T_ON                       # descent: both feet on the floor past the bottom riser
+        if single and not desc and S["t_both"] is not None and S["t_down"] is None and all(
                 S["stance"].get(b) and sole_z(b) < 0.05 and float(tr._sole_world(b)[:, 0].min()) > XFAR for b in x.foot_ids):
             S["t_down"] = t - T_ON                       # both feet back on the floor past the far edge (stepped down)
         return r
@@ -282,17 +295,41 @@ def work(job):
         if t >= T_ON and S["t_up"] is None:
             S["toe_min"] = min(S["toe_min"] if S["toe_min"] is not None else 9.0, -toe)
         on = t >= T_ON
+        if desc and pos[0] <= DESC_GOAL_X:
+            on = False
         if on and rel is not None and S["t_up"] is not None and t - T_ON >= S["t_up"] + rel:
             on = False
             if S["t_rel"] is None:
                 S["t_rel"] = t - T_ON
         if t - T_ON >= t_lim - T_ON or (S["t_rel"] is not None and t - T_ON >= S["t_rel"] + 5.0) or \
-                (rel is None and not single and S["t_t3"] is not None and t - T_ON >= S["t_t3"] + 1.5) or \
-                (rel is None and single and S["t_down"] is not None and t - T_ON >= S["t_down"] + 1.5):
+                (desc and S["t_down"] is not None and t - T_ON >= S["t_down"] + DESC_POST) or \
+                (rel is None and not desc and not single and S["t_t3"] is not None and t - T_ON >= S["t_t3"] + 1.5) or \
+                (rel is None and single and S["t_down"] is not None and t - T_ON >= S["t_down"] + post_down):
             S["t_end"] = t - T_ON
             raise Stop()
         stick = np.array([1.0 if on else 0.0, 0.0, 0.0])
         g = pg(stick, yaw)
+        if STN is not None:            # BST_GOAL=station: training's slab route goal (unit vector to the waypoint, clamp 0.2 m, wp heading)
+            if "yaw0" not in STN:
+                STN["yaw0"] = yaw
+                hx, hy = math.cos(yaw), math.sin(yaw)
+                xs = XFAR - STN["e0"] - toe_off
+                STN["wps"] = [np.array([xs, xs * hy / hx]), np.array([XFAR + 0.8, (XFAR + 0.8) * hy / hx])]
+                STN["k"], STN["n_in"] = 0, 0
+            w = STN["wps"][STN["k"]]
+            gxy = w - pos[:2]
+            dist = float(np.hypot(*gxy))
+            if dist < 0.2:
+                STN["n_in"] += 1
+                if STN["n_in"] >= 50 and STN["k"] == 0:
+                    STN["k"], STN["n_in"] = 1, 0
+            else:
+                STN["n_in"] = 0
+            c_, s_ = math.cos(yaw), math.sin(yaw)
+            hl = np.array([c_ * gxy[0] + s_ * gxy[1], -s_ * gxy[0] + c_ * gxy[1]]) / max(dist, 0.2)
+            dps = (STN["yaw0"] - yaw + math.pi) % (2 * math.pi) - math.pi
+            g = np.array([hl[0], hl[1], dps])
+            stick = np.array([1.0, 0.0, 0.0])
         if rh is not None:
             qn = {n: float(d.qpos[jq[n]]) for n in names}
             R = d.xmat[tr.pelvis].reshape(3, 3)

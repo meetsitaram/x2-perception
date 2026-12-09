@@ -1,0 +1,145 @@
+{
+ "ours_v4": {
+  "wall_ok_within_2cm": 0.9966,
+  "wall_missing_examples": [
+   [
+    6.88,
+    1.72,
+    1.65
+   ],
+   [
+    6.88,
+    1.73,
+    1.65
+   ],
+   [
+    6.88,
+    1.74,
+    1.65
+   ],
+   [
+    6.89,
+    1.72,
+    1.65
+   ],
+   [
+    6.89,
+    1.73,
+    1.65
+   ],
+   [
+    6.89,
+    1.74,
+    1.65
+   ]
+  ],
+  "n": 88000,
+  "floor": 0.0,
+  "off3_share": 0.0128,
+  "wall_cells": 31968,
+  "wall_ok_share": 0.9798,
+  "wall_label_low_examples": [
+   [
+    6.88,
+    1.72,
+    1.65,
+    0.0
+   ],
+   [
+    6.88,
+    1.73,
+    1.65,
+    0.0
+   ],
+   [
+    6.88,
+    1.74,
+    1.65,
+    0.0
+   ],
+   [
+    6.89,
+    1.72,
+    1.65,
+    0.0
+   ],
+   [
+    6.89,
+    1.73,
+    1.65,
+    0.0
+   ]
+  ],
+  "stairs_lines": 14,
+  "nose_dx_cm_p50_max": [
+   1.0,
+   1.0
+  ],
+  "nose_pass": true,
+  "lines_example": [
+   {
+    "y": 0.0,
+    "phys": [
+     8.53,
+     8.98,
+     9.59
+    ],
+    "label": [
+     8.53,
+     8.97,
+     9.59
+    ]
+   },
+   {
+    "y": 0.1,
+    "phys": [
+     8.53,
+     8.76,
+     9.0,
+     9.24,
+     9.48
+    ],
+    "label": [
+     8.53,
+     8.77,
+     8.99,
+     9.25,
+     9.47
+    ]
+   },
+   {
+    "y": 0.2,
+    "phys": [
+     8.53,
+     8.76,
+     9.0,
+     9.24,
+     9.48
+    ],
+    "label": [
+     8.53,
+     8.77,
+     8.99,
+     9.25,
+     9.47
+    ]
+   }
+  ]
+ },
+ "homes_L3_v0": {
+  "error": "[Errno 2] No such file or directory: '/home/stickbot/projects/x2-perception/.claude/worktrees/funny-edison-4f12a2/eval/data/terrains/extended_v1/homes.json'"
+ },
+ "homes_L5_v1": {
+  "error": "[Errno 2] No such file or directory: '/home/stickbot/projects/x2-perception/.claude/worktrees/funny-edison-4f12a2/eval/data/terrains/extended_v1/homes.json'"
+ },
+ "street_front_L4_v0": {
+  "error": "[Errno 2] No such file or directory: '/home/stickbot/projects/x2-perception/.claude/worktrees/funny-edison-4f12a2/eval/data/terrains/extended_v1/street_front.json'"
+ },
+ "street_front_L2_v1": {
+  "error": "[Errno 2] No such file or directory: '/home/stickbot/projects/x2-perception/.claude/worktrees/funny-edison-4f12a2/eval/data/terrains/extended_v1/street_front.json'"
+ },
+ "verdict": {
+  "walls_pass": true,
+  "nose_pass": true
+ }
+}

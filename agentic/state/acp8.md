@@ -121,3 +121,110 @@ Scratch: `/mnt/filesystem-g4/tracks/acp/dev/acp8_setup/` (372 MB: code copy, cfg
   family weights, train line from train_args.txt. DRY=1 passed on acp2 at 15:42 UTC (dryrun_from_Mmain.txt beside it); it refuses unless the 1-GPU trainer has exited.
   First gs100 of M_main_1gpu (33,400, 24 walks only): stride 0.218 m, cadence 2.80; at 33,400: KL 0.0164, LR 7.6e-5, std 0.223, 30,900 fps, 34.0 GB. After a move the pairs are `pair_M_main_<it>` again: revert the pair names in score_Mmain.sh and watch_M_main.sh.
 - Not mine: the pace-zone waiters (zq_wait / pq_wait) were cancelled by the coordinator at 15:19 UTC (stride work closed); dev/pace_zone untouched.
+
+## HOW TO RESUME (slab19D_8gpu, 2026-12-06 ~22:35 UTC)
+- Coordinator 2026-12-06 (user "I got the 8x node up and running. Shift the main training run there"): slab19D runs here, not on acp2.
+- Staging `dev/slab19D8/` (uid 1001): gate8.sh (code copy, cfg md5s vs the r3 manifest, realism gate, 8-rank 20-iteration smoke with
+  ACP_DIST_DEBUG=1 + smoke_check8.py: no NaN / traceback, actor and planner sums equal on ranks 0 / 3 / 7, frozen planner identical to the
+  start ckpt), hash/ (flags-off `acp.pq3_alt_sim_smoke hash`, 60 steps, compared with the desktop and acp2 -> HASH_OK), launch8.sh, arm8.sh.
+  Status: `dev/slab19D8/gate8.status`, `chain.status`.
+- Run: runs/slab19D_8gpu from C ckpt_034500 (sha 75a244a9) to 37,500, 96,000 envs (12,000 per GPU), replay 8,000,000, rec 12,000, probe 720,
+  no LR scaling, planner frozen on all ranks (--freeze-planner), ckpt + pairs every 250 (eval/pair_slab19D_8gpu_<it>), tmux slab19D8_train /
+  slab19D8_export (uid 1001: prefix `sudo setpriv --reuid=1001 --regid=1001 --clear-groups env HOME=/opt/acp_home`).
+  Same code (CODE_TREE 3ddce3516c45c76a), cfg (NIST r3; cfg loads hmap 53497dab, hmap_phys 76d61a76, app_nist walls 720 5baa9186, goal 5df2b173),
+  flags as slab19D. Family shares: env.setup_goals runs the family pattern over the GLOBAL env index, so shares equal the 1-GPU run's;
+  per-env levels from the 12,000-env checkpoint are re-mapped per family by train.py.
+- Arm: tmux slab19D8_arm (arm8.sh) starts launch8.sh (dry run first) within 10 s of dev/slab19D8/SMOKE_OK_DESKTOP (desktop forwarder unit
+  slab19D-forward copies it from the desktop smoke3); refuses on DESKTOP_FAILED or a missing HASH_OK / GATE8_OK / SMOKE8_OK / PARITY_OK.
+- Scorer: desktop slab19D-scorer (loop_D.sh, now pair_slab19D_8gpu_*, read through acp2 = same filesystem), slab19D-regress writes to
+  dev/slab19D8/chain.status.
+
+## HOW TO RESUME (slab19P2_8gpu = phase 2, armed 2026-12-07; updated 10:21 UTC)
+- User-approved run (USER_RULES 2026-12-06: "unfreeze and train planner first", "start at 100% cleaned"); + user "heel over nose" and the
+  coordinator's coverage mix (2026-12-07). Kit README "slab19P2", LEDGER row 2026-12-07. Node staging `dev/slab19P2/` (uid 1001): code
+  CODE_TREE 95f6125e3e36f179 (= slab19E 6dbaede4 with ACP_FC_OPEN + acp/phase2.py + hooks in slab19.py / planner.py / env.py / train.py), flags_slab19P2.env,
+  flagsP2.sh, gateP2.sh, smoke8P2.sh, launchP2.sh, armP2.sh, export_watch_P2_acp2.sh, probes. Status: `gateP2.status`, `chain.status`, `launch.log`.
+- Armed: acp8 tmux `slab19P2_arm` (uid 1001): waits for runs/slab19D_8gpu/DONE (D at 37,040 at 10:20 UTC, ~240 it/h -> ~12:15 UTC) and free GPUs ->
+  waits for GATEP2_OK (gate tmux `slab19P2_gate` still in its last step, the E probe, slow on the saturated CPU; refuses on a FAILED line) ->
+  smoke8P2.sh (8 ranks, 40 its from D latest.pt, planner trained; smoke_check_P2.py ranks 0,3,7, keys wac / wpl) -> desktop markers (HASH_OK,
+  DESKTOP_SMOKE_OK, LABELS_OK: all on the node) -> start pick = eval/out/slab19D/BEST as it stands (forwarded as BEST_PARTIAL; 36,000 at 10:00
+  UTC; coordinator: do not wait for the late pairs) -> launchP2.sh DRY then real: runs/slab19P2_8gpu, START + 3,000, tmux slab19P2_train.
+- Pair exports on acp2 (not acp8, FINDINGS X23): acp2 tmux `slab19P2_export_acp2` (uid 1001, HOME=/var/tmp/acp2home) waits for
+  runs/slab19P2_8gpu/START_IT, then exports pair_slab19P2_8gpu_<it> every 250 (handover limit 3 h).
+- Disarm: `touch dev/slab19P2/DISARM` (uid 1001; also stops the acp2 waiter before the launch). Re-arm: kill the tmux, remove DISARM, start armP2.sh.
+- Desktop units: slab19P2-forward (markers + BEST to the node), slab19P2-scorer (scorer_D/loop_P2.sh: per pair cleanup-on + RAW broad eval,
+  p2 metric -> eval/out/slab19P2/compare_P2_<it>.md, p2_curve.png). Work dir ~/acp_local/slab19P2.
+- First checks after the launch: progress.log "realism gate ok ... planner trained (phase 2)", train.out "[phase2] ... planner trained",
+  metrics.jsonl p2/grp_*/dist_p90, p2/rec/bad_matched > 0, planner/loss_affordance, rank*.out free of tracebacks; goal success per family incl.
+  the re-added wedge / apparatus families (start at their checkpoint levels).
+
+## HOW TO RESUME (slab19P2b_8gpu = phase 2 + stair alignment, switch armed 2026-12-07 17:25 UTC)
+- Restart of slab19P2_8gpu (user "Yes, restart P2" via the coordinator). Kit: models/acp/runs_code/slab19_1gpu/stair_align/ (README section
+  "slab19SA"; acp8_P2b/ scripts). Node staging `dev/slab19P2b/` (uid 1001): code CODE_TREE ea900a005c684136 = dev/slab19P2/code (95f6125e3e36f179)
+  + acp/stair_align.py, stair_align_test.py, tools/build_stair_flights.py, env.py / pad_routes.py hooks (code_diff.txt proves only those),
+  flags_slab19SA.env, launchP2b.sh, switchP2b.sh, smoke_check_SA.py; STAGE_OK (unit test on node data).
+- Switch: acp8 tmux `slab19P2b_switch` (uid 1001) -> dev/slab19P2b/switch.status. Waits for HASH_SA_OK (forwarded by the desktop unit
+  slab19SA-forward from ~/acp_local/slab19SA/hash; HASH_SA_FAILED = exit, P2 untouched) -> next 250-boundary ckpt of slab19P2_8gpu written ->
+  stops P2 (runs/slab19P2_8gpu/STOPPED; its run.sh then writes FAILED, which only ends its acp2 export watcher after the last pair) ->
+  launchP2b.sh DRY + real (runs/slab19P2b_8gpu, END 39,000, tmux slab19P2b_train) -> smoke at START + 35 (smoke_check_SA.txt) -> failure:
+  plain P2 as slab19P2c_8gpu (launchP2b.sh PLAIN=1) + ALERT_P2B. Second check at the first latest.pt rewrite (planner changed).
+- Disarm before the switch: touch dev/slab19P2b/DISARM (uid 1001).
+- Exports: acp2 tmux `slab19P2b_export_acp2` and `slab19P2c_export_acp2` (uid 1001, HOME=/var/tmp/acp2home; dev/slab19P2b/export_watch_P2b_acp2.sh
+  NAME); the P2 watcher `slab19P2_export_acp2` keeps exporting P2's last pairs.
+- Desktop: unit slab19P2b-scorer (scorer_D/loop_P2b.sh): merged P2 -> P2b p2 curve eval/out/slab19P2b/p2_curve.png every 10 min, stair
+  metrics sa_train.md / sa_curve.png, per pair compare_P2b_<it>.md (+ probe_SA rows). slab19P2-scorer still scores P2's pairs.
+  Garage-down watch (P2 36,500 / 36,750): unit slab19SA-gd -> ~/acp_local/slab19SA/gd.
+- First checks after the launch: progress.log "realism gate ok ... stair alignment", train.out "[stair_align] N clips with M flights",
+  "[stair_align] side starts", "[resume] ... at iteration <SW>", metrics raw/goal/stair_yaw, dbg_sa_zone > 0, p2/all/dist_p90.
+
+### slab19P2b status 2026-12-07 21:16 UTC (supersedes the "switch armed" lines above)
+- RUNNING: runs/slab19P2b_8gpu (tmux slab19P2b_train), stair alignment only (code ea900a005c684136; overhang work paused, not staged), from
+  slab19P2_8gpu ckpt_038250 (P2 stopped 20:31 UTC, STOPPED file; its acp2 watcher exports pair 38,250 then ends), END 39,000.
+- Restarted once at 21:14 UTC after a false smoke alarm (checker bug: NaN goal/level/<family>); see LEDGER. metrics.jsonl: the first 37 rows
+  (38,251-38,287) are the stopped first start.
+- Smoke: tmux slab19P2b_smoke (dev/slab19P2b/smoke2P2b.sh) -> switch.status "SMOKE OK (restart)" / fallback plain P2 as slab19P2c_8gpu +
+  ALERT_P2B; second check at the first latest.pt rewrite. Expected ~21:50 UTC.
+- 21:51 UTC: SMOKE OK (restart): 37 [dbg] iterations equal on ranks 0/3/7, planner sum changing, [resume] at 38,250, stair_align 844 clips /
+  992 flights, stair terms live (zone 12 % of goal steps, |e| to desired 19.6 deg, |lat| 12.4 cm, stair_yaw 0.051 / stair_lat 0.019 per goal
+  step), no NaN outside goal/level. 11.8 s/it -> 39,000 at ~00:10 UTC. Second check pending (first latest.pt rewrite, ~20 min).
+
+## HOW TO RESUME (slab19P2w_8gpu, 2026-12-07 23:42 UTC; supersedes slab19P2b)
+- RUNNING runs/slab19P2w_8gpu (tmux slab19P2w_train, uid 1001): from slab19P2_8gpu ckpt_036250 (planner + Adam), END 38,500, pairs every 250;
+  code = dev/slab19P2b/code (ea900a005c684136, stair alignment only); flags dev/slab19P2b/flags_slab19P2w.env (= P2b's + fair wedge share).
+  Launch / switch log: dev/slab19P2b/switch_slab19P2w_8gpu.status. Scripts: dev/slab19P2b/launchP2w.sh (SRC_RUN / END / FLAGS_FILE /
+  FLAGS_RUN overrides), smoke2P2w.sh (RUN / FALLBACK), goP2w.sh. Smoke watcher tmux slab19P2w_smoke; fallback = slab19P2c_8gpu (P2b flags).
+- slab19P2b_8gpu STOPPED at 38,812 (ckpts to 38,750); slab19P2_8gpu STOPPED at 38,250. Their acp2 export watchers end after their last pairs.
+- acp2: tmux slab19P2w_export_acp2 (export_watch_P2b_acp2.sh slab19P2w_8gpu). Desktop: unit slab19P2w-scorer (loop_P2w.sh; slab19P2b-scorer stopped).
+- 23:48 UTC: REPLACED by **slab19P2w2_8gpu** (same flags) from slab19P2b_8gpu ckpt_038750, END 40,500 (tmux slab19P2w2_train; smoke tmux
+  slab19P2w2_smoke -> dev/slab19P2b/switch_slab19P2w2_8gpu.status; go script goP2w2.sh). slab19P2w_8gpu stopped before its first iteration.
+  acp2 tmux slab19P2w2_export_acp2; desktop unit slab19P2w2-scorer (loop_P2w.sh now NM slab19P2w2_8gpu, eval/out/slab19P2w2).
+- 2026-12-08 00:25 UTC: slab19P2w2 SMOKE OK (36 rows from 38,750; ranks 0/3/7 equal, planner training, stair terms live: zone 10 %, |e| 19.1 deg,
+  |lat| 12.7 cm; stair_yaw 0.040 / stair_lat 0.018 per goal step), 11.1 s/it -> pair 39,000 ~01:05 UTC, END 40,500 ~05:20 UTC.
+- 01:20 UTC: P2w2 at 39,055; ckpt_039000 written; pair_slab19P2w2_8gpu_039000 exporting on acp2 (planner onnx done, handover running).
+- NEXT restart: stage dir **dev/slab19P2r** (CODE_TREE f3c8128b2421db27 = dev/slab19P2b/code + acp/route_seen.py cache + route_seen_cache_test.py;
+  code_diff_vs_P2b.txt), launch with `STAGE_DIR=$B/dev/slab19P2r` (launchP2w.sh there). Route-seen cache file already beside the goal tiles:
+  dev/slab19D/cfg/goal_tiles_v5zb_app_rs_v3c_slab19D.json.routeseen_04cb067c213f96c1.pt (1.1 GB, md5 cf93c6ec...); ACP_ROUTE_SEEN_CACHE=0 = off.
+
+## HOW TO RESUME (slab19R_8gpu on acp8 + slab19RN_1gpu on acp2, 2026-12-08 ~06:50 UTC = 22:50 PT Dec 7)
+- User 2026-12-07 22:28-23:00 PT: start from the robot model (slab19D_8gpu ckpt_036000, planner frozen), all terrains 60/40, more weight on
+  NIST 4x4s / wedges / stairs, new wedge-drill and station-A1 routes, cleaner off on wedges, raw-first FH mix; "tonight ... more routes and
+  training, rather than code changes" -> code = slab19D's tree 3ddce3516c45c76a UNCHANGED (my split_family / FH_RAW_FAMS patches + tests are
+  parked unused in dev/slab19R/unused_code_changes/).
+- Stage dir `$B/dev/slab19R` (B = /mnt/filesystem-g4/tracks/acp): code/, cfg/ (ft_s3_df_v5zb_app_rs_v3c_slab19R.json -> goal file
+  goal_tiles_v5zb_app_rs_v3c_slab19R.json md5 ac1e5dfc, + derived objaudit cache), gen_drills.py (builds the goal file from slab19D's),
+  derive_objaudit_R.py, route_check_R.log (ROUTES_OK, 0 fails), flags_R_over.env / flags_RN_over.env, gateR.sh (realism gate + 8-rank smoke
+  in parallel -> GATER_OK / SMOKER_OK, gateR.status), launchR.sh (DRY passed), armR.sh (tmux slab19R_arm: launches when both markers exist),
+  chainRN.sh (acp2 tmux slab19RN_chain: waits GATER_OK -> own realism gate -> 1-GPU 20-it smoke (smoke_check1.py) -> launches slab19RN_1gpu).
+  Repo copies: models/acp/runs_code/slab19R/.
+- Data: ext_app_nist kinds beams / ramp_stand / stairs relabelled nist_beams 24 / nist_ramps 18 / nist_stair_routes 30 tiles (rest ext_app_nist
+  77); + nist_wedge_drills 214 tiles (turns 96 at 3 points 90/180/360 both ways, circles 31, lines 84, rectangle 3 - the rectangle mostly fails
+  the 0.20 m wall clearance at the x 6.09 / x 3.65 panels), + nist_station1 120 (3 starts x left/right turn at A1 x 10 levels x 2 jitters).
+  PNG eval/out/slab19R/new_wedge_routes.png.
+- Cleaner: FH mix raw 0.6 / clean 0.3 / script 0.1 applies only to ACP_SLAB_JITTER_FAMS (slab19.py src_fam); wedge families ext_wedges,
+  ext_wedge_field, ext_rs_wedges, nist_ramps, nist_wedge_drills are not listed -> raw targets only. Open: ext_app_nist tours that cross the
+  wedges still get the 0.3 clean share.
+- Runs: slab19R_8gpu (tmux slab19R_train, 96k envs, END 39,000, weights 309 units), slab19RN_1gpu (acp2 tmux slab19RN_train, 12k envs, END
+  39,000, NIST-only weights 32 units). Exports every 500 on node acp (tmux slab19R_export / slab19RN_export, export_watch_R.sh). Evals: node acp
+  tmux evalR (node_R.sh slab19R_8gpu R: NIST r3 150 fixed/vary/padall, extended routes, wedge panel 20, sway) and acpc tmux evalRN (same for RN;
+  acpc has no extended_v5 tree, its routes step fails). Results: <eval tree>/eval/out/p2_nist150/STATUS lines "R ..." / "RN ...", sway_R.txt.
+  Red flags vs D 36,000: wedge/stair failures doubling, foot lift (swing_p50) > 10 cm.

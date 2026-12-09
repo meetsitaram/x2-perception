@@ -57,6 +57,7 @@ class FineStudent(nn.Module):
         self.register_buffer("g_track", to_sample_grid(t))
         self.register_buffer("prop_mean", torch.zeros(prop_dim))
         self.register_buffer("prop_std", torch.ones(prop_dim))
+        self.track_nearest = False                     # 2026-12-06 (student stairs plan T2/T4): tracker points nearest-cell
         self.nlag = len(LAGS)
         self.lags = list(LAGS)
         cin = 4 * (1 + len(LAGS)) + 16
@@ -102,7 +103,10 @@ class FineStudent(nn.Module):
         B = fine.shape[0]
         m = fine[:, None]
         plan = F.grid_sample(m, self.g_plan[None, None].expand(B, 1, -1, 2), align_corners=True)[:, 0, 0]
-        track = F.grid_sample(m, self.g_track[None, None].expand(B, 1, -1, 2), align_corners=True)[:, 0, 0]
+        if self.track_nearest:
+            track = F.grid_sample(m, self.g_track[None, None].expand(B, 1, -1, 2), mode="nearest", align_corners=True)[:, 0, 0]
+        else:
+            track = F.grid_sample(m, self.g_track[None, None].expand(B, 1, -1, 2), align_corners=True)[:, 0, 0]
         return plan, track
 
     def forward(self, depth, prop, cam_T, h):

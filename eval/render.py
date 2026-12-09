@@ -162,6 +162,13 @@ def render(run: pathlib.Path, seed: int, view: str, track: str, t0=None, t1=None
     frames = list(range(k0, k1, every))
     still_at = set(frames[int(i * (len(frames) - 1) / max(stills - 1, 1))] for i in range(stills)) if stills and frames else set()
     lk, yaw_s, side = None, None, 1.0
+    spect, spect_state, spect_name = None, dict(i=None, t=0.0), None
+    if os.environ.get("RENDER_SPECTATOR"):                     # json with "cams": [{name, x, y, h}] in the course frame (opt-in)
+        spect = json.load(open(os.environ["RENDER_SPECTATOR"]))["cams"]
+        spect_hold = float(os.environ.get("RENDER_SPECT_HOLD", "2.0"))
+        spect_floor = float(os.environ.get("RENDER_SPECT_FLOOR", "0.0"))   # z of the floor the h values are measured from
+        if os.environ.get("RENDER_FOVY"):                      # wider view for spectator spots close to the route
+            m.vis.global_.fovy = float(os.environ["RENDER_FOVY"])
     wps = app.waypoints if app is not None else []
     marks = [e for e in res.get("events", []) if "penalty" in e]         # side hits and scuffs on the three obstacle classes
     for k in frames:
@@ -173,7 +180,8 @@ def render(run: pathlib.Path, seed: int, view: str, track: str, t0=None, t1=None
         lk = p.copy() if lk is None else lk + 0.15 * (p - lk)
         ground = float(app.height(p[0], p[1])) if app is not None else 0.0
         if legs:
-            cam.distance, cam.elevation = 2.3, -6
+            cam.distance = float(os.environ.get("RENDER_LEGS_DIST", "2.3"))   # opt-in closer / higher side view (defaults unchanged)
+            cam.elevation = float(os.environ.get("RENDER_LEGS_ELEV", "-6"))
             if app is not None:                                 # take the side where the ground does not hide the feet
                 def blocked(sgn):
                     q = p[:2] + sgn * np.array([math.sin(yaw_s), -math.cos(yaw_s)]) * np.linspace(0.25, 2.0, 30)[:, None]
@@ -181,11 +189,27 @@ def render(run: pathlib.Path, seed: int, view: str, track: str, t0=None, t1=None
                 b_now, b_other = blocked(side), blocked(-side)
                 if b_now > 0.10 and b_other < b_now - 0.05:
                     side = -side
-            cam.lookat[:] = [lk[0], lk[1], lk[2] - 0.38]
+            cam.lookat[:] = [lk[0], lk[1], lk[2] - float(os.environ.get("RENDER_LEGS_DROP", "0.38"))]
             cam.azimuth = math.degrees(yaw_s) + (90.0 if side > 0 else -90.0)
         else:
             fixed = os.environ.get("RENDER_FIXED")                 # "x,y,z,azimuth,elevation,distance": a fixed camera (opt-in)
-            if fixed:
+            if spect is not None:                                  # spectator spots (opt-in, RENDER_SPECTATOR): the nearest spot's
+                tnow = float(t[k])                                 # camera, held >= RENDER_SPECT_HOLD s, turning to keep the robot centred
+                dist_ = [math.hypot(c["x"] - p[0], c["y"] - p[1]) for c in spect]
+                best = int(np.argmin(dist_))
+                if spect_state["i"] is None or (best != spect_state["i"] and tnow - spect_state["t"] >= spect_hold
+                                                 and dist_[best] < dist_[spect_state["i"]] - 0.3):
+                    spect_state.update(i=best, t=tnow)
+                c = spect[spect_state["i"]]
+                eye = np.array([c["x"], c["y"], spect_floor + c["h"]])
+                look = np.array([lk[0], lk[1], lk[2] - 0.25])
+                v_ = look - eye
+                cam.lookat[:] = look
+                cam.distance = float(np.linalg.norm(v_))
+                cam.azimuth = math.degrees(math.atan2(v_[1], v_[0]))
+                cam.elevation = math.degrees(math.atan2(v_[2], math.hypot(v_[0], v_[1])))
+                spect_name = c["name"]
+            elif fixed:
                 fx, fy, fz, faz, fel, fdist = (float(v) for v in fixed.split(","))
                 cam.lookat[:] = [fx, fy, fz]
                 cam.azimuth, cam.elevation, cam.distance = faz, fel, fdist
@@ -214,12 +238,13 @@ def render(run: pathlib.Path, seed: int, view: str, track: str, t0=None, t1=None
                     if tt < 0.97 and np.linalg.norm(eye + tt * ab - c) < reach + 0.45:
                         gm.rgba[3] = 0.03
         wi = int(z["wp"][k])
-        if wi < len(wps):                                       # the target: a floating pole, 0.9 to 1.6 m above the ground
+        bare = os.environ.get("RENDER_BARE") == "1"                # student-only overlay (2026-12-06): no target pole, no hit marks
+        if wi < len(wps) and not bare:                                     # the target: a floating pole, 0.9 to 1.6 m above the ground
             w = wps[wi]
             g = float(app.height(w["x"], w["y"]))
             _add(ren.scene, mujoco.mjtGeom.mjGEOM_CYLINDER, [0.012, 0.35, 0], [w["x"], w["y"], g + 1.25], MAGENTA)
             _add(ren.scene, mujoco.mjtGeom.mjGEOM_SPHERE, [0.05, 0, 0], [w["x"], w["y"], g + 1.65], MAGENTA)
-        live = [e for e in marks if e["t"] - 0.04 <= t[k] <= e["t"] + max(e["dur"], HIT_SHOW)]
+        live = [] if bare else [e for e in marks if e["t"] - 0.04 <= t[k] <= e["t"] + max(e["dur"], HIT_SHOW)]
         for e in live:                                          # a ball at the contact point, with a thin post above it
             c = HIT_RGBA[e["cls"]] if e["hit"] else np.array([0.8, 0.8, 0.8, 0.7], np.float32)
             _add(ren.scene, mujoco.mjtGeom.mjGEOM_SPHERE, [0.03 if e["hit"] else 0.018, 0, 0], [e["xy"][0], e["xy"][1], e["z"]], c)
@@ -259,6 +284,11 @@ def render(run: pathlib.Path, seed: int, view: str, track: str, t0=None, t1=None
             dr.text((10, 4), label, fill=(240, 240, 240), font=font)
             if overlay is not None:
                 overlay.image(im, dr, t[k], bar, H, small)
+            if spect_name:                                      # the spectator camera in use, bottom left
+                nm_ = spect_name.replace(" user marker,", ":")
+                tw_ = dr.textlength(nm_, font=font)
+                dr.rectangle((0, H - LB - 10, tw_ + 20, H), fill=(15, 18, 24))
+                dr.text((10, H - LB - 6), nm_, fill=(255, 220, 120), font=font)
             wr.append_data(np.asarray(im))
             if k in still_at:
                 im.save(out / ("%s_t%06.2f.jpg" % (name if out_path is None else pathlib.Path(out_path).stem, t[k])), quality=88)

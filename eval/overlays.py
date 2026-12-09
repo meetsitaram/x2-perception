@@ -104,7 +104,64 @@ class ACPOverlay:
     def _i(self, t):
         return int(np.clip(np.searchsorted(self.e["t"], t - 0.021), 0, len(self.e["t"]) - 1))
 
+    # student-only mode (user, 2026-12-06: "we should also mark something as red, only if the student can see it as part of the
+    # height map including its memory from behind the cells. and show nothing else"; then "color code the heights like before ...
+    # only the too high to walk on - considered as no-go - should be that red" and "when too high that is a no-go, make the whole
+    # wall or piece completely red"): every cell of the maps the student gave ACP in this frame (planner 17 x 11 as tiles, tracker
+    # 9 x 7 as dots, remembered cells included), coloured by its height above the student's own height under the stance foot on a
+    # scale that stops at orange; cells more than NOGO (0.45 m, ACP's zones.py RISE_MAX: the highest rise its step terms treat as a
+    # step) above it are no-go, drawn as solid red columns from that ground up to the student's height. Plus the planner's landing
+    # discs and the stance squares on the student's map. Nothing from the simulator's geometry.
+    student_only = False
+    NOGO = 0.45
+    OBST_RISE = 0.04
+
+    @staticmethod
+    def _walk_rgba(dh, a=0.75):
+        return np.array([*_turbo(0.78 * float(np.clip((dh + 0.05) / 0.50, 0.0, 1.0))), a], np.float32)   # blue .. orange, never red
+
+    def _scene_student(self, scn, x, d, t, z, k):
+        e, i = self.e, self._i(t)
+        P = np.r_[np.c_[e["plan_xy"][i], e["plan_h"][i]], np.c_[e["scan_xy"][i], e["scan_h"][i]]]
+        load = z["load"][k]
+        feet = [d.xpos[b] for b in x.foot_ids]
+        st = int(np.argmax(load))
+
+        def map_h(px, py):                                   # the student's height nearest a point (planner + tracker cells)
+            j = int(np.argmin((P[:, 0] - px) ** 2 + (P[:, 1] - py) ** 2))
+            return float(P[j, 2])
+        ref = map_h(feet[st][0], feet[st][1])
+        n = len(e["plan_xy"][i])
+        # what to draw (user, 2026-12-06, replacing "seen within the memory window": "May be hide behind cells that don't have any
+        # height to be considered as an obstacle. I like the previous version where you were showing triangle of tiles visible"):
+        # cells the depth camera sees in this frame (self.seen: its view and depth image) all, in the student's height colours;
+        # every other cell (memory, behind or beside) only if the student gives it an obstacle height (> OBST_RISE above the
+        # stance ground; red column if no-go)
+        cur = self.seen(P) if self.seen is not None else np.ones(len(P), bool)
+        self._P_last, self._ref_last = P, ref
+        for j, (x_, y_, h) in enumerate(P):
+            if not cur[j] and h - ref <= self.OBST_RISE:
+                continue
+            dh = h - ref
+            if dh > self.NOGO:                               # no-go: a solid red column, ground to the student's height
+                hs = 0.045 if j < n else 0.04
+                _add(scn, BOX, [hs, hs, dh / 2], [x_, y_, ref + dh / 2], [0.90, 0.05, 0.05, 0.92])
+            elif j < n:
+                _add(scn, BOX, [0.045, 0.045, 0.003], [x_, y_, h + 0.006], self._walk_rgba(dh))
+            else:
+                _add(scn, SPH, [0.013, 0, 0], [x_, y_, h + 0.014], self._walk_rgba(dh, 1.0))
+        for f in range(2):
+            if e["occ"][i][f] > 0.5:
+                px, py, pz = e["tgt_w"][i][f]
+                _add(scn, CYL, [0.075, 0.003, 0], [px, py, pz + 0.020], [0.0, 0.0, 0.0, 1.0])
+                _add(scn, CYL, [0.062, 0.003, 0], [px, py, pz + 0.026], FOOT[f])
+            if load[f] > 20.0:
+                q = feet[f]
+                _add(scn, BOX, [0.025, 0.025, 0.012], [q[0], q[1], map_h(q[0], q[1]) + 0.03], FOOT[f] * np.array([0.5, 0.5, 0.5, 1], np.float32))
+
     def scene(self, scn, x, d, app, t, z, k):
+        if self.student_only:
+            return self._scene_student(scn, x, d, t, z, k)
         if self.cls is None:
             self.cls = obstacle_classes(app)
         e, i = self.e, self._i(t)

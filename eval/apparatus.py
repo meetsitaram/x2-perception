@@ -14,6 +14,9 @@ import pathlib
 import numpy as np
 
 HERE = pathlib.Path(__file__).resolve().parent
+import sys as _sys                                                     # noqa: E402
+if str(HERE) not in _sys.path:                                         # eval/nist_canonical.py beside this file
+    _sys.path.insert(0, str(HERE))
 
 
 def data_dir() -> pathlib.Path:
@@ -37,19 +40,30 @@ SLOPE_FIXED = {"ours_v3": "ours_v2", "ours_s": "ours",          # fixed course n
                "ours_v3_nosed": "ours_v2_nosed"}
 
 
+# prebuilt course name -> its data folder and version line (eval/nist_canonical.py: NIST r3 is the canonical NIST apparatus)
+PREBUILT = {"ours_v4": "ours_v4 = NIST r3 (2026-12-06): the training tile app_nist_r3's own boxes and physics raster (photo-checked "
+                       "wedge solids, curbs 7.6 cm, threshold 4.5 cm); eval/nist_canonical.py"}
+
+
 class Apparatus:
     def __init__(self, name: str):
         self.name = name
+        # 2026-12-06 (user: "make sure the training, eval, sim setup all use the same one"): the NIST apparatus is NIST r3 only
+        # (course ours_v4); older NIST builds (ours_v2, ours_v3, *_nosed, nist) are refused unless NIST_NONCANONICAL_REASON says why
+        import nist_canonical
+        nist_canonical.check_course_name(name)
         # 2026-12-04 course versions: "ours_v3" = the ours_v2 data (CAD raster, walls, solids, routes) with riser / solid tops that
         # follow sloped surfaces (eval/solid_course.py slope_tops); "ours_s" = the same for the old apparatus "ours". The old names
         # keep the old build (flat-topped risers that stand up to 3.7 cm out of the 15 deg ramp faces) so old results can be re-run.
         self.slope_tops = name in SLOPE_FIXED
         self.course_version = ("%s = %s data + slope-following riser tops (2026-12-04)" % (name, SLOPE_FIXED[name])) if self.slope_tops \
             else "%s (solid build of 2026-11-30; flat-topped risers on ramp faces)" % name
+        if name in PREBUILT:
+            self.course_version = PREBUILT[name]
         self.dir = data_dir() / SLOPE_FIXED.get(name, name)
         # APP_ROUTE picks another route file of the same apparatus (route_v2.json of ours, user 2026-12-01; eval/route_v2.py);
         # default route.json. A route file without the apparatus's other keys (raster, walls, beams, door) is not valid.
-        self.route_file = os.environ.get("APP_ROUTE", "route.json") if name in ("ours", "ours_v2", "ours_v3", "ours_s", "ours_v3_nosed") else "route.json"
+        self.route_file = os.environ.get("APP_ROUTE", "route.json") if name in ("ours", "ours_v2", "ours_v3", "ours_s", "ours_v3_nosed", "ours_v4") else "route.json"
         self.route = json.load(open(self.dir / self.route_file))
         z = np.load(self.dir / self.route["raster"])
         self.grid = np.asarray(z["grid"], np.float64)            # [ix, iy]
@@ -61,6 +75,22 @@ class Apparatus:
         # eval/solid_course.py takes them as source primitives (exact boxes, footprint cut from the physics raster) instead of
         # fitting riser boxes to the raster there. Courses without the key are unchanged.
         self.src_prims = json.load(open(self.dir / self.route["solids"]))["boxes"] if self.route.get("solids") else None
+        # prebuilt courses (ours_v4 = NIST r3, 2026-12-06): the physics raster and solid boxes come from the data folder as built
+        # (the training tile's own boxes), not from solid_course.solidify; the scan raster is the built surface, and the slope gate
+        # checks it against the CAD design raster ("design_raster"). "look": per-box materials, textures and visual-only tapes.
+        if self.route.get("prebuilt"):
+            import nist_canonical
+            if self.route.get("canonical"):
+                nist_canonical.check_data_dir(self.dir, self.route_file)
+            z = np.load(self.dir / self.route["prebuilt"])
+            self.phys_grid = np.asarray(z["grid"], np.float64); self.solid_boxes = json.loads(str(z["boxes"]))
+            self.solid_stats = json.loads(str(z["stats"]))
+        if self.route.get("design_raster"):
+            self.design_grid = np.asarray(np.load(self.dir / self.route["design_raster"])["grid"], np.float64)
+        if self.route.get("look"):
+            self.look = json.load(open(self.dir / self.route["look"]))
+            self.look["dir"] = str(self.dir)
+            self.vis = [dict(v) for v in self.look.get("vis", [])]
         self.waypoints = self.route["waypoints"]
         self.sections = self.route["sections"]
         self.spawn = self.route["spawn"]                         # x, y (m), yaw (deg)

@@ -1,0 +1,8 @@
+0 s3_v6z4 fixed
+1 s3_z4_d
+2 s3_z4_dp1
+3 s3_z4_ds8
+4 s3_z4_dw8
+5 s3_z4_dsz2
+6 s3_z4_d85
+7 s3_z4_ds1

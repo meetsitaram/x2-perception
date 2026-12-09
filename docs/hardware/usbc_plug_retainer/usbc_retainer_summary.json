@@ -1,0 +1,43 @@
+{
+ "params": {
+  "HOLE_SPACING": 15.0,
+  "M2_CLEAR": 2.4,
+  "PAD_R": 2.4,
+  "PLATE_T": 2.2,
+  "OVERMOLD_MAX_W": 10.8,
+  "OVERMOLD_MAX_T": 7.0,
+  "BAR_H": 2.0,
+  "TONGUE_L": 30.0,
+  "TONGUE_W": 10.0,
+  "TONGUE_T": 2.6,
+  "SLOT_W": 3.2,
+  "SLOT_D": 1.7,
+  "SLOT_Z0": 10.0,
+  "SLOT_PITCH": 5.0,
+  "SLOT_N": 4
+ },
+ "info": {
+  "y_bot": -3.7,
+  "y_bar0": -5.7,
+  "half_w": 5.6000000000000005
+ },
+ "volume_cm3": 0.8,
+ "watertight": true,
+ "bounds_camera_frame": [
+  [
+   -9.9,
+   -6.3,
+   0.0
+  ],
+  [
+   9.9,
+   2.4,
+   30.0
+  ]
+ ],
+ "print_size": [
+  19.8,
+  30.0,
+  8.7
+ ]
+}

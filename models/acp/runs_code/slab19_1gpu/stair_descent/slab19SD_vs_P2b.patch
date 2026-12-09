@@ -1,0 +1,887 @@
+diff -ruN -x __pycache__ -x cfg -x route_seen.py -x route_seen_cache_test.py a/acp/env.py b/acp/env.py
+--- a/acp/env.py	2026-12-07 09:22:02.000000000 -0800
++++ b/acp/env.py	2026-12-07 15:37:58.125585283 -0800
+@@ -41,6 +41,7 @@
+ from acp import pad_routes as PR     # gamepad-style goal routes (ACP_PAD_ROUTES, off)
+ from acp import fh_log as FH        # Q_stairs: touchdown foothold miss / sole support log (ACP_FH_LOG, off; logging only)
+ from acp import slab19 as SL       # slab19: tracker quality terms on risers (ACP_SLAB, off; acp/slab19.py)
++from acp import stair_descent as SD  # slab19SD: stair descent support / edge stall / edge starts (ACP_SD_*, off; acp/stair_descent.py)
+ from acp import stair_align as SA  # slab19SA: stair-flight yaw / lateral alignment (ACP_STAIR_ALIGN, off; acp/stair_align.py)
+ # <PAD
+ 
+@@ -140,6 +141,9 @@
+     G["turn_head"] = float(os.environ.get("ACP_TURN_HEAD_W", "15.0"))
+ if SA.ON:                                        # slab19SA: stair alignment (per second) + weight-0 diagnostics
+     G.update(SA.weights())
++if SD.ON:                                        # slab19SD: descent edge stall (per second); the landing terms come with SL.terms()
++    SD.check()
++    G.update(SD.weights())
+ if NT.TURN_PROG:                                 # (3b): heading-error reduction at stations, reward per rad
+     G["turn_prog"] = float(os.environ.get("ACP_TURN_PROG_W", "25.0"))
+ if NT.STABLE_MULT:                               # (6b) diagnostics only (weight 0): stability score, flat-family walking speed shares
+@@ -486,6 +490,12 @@
+                    if FH.ON else None)
+         self.slq = SL.SlabQ(N, dev, self.zones._height) if (SL.ON and self.zones is not None) else None   # slab19: never an input
+         self.sa = SA.StairAlign(self, N, dev) if (SA.ON and not eval_mode and hasattr(self.data, "goal_wp")) else None   # slab19SA
++        if SD.ON:                                                     # slab19SD (acp/stair_descent.py)
++            self.sd_dn = torch.zeros(N, dtype=torch.bool, device=dev)
++            self.sd_st = SD.Stall(N, dev) if (SD.STALL and self.sa is not None) else None
++            self.sd_fi = [i_ for i_, f_ in enumerate(self.data.goal_families) if f_ in SD.EDGE_FAMS] if hasattr(self.data, "goal_families") else []
++            self.sd_n_edge = 0
++            self.sd_moved = torch.zeros(N, dtype=torch.bool, device=dev)   # this episode started at a descent edge (logs / smoke)
+         if self.slq is not None:
+             self.slq.setup(self)                                      # scripted footholds per clip (tile info), source draw
+         # POOL>
+@@ -702,6 +712,13 @@
+             R, v, w = Rz @ R, (Rz @ v.unsqueeze(-1)).squeeze(-1), (Rz @ w.unsqueeze(-1)).squeeze(-1)
+         if getattr(self, "sa", None) is not None and SA.SIDE_P > 0 and bool(gsel.any()):   # slab19SA: rail-side starts on stair flights
+             p = self.sa.side_shift(p, clip, gsel, self.gen)
++        if SD.EDGE_P > 0 and getattr(self, "sa", None) is not None and bool(gsel.any()):   # slab19SD: descent starts at the top edge
++            esel = torch.zeros_like(gsel)
++            for fi_ in self.sd_fi:
++                esel = esel | (gsel & (self.g_fam[ids] == fi_))
++            p, emv_, _ = SD.edge_shift(self.sa, p, R, clip, esel, self.gen, self.data.goal_wp[clip, 0, :2])
++            self.sd_n_edge = int(emv_.sum())
++            self.sd_moved[ids] = emv_
+         if not self.eval_mode:
+             qn = self._u(n, self.NJ) * 0.2                         # Table S2: reset joint position
+             if GOAL_RESET_Q < 0.2:                                 # goal envs spawn standing on small decks and stones: +-0.2 rad on
+@@ -739,6 +756,8 @@
+             self.zones.reset(ids)
+         if getattr(self, "slq", None) is not None:                   # slab19: per-episode latches, foothold source of the episode
+             self.slq.reset(ids)
++            if getattr(self, "sd_st", None) is not None:              # slab19SD: edge-stall timer
++                self.sd_st.reset(ids)
+             if getattr(self, "goal_env", None) is not None:
+                 self.slq.draw_source(ids, self.goal_env, self.g_fam)
+         # POOL>
+@@ -1227,6 +1246,11 @@
+                 sa_ = self.sa.step(cid, p[:, :2], psi, _int, _gate, _pb)
+                 tg["stair_yaw"], tg["stair_lat"] = sa_["yaw"], sa_["lat"]
+                 tg.update(sa_["dbg"])
++                if SD.ON:                                             # slab19SD: intent down the flight (read by slab19 at landings)
++                    _dn, _k = SD.intent(self.sa, cid, p[:, :2], _int, _gate & (_pb < SA.B_TURN))
++                    self.sd_dn = _dn & gm
++                    if getattr(self, "sd_st", None) is not None:
++                        tg.update(self.sd_st.step(self.sa, cid, P9[:, :2], Rb9[:, :2], p[:, :2], self.sd_dn, _k))
+                 if SA.HEAD and NT.TURN_HEAD:                          # turn_head measures to the flight axis in the gated zone
+                     tg["turn_head"] = torch.where(sa_["head"], NT.heading_track(sa_["e"], (g_v > 0.5) & (g_xy < 0.5) & (dist > 0.3)),
+                                                   tg["turn_head"])
+diff -ruN -x __pycache__ -x cfg -x route_seen.py -x route_seen_cache_test.py a/acp/foothold_clean.py b/acp/foothold_clean.py
+--- a/acp/foothold_clean.py	2026-12-07 09:21:52.000000000 -0800
++++ b/acp/foothold_clean.py	2026-12-07 12:51:07.858417541 -0800
+@@ -33,6 +33,15 @@
+                                                                      # toe tip >= 3 cm behind the seen nose (user: >= 2 cm; 1 cm for the raster)
+ 
+ 
++# slab19SA (2026-12-07, "Hold, add the fix": phase 2's garage descents overhang the lower edge): ACP_FC_CLOSED=1 adds a fallback before
++# ACP_FC_OPEN's, used only when no padded candidate fits: the REAL sole from CL_BACK behind the target to CL_FRONT ahead (target = sole
++# centre: heel rear 0.123 m behind, toe front 0.112 m ahead) plus CL_MARGIN (0.02 m) in front all at the level -> the whole sole on the
++# tread, the toe >= 2 cm behind the edge it faces (going down: the lower edge; going up: the next riser). 25.5 cm: fits the 28-32 cm garage
++# treads, not the ~24 cm NIST ones (open risers keep FC_OPEN). Unset = unchanged.
++FC_CLOSED = os.environ.get("ACP_FC_CLOSED", "0") == "1"
++CL_BACK, CL_FRONT, CL_MARGIN = 0.123, 0.112, float(os.environ.get("ACP_FC_CLOSED_MARGIN", "") or 0.02)
++
++
+ def clean(tgt, other, u, hfn, margin=MARGIN, stride_max=STRIDE_MAX):
+     """tgt (B, 3) world foot targets, other (B, 2) the other foot's current xy, u (B, 2) unit walking direction, hfn(wx (B, K), wy (B, K))
+     -> heights (B, K). Returns (cleaned (B, 3), moved (B,) bool, failed (B,) bool)."""
+@@ -57,6 +66,13 @@
+     ok = flat & ((ahead <= stride_max) | (ahead <= a0[:, None]) & (a0[:, None] <= stride_max))
+     ok = ok & ((ahead <= stride_max) | (off[None, :] < 0))                                              # past the cap: only backward moves
+     ok = torch.where(ok.any(-1, keepdim=True), ok, flat)                 # no candidate within the cap: support first, stride second
++    if FC_CLOSED:                                                        # slab19SA: closed-riser treads (garage 28-32 cm) too short for the
++        none = ~ok.any(-1)                                               # padded 32 cm footprint: the real sole + a 2 cm toe margin, flat
++        if bool(none.any()):
++            inb_ = ((along >= -CL_BACK - 1e-6) & (along <= CL_FRONT + CL_MARGIN + 1e-6))[None, None, :, None]
++            okc = ((h - lvl[:, None, None, None]).abs() < LEVEL_TOL) | ~inb_
++            okc = okc.flatten(2).all(-1) & ((ahead <= stride_max) | (off[None, :] < 0))
++            ok = torch.where(none[:, None], okc, ok)
+     if FC_OPEN:                                                          # slab19E: short treads (open risers): front flat, nothing higher
+         none = ~ok.any(-1)
+         if bool(none.any()):
+diff -ruN -x __pycache__ -x cfg -x route_seen.py -x route_seen_cache_test.py a/acp/phase2.py b/acp/phase2.py
+--- a/acp/phase2.py	2026-12-07 09:21:51.000000000 -0800
++++ b/acp/phase2.py	2026-12-07 12:54:03.573768117 -0800
+@@ -43,7 +43,9 @@
+ FADE_N = int(os.environ.get("ACP_P2_FADE_N", "") or 200)
+ FADE_STEP = float(os.environ.get("ACP_P2_FADE_STEP", "") or 0.1)
+ DBIN, NBIN = 0.005, 61                           # distance histogram: 0.5 cm bins to 30 cm, the last bin = 30 cm or more
+-REASONS = ("ts", "nose", "heel", "contact")
++REASONS = ("ts", "nose", "heel", "contact") + (("over",) if (os.environ.get("ACP_STAIR_ALIGN", "0") == "1" and
++                                                            os.environ.get("ACP_STAIR_OVER", "0") == "1") else ())   # slab19SA
++REASONS = REASONS + (("dsup",) if (os.environ.get("ACP_SD_SUP", "0") == "1" and os.environ.get("ACP_SD_LABEL", "1") == "1") else ())   # slab19SD
+ COLS = ("n", "moved", "failed", "graded", "bad") + tuple("bad_" + r for r in REASONS)
+ H0 = len(COLS)
+ WIDTH = H0 + NBIN
+diff -ruN -x __pycache__ -x cfg -x route_seen.py -x route_seen_cache_test.py a/acp/sd_sim_smoke.py b/acp/sd_sim_smoke.py
+--- a/acp/sd_sim_smoke.py	1969-12-31 16:00:00.000000000 -0800
++++ b/acp/sd_sim_smoke.py	2026-12-07 14:26:35.802055874 -0800
+@@ -0,0 +1,120 @@
++"""slab19SD simulator smoke (CPU, 64 envs, real env.step with the trained tracker and planner of CKPT; never the GPU). Run flags from the
++environment (the run's flags + ACP_SD_SUP=1 ACP_SD_STALL=1 ACP_SD_EDGE_P=p); the goal families are narrowed to the descents here.
++  CUDA_VISIBLE_DEVICES= python -m acp.sd_sim_smoke CFG CKPT [STEPS]
++Checks: G weights; edge starts happen (toe 0-0.9 m), robots that start there do not fall in the first second more than the others;
++descent landings are judged (sd_over / sd_share values in [0, 1] per landing, only on goal envs with intent down); the edge timer runs
++and the stall term is in [0, 1]; P2 label reason "dsup" counted. Prints the reward-hacking table: new-term cost per second for descent
++envs that stepped down vs envs that stayed on the top. Pass = "ALL PASS"."""
++from __future__ import annotations
++
++import os
++import sys
++
++import torch
++
++DESC = ("garage_down", "slab19_stairs_down", "nist_stairs")
++
++
++def main():
++    cfg, ckpt = sys.argv[1], sys.argv[2]
++    steps = int(sys.argv[3]) if len(sys.argv) > 3 else 500
++    import json
++    gt = json.load(open(json.load(open(cfg))["goal_tiles"]["file"]))
++    fams_all = sorted({t["family"] for t in gt["tiles"]})
++    os.environ["ACP_GOAL_FAM_W"] = ",".join("%s:%d" % (f, 1 if f in DESC else 0) for f in fams_all)
++    from acp import pq3_alt_sim_smoke as S
++    from acp import stair_descent as SD
++    from acp import phase2 as P2
++    from acp import env as E
++    env, ac = S.build(cfg, ckpt)
++    fails = []
++
++    def check(name, ok, info=""):
++        print(("ok   " if ok else "FAIL ") + name + ("  " + str(info) if info != "" else ""), flush=True)
++        if not ok:
++            fails.append(name)
++
++    DT = SD.DT
++    check("flags on", SD.SUP and SD.STALL and SD.EDGE_P > 0)
++    check("G weights", abs(E.G.get("sd_over", 0) + SD.W_OVER / DT) < 1e-6 and abs(E.G.get("sd_share", 0) + SD.W_SHARE / DT) < 1e-6
++          and abs(E.G.get("sd_stall", 0) + SD.W_STALL) < 1e-6, {k: E.G.get(k) for k in ("sd_over", "sd_share", "sd_stall")})
++    check("P2 label reason dsup", "dsup" in P2.REASONS, P2.REASONS)
++    fams = list(env.data.goal_families)
++    N = env.qpos.shape[0]
++    gm = env.goal_env
++    dfam = torch.tensor([f in DESC for f in fams])[env.g_fam.clamp(max=len(fams) - 1)] & gm
++    moved0 = env.sd_moved.clone()
++    print(f"goal envs {int(gm.sum())}, descent-family envs {int(dfam.sum())}, edge starts at the first reset {int(moved0.sum())}", flush=True)
++    check("edge starts at the first reset", int(moved0.sum()) > 0)
++    z0 = env.state()[0][:, 2].clone()
++    acc = {k: torch.zeros(N) for k in ("sd_over", "sd_share", "sd_stall", "dbg_sd_n", "dbg_sd_edge", "dbg_sd_gt0", "dbg_sd_lt75")}
++    bad_val = 0; outside = 0.0; t_max = 0.0
++    fall1 = torch.zeros(N, dtype=torch.bool); alive = torch.ones(N, dtype=torch.bool); zmin = z0.clone()
++    with torch.no_grad():
++        ao, co = env.observe()
++        for t in range(steps):
++            a = ac.actor(ac.an(ao))
++            r, term, to, info = env.step(a)
++            ao, co = env.observe()
++            tg = getattr(env, "tg_last", {})
++            if t < 50:
++                fall1 |= term.bool() & ~to.bool() & alive
++            alive &= ~(term.bool() | to.bool())
++            zmin = torch.where(alive, torch.minimum(zmin, env.state()[0][:, 2]), zmin)
++            for k in acc:
++                if k in tg:
++                    v = tg[k].float()
++                    acc[k] += torch.where(alive, v, torch.zeros_like(v))
++            for k in ("sd_over", "sd_share"):
++                if k in tg:
++                    n_ = tg["dbg_sd_n"]
++                    bad_val += int(((tg[k] < -1e-6) | (tg[k] > n_ + 1e-6)).sum())
++                    outside += float(tg[k][~gm].abs().sum())
++            if "sd_stall" in tg:
++                bad_val += int(((tg["sd_stall"] < -1e-6) | (tg["sd_stall"] > 1 + 1e-6)).sum())
++            t_max = max(t_max, float(env.sd_st.t.max()))
++    T = steps * DT
++    print("landings judged %d (toe past the nose %d, share < 0.75 %d); over cost sum %.2f, share cost sum %.2f; edge steps %d; "
++          "stall cost sum %.2f; timer max %.2f s" % (acc["dbg_sd_n"].sum(), acc["dbg_sd_gt0"].sum(), acc["dbg_sd_lt75"].sum(),
++                                                     acc["sd_over"].sum(), acc["sd_share"].sum(), acc["dbg_sd_edge"].sum(), acc["sd_stall"].sum(), t_max), flush=True)
++    check("descent landings judged", float(acc["dbg_sd_n"].sum()) > 0)
++    check("edge steps seen (timer runs)", float(acc["dbg_sd_edge"].sum()) > 0 and t_max > 0)
++    check("costs in range (per landing in [0, 1], stall in [0, 1])", bad_val == 0, bad_val)
++    check("no cost outside goal envs", outside == 0.0, outside)
++    f_m = float(fall1[moved0].float().mean()) if bool(moved0.any()) else 0.0
++    f_o = float(fall1[dfam & ~moved0].float().mean()) if bool((dfam & ~moved0).any()) else 0.0
++    print(f"terminated in the first second: edge starts {f_m:.3f} ({int(moved0.sum())}), other descent envs {f_o:.3f} ({int((dfam & ~moved0).sum())})", flush=True)
++    check("edge starts do not fall in the first second more often (<= others + 0.1)", f_m <= f_o + 0.1)
++    if getattr(env.slq, "p2acc", None) is not None:
++        ci = P2.COLS.index("bad_dsup")
++        nd = float(env.slq.p2acc[:, ci].sum()); ng = float(env.slq.p2acc[:, P2.COLS.index("graded")].sum())
++        print(f"P2 grades: graded {ng:.0f}, bad for dsup {nd:.0f}", flush=True)
++    rec = getattr(env.slq, "sd_rec", None)
++    if rec:
++        X = torch.cat(rec).numpy()
++        out = os.environ.get("ACP_SD_DUMP")
++        if out:
++            import numpy as np
++            np.save(out, X)
++        print("| family | where | moved start | landings | toe past nose | share < 0.75 | ov p50 cm |\n|---|---|---|---|---|---|---|")
++        for fi in sorted(set(X[:, 2].astype(int).tolist())):
++            for tp in (1, 0):
++                for mv in (1, 0):
++                    m = (X[:, 2] == fi) & (X[:, 6] == tp) & (X[:, 7] == 1) & (X[:, 8] == mv)
++                    if m.sum():
++                        print("| %s | %s | %d | %d | %d | %d | %.1f |" % (fams[fi], "top" if tp else "tread", mv, m.sum(), (X[m, 3] > 0).sum(),
++                              (X[m, 4] < 0.75).sum(), 100 * float(sorted(X[m, 3])[int(m.sum()) // 2])), flush=True)
++    stepped = dfam & (zmin < z0 - 0.12)
++    stayed = dfam & (zmin >= z0 - 0.05)
++    print("| descent envs | n | sd_over / s | sd_share / s | sd_stall / s | all new terms / s |\n|---|---|---|---|---|---|")
++    for nm, m in (("stepped down (pelvis >= 12 cm lower)", stepped), ("stayed on the top (< 5 cm lower)", stayed)):
++        k = max(int(m.sum()), 1)
++        o = float(acc["sd_over"][m].sum()) * SD.W_OVER / k / T; s_ = float(acc["sd_share"][m].sum()) * SD.W_SHARE / k / T
++        st = float(acc["sd_stall"][m].sum()) * SD.W_STALL * DT / k / T
++        print("| %s | %d | %.2f | %.2f | %.2f | %.2f |" % (nm, int(m.sum()), o, s_, st, o + s_ + st), flush=True)
++    print("ALL PASS" if not fails else f"FAILED {len(fails)}: {fails}", flush=True)
++    sys.exit(1 if fails else 0)
++
++
++if __name__ == "__main__":
++    main()
+diff -ruN -x __pycache__ -x cfg -x route_seen.py -x route_seen_cache_test.py a/acp/slab19.py b/acp/slab19.py
+--- a/acp/slab19.py	2026-12-07 09:21:51.000000000 -0800
++++ b/acp/slab19.py	2026-12-07 14:26:29.135918373 -0800
+@@ -32,6 +32,8 @@
+ import os
+ 
+ import torch
++from acp import stair_align as _SA   # noqa: E402  slab19SA (ACP_STAIR_OVER; off = no effect)
++from acp import stair_descent as _SD   # noqa: E402  slab19SD (ACP_SD_SUP; off = no effect)
+ 
+ from acp import phase2 as P2      # slab19P2 (ACP_P2): label grades, cleanup distance, fade (acp/phase2.py)
+ 
+@@ -309,11 +311,16 @@
+     if E_ON:
+         t["slab_nose"] = -W_NOSE
+         t["slab_faceline"] = -W_FACELINE
++    if _SA.OVER_ON:                                                       # slab19SA: landing overhang on closed-riser flights
++        t["slab_over"] = -_SA.OVER_W
++        t["dbg_over_n"] = 0.0; t["dbg_over_gt2"] = 0.0; t["dbg_over_cm"] = 0.0
++    t.update(_SD.slab_terms())                                            # slab19SD: descent landing support (empty when off)
+     return t
+ 
+ 
+ EVENT_TERMS = ("slab_face", "slab_sup", "slab_tdv", "slab_restep", "slab_giant", "slab_gatefail") + \
+-    (("slab_landsup", "slab_dfar", "slab_zlift", "slab_away") if D_ON else ()) + (("slab_nose", "slab_faceline") if E_ON else ())
++    (("slab_landsup", "slab_dfar", "slab_zlift", "slab_away") if D_ON else ()) + (("slab_nose", "slab_faceline") if E_ON else ()) + \
++    (("slab_over",) if _SA.OVER_ON else ()) + (_SD.SUP_TERMS if _SD.SUP else ())
+ 
+ 
+ class SlabQ:
+@@ -869,6 +876,41 @@
+                 if bool(has.any()):
+                     b = (past[has] * 100 + 10.5).floor().long().clamp(0, NNP - 1) + NP_OFF
+                     acc.index_put_((fg[e_][has], b), torch.ones_like(past[has]), accumulate=True)
++        if _SA.OVER_ON and getattr(self.env, "sa", None) is not None:      # ---- slab19SA: landing overhang on closed-riser flights
++            if getattr(self, "o_fam", None) is None:
++                self.o_fam = torch.tensor([f in _SA.OVER_FAMS for f in list(self.env.data.goal_families)] or [False], device=dev)
++            if getattr(self, "o_lat", None) is None:
++                self.o_lat = torch.full((self.N, 2), -1.0, device=dev)
++            self.o_lat[gi] = torch.where(cnt == 1, torch.full_like(self.o_lat[gi], -1.0), self.o_lat[gi])
++            jo = (cnt == 2) & self.o_fam[fgc][:, None]                     # the 2nd contact step: a rolling foot leaves the tread before 5
++            if bool(jo.any()):
++                e_, f_ = jo.nonzero(as_tuple=True); ge = gi[e_]
++                ov, okj = self.env.sa.overhang(P9[ge, f_], R9[ge, f_], clip[ge])
++                self.o_lat[ge, f_] = torch.where(okj, ov, torch.full_like(ov, -1.0))
++                cst = _SA.over_cost(ov) * okj.float()
++                out["slab_over"].index_add_(0, ge, cst)
++                out["dbg_over_n"].index_add_(0, ge, okj.float())
++                out["dbg_over_gt2"].index_add_(0, ge, (okj & (ov > _SA.OVER0)).float())
++                out["dbg_over_cm"].index_add_(0, ge, torch.where(okj, 100 * ov.clamp(min=0.0), torch.zeros_like(ov)))
++        if _SD.SUP and getattr(self.env, "sa", None) is not None:          # ---- slab19SD: descent landing support (acp/stair_descent.py)
++            if getattr(self, "sd_bad", None) is None:
++                self.sd_bad = torch.zeros(self.N, 2, dtype=torch.bool, device=dev)
++            self.sd_bad[gi] = torch.where(cnt == 1, torch.zeros_like(self.sd_bad[gi]), self.sd_bad[gi])
++            jd = (cnt == _SD.LAG) & self.env.sd_dn[gi][:, None]
++            if bool(jd.any()):
++                e_, f_ = jd.nonzero(as_tuple=True); ge = gi[e_]
++                ov, sh, okj, _top, _k, dep = _SD.judge(self.env.sa, P9[ge, f_], R9[ge, f_], clip[ge])
++                okf = okj.float(); co = _SD.over_cost(ov, dep)
++                out["sd_over"].index_add_(0, ge, co * okf)
++                out["sd_share"].index_add_(0, ge, _SD.share_cost(sh) * okf)
++                out["dbg_sd_n"].index_add_(0, ge, okf)
++                out["dbg_sd_over_cm"].index_add_(0, ge, 100 * ov.clamp(min=0.0) * okf)
++                out["dbg_sd_gt0"].index_add_(0, ge, (okj & (ov > 0)).float())
++                out["dbg_sd_lt75"].index_add_(0, ge, (okj & (sh < _SD.SH_HI)).float())
++                self.sd_bad[ge, f_] = okj & ((co >= _SD.LABEL_C) | (sh < _SD.SH_HI))
++                if _SD.DEBUG:                                              # smoke diagnostics only (ACP_SD_DEBUG=1)
++                    self.sd_rec = getattr(self, "sd_rec", []) + [torch.stack((ge.float(), f_.float(), fgc[e_].float(), ov, sh, dep, _top.float(),
++                                                                             okj.float(), self.env.sd_moved[ge].float()), -1)]
+         if P2.ON:                                                          # ---- slab19P2: grade every settled landing (planner labels)
+             self._p2_grade(cnt, gi, fgc, P9, R9, clip)
+         # ---- far step-down landings (zones._descent stash: settled descent landings, heel gap to the riser behind)
+@@ -914,6 +956,13 @@
+             past, has = nose_past(P9[ge, f_], R9[ge, f_], clip[ge], self.height_fn)
+             why[:, 1] = opn & has & (past > P2.NOSE_TOL)
+         why[:, 2] = self.p2_dnh[ge, f_] < P2.HEEL_TOL
++        if _SA.OVER_ON and getattr(self.env, "sa", None) is not None:      # slab19SA: overhanging landing on a closed-riser flight
++            if getattr(self, "o_fam", None) is None:
++                self.o_fam = torch.tensor([f in _SA.OVER_FAMS for f in list(self.env.data.goal_families)] or [False], device=dev)
++            ol_ = self.o_lat[ge, f_] if getattr(self, "o_lat", None) is not None else torch.full((k,), -1.0, device=dev)
++            why[:, P2.REASONS.index("over")] = self.o_fam[fm] & (ol_ > _SA.OVER0)   # judged at this landing's 2nd contact step
++        if _SD.LABEL and getattr(self, "sd_bad", None) is not None:        # slab19SD: a descent landing without the margin (2nd contact step)
++            why[:, P2.REASONS.index("dsup")] = self.sd_bad[ge, f_]
+         why[:, 3] = self.p2_sw[ge, f_]
+         bad = why.any(-1)
+         self.p2_ev[ge, f_] = torch.where(bad, 1, 2).to(torch.int8)
+diff -ruN -x __pycache__ -x cfg -x route_seen.py -x route_seen_cache_test.py a/acp/stair_align.py b/acp/stair_align.py
+--- a/acp/stair_align.py	2026-12-07 09:22:02.000000000 -0800
++++ b/acp/stair_align.py	2026-12-07 15:38:06.064863092 -0800
+@@ -64,6 +64,19 @@
+ # level within 3 cm over +-0.15 m sideways and with nothing > 10 cm higher 0.20-0.25 m to either side, tile walls / rails included). Angled starts: the paper's reset yaw
+ # U(+-0.4 rad) (Table S2, on in every stage-3 run) already turns every goal spawn by up to 23 deg.
+ SIDE_P = float(os.environ.get("ACP_STAIR_ALIGN_SIDE_P", "0.0"))
++# landing overhang on closed-riser flights (slab19SA, user 2026-12-07 "Hold, add the fix": phase 2's garage descents land with the toe
++# ~20 cm over the next lower edge and roll off; P2 36,750 46 roll-offs in 20 / 20 episodes, D 36,000 0). ACP_STAIR_OVER=1: once per
++# landing (its 2nd contact step: a foot that rolls off leaves the tread before slab19's 5-step settle; probe_over.py) on OVER_FAMS, the foot's sole (real foot: heel rear -0.085, toe front +0.150 m in
++# the ankle frame, +-0.065 across) along the flight's up axis: the tread = the one under its uphill end (last nose <= that end - 1 cm,
++# with the end at the tread's top within 3 cm); overhang = that tread's lower edge (nose) - the sole's downhill end; cost
++# clamp((overhang - OVER0) / (OVER1 - OVER0), 0, 1) x OVER_W per landing (toe over the lower edge going down, heel over it going up).
++# The same test drops the landing from the planner labels (phase2 reason "over", ACP_P2_LABEL).
++OVER_ON = ON and os.environ.get("ACP_STAIR_OVER", "0") == "1"
++OVER_W = float(os.environ.get("ACP_STAIR_OVER_W", "40.0"))
++OVER0, OVER1 = float(os.environ.get("ACP_STAIR_OVER0", "0.02")), float(os.environ.get("ACP_STAIR_OVER1", "0.08"))
++OVER_FAMS = [x for x in os.environ.get("ACP_STAIR_OVER_FAMS", "garage_up,garage_down,slab19_stairs,slab19_stairs_down").split(",") if x]
++SOLE_X, SOLE_Y, SOLE_Z_ = (-0.085, 0.150), 0.065, -0.073
++MAXN = 12
+ SIDE_LO, SIDE_HI = 0.5, 0.8
+ NF = 3
+ TERMS = ("stair_yaw", "stair_lat")
+@@ -72,6 +85,10 @@
+ R_LO, R_HI, R_GAP, R_MIN = 0.10, 0.32, 0.8, 3
+ 
+ 
++def over_cost(ov):
++    return ((ov - OVER0) / (OVER1 - OVER0)).clamp(0.0, 1.0)
++
++
+ def weights():
+     w = dict(stair_yaw=-W_YAW, stair_lat=-W_LAT)
+     w.update({k: 0.0 for k in DBG})
+@@ -206,9 +223,10 @@
+         lc = 0.5 * (lo + hi)
+         c = O + lc * f["n"]
+         S = [float(s) for s in f["S"]]
++        o_ = np.argsort(S)
+         out.append(dict(u=[float(u[0]), float(u[1])], c=[float(c[0]), float(c[1])], s0=min(S), s1=max(S), hw=float(0.5 * (hi - lo)),
+                         n=len(run), rise=float(np.mean([abs(r["dz"]) for r in run])), ang_sd=round(f["ang_sd"], 2),
+-                        npts=f["npts"], noses=[round(s, 3) for s in S]))
++                        npts=f["npts"], noses=[round(S[i], 3) for i in o_], tops=[round(run[i]["z_hi"], 3) for i in o_]))
+     return out
+ 
+ 
+@@ -334,6 +352,7 @@
+         self.u = torch.zeros(C, NF, 2, device=dev); self.c = torch.zeros(C, NF, 2, device=dev)
+         self.s0 = torch.zeros(C, NF, device=dev); self.s1 = torch.zeros(C, NF, device=dev); self.hw = torch.ones(C, NF, device=dev)
+         self.sk = torch.full((C,), -1, dtype=torch.long, device=dev); self.sroom = torch.zeros(C, 2, device=dev)
++        self.nos = torch.full((C, NF, MAXN), 1e9, device=dev); self.tops = torch.zeros(C, NF, MAXN, device=dev)
+         pre = f"s{si}/"
+         nt = nf = 0
+         for c, nm in enumerate(names):
+@@ -347,6 +366,9 @@
+                 self.on[c, k] = True; nf += 1
+                 self.u[c, k] = torch.tensor(f["u"], device=dev); self.c[c, k] = torch.tensor(f["c"], device=dev)
+                 self.s0[c, k], self.s1[c, k], self.hw[c, k] = f["s0"], f["s1"], f["hw"]
++                nn_ = min(len(f.get("noses", [])), MAXN)
++                if nn_ and "tops" in f:
++                    self.nos[c, k, :nn_] = torch.tensor(f["noses"][:nn_], device=dev); self.tops[c, k, :nn_] = torch.tensor(f["tops"][:nn_], device=dev)
+                 if "side" in f:
+                     self.sk[c] = k; self.sroom[c] = torch.tensor(f["side"], device=dev)
+         miss = sum(1 for v in tab.values() if not v)
+@@ -358,6 +380,31 @@
+         self.zone = torch.zeros(N, dtype=torch.bool, device=dev)
+         self.e = torch.zeros_like(self.zone, dtype=torch.float32); self.lat = torch.zeros_like(self.e); self.band = torch.zeros_like(self.e)
+ 
++    def overhang(self, P, R, clip):
++        """P (n, 3) ankle origins, R (n, 3, 3), clip (n,) -> (overhang m (n,), judged (n,) bool) of a foot standing on a flight's tread."""
++        import torch
++        dev = P.device
++        cx = torch.tensor([SOLE_X[0], SOLE_X[0], SOLE_X[1], SOLE_X[1]], device=dev)
++        cy = torch.tensor([-SOLE_Y, SOLE_Y, -SOLE_Y, SOLE_Y], device=dev)
++        loc = torch.stack((cx, cy, torch.full_like(cx, SOLE_Z_)), -1)                   # (4, 3)
++        W_ = P[:, None, :] + torch.einsum("nij,kj->nki", R, loc)                         # (n, 4, 3)
++        on, u, c, hw = self.on[clip], self.u[clip], self.c[clip], self.hw[clip]       # (n, NF, ...)
++        d = W_[:, None, :, :2] - c[:, :, None, :]                                        # (n, NF, 4, 2)
++        s = (d * u[:, :, None, :]).sum(-1)
++        l = d[..., 1] * u[:, :, None, 0] - d[..., 0] * u[:, :, None, 1]
++        inl = on & (l.abs().amax(-1) <= hw + 0.05)
++        smax, imax = s.max(-1); smin = s.min(-1).values                                 # (n, NF)
++        zup = W_[..., 2].gather(1, imax)                                                  # uphill end's height (n, NF)
++        nos, tops = self.nos[clip], self.tops[clip]                                       # (n, NF, MAXN)
++        below = nos <= (smax - 0.01)[..., None]
++        j = (below.long().cumsum(-1) * below).argmax(-1, keepdim=True)                    # last nose below the uphill end
++        has = below.any(-1)
++        nj = nos.gather(-1, j).squeeze(-1); tj = tops.gather(-1, j).squeeze(-1)
++        ok = inl & has & ((zup - tj).abs() <= 0.03)
++        ov = torch.where(ok, nj - smin, torch.full_like(smin, -1.0))
++        k = ov.argmax(-1, keepdim=True)
++        return ov.gather(1, k).squeeze(1), ok.any(-1)
++
+     def side_shift(self, p, clip, gsel, gen):
+         """reset: move a share SIDE_P of the goal spawns of clips with side room sideways (p (n, 3) in place, clip (n,), gsel (n,))."""
+         import torch
+diff -ruN -x __pycache__ -x cfg -x route_seen.py -x route_seen_cache_test.py a/acp/stair_align_test.py b/acp/stair_align_test.py
+--- a/acp/stair_align_test.py	2026-12-07 09:22:02.000000000 -0800
++++ b/acp/stair_align_test.py	2026-12-07 12:51:07.860238367 -0800
+@@ -110,6 +110,36 @@
+     if fam in ("garage_up", "garage_down", "nist_stairs", "slab19_stairs", "slab19_stairs_down"):
+         chk("side starts possible on most %s tiles" % fam, len(v) > 0 and ok_ >= 0.5 * len(v))
+ 
++# ---- landing overhang (ACP_STAIR_OVER) on the garage flight: foot on tread j, toe over its lower edge (down) / heel over it (up)
++t_g, f_g = flt["garage_up"]
++chk("garage flight has noses + tops", len(f_g.get("noses", [])) == 9 and len(f_g.get("tops", [])) == 9)
++
++
++def foot(j, over, down=True, on_top=True):
++    u = torch.tensor(f_g["u"]); n = torch.tensor([-u[1], u[0]]); c = torch.tensor(f_g["c"])
++    nose, top = f_g["noses"][j], f_g["tops"][j]
++    smin = nose - over
++    s_ank = smin + (SA.SOLE_X[1] if down else -SA.SOLE_X[0])        # down: toe front downhill; up: heel rear downhill
++    xy = c + s_ank * u
++    z = (top if on_top else top - 0.18) - SA.SOLE_Z_
++    hd = math.atan2(-float(u[1]), -float(u[0])) if down else math.atan2(float(u[1]), float(u[0]))
++    R = torch.tensor([[math.cos(hd), -math.sin(hd), 0.0], [math.sin(hd), math.cos(hd), 0.0], [0.0, 0.0, 1.0]])
++    ov, ok_ = st.overhang(torch.tensor([[float(xy[0]), float(xy[1]), z]]), R[None], torch.tensor([0]))
++    return float(ov[0]), bool(ok_[0])
++
++
++for name, args, exp_ov, exp_ok in [("down, toe 10 cm over tread 5's lower edge", (5, 0.10), 0.10, True),
++                                   ("down, toe 20 cm over (P2 36,750's landings)", (5, 0.20), 0.20, True),
++                                   ("down, toe 3 cm behind the edge (clean)", (5, -0.03), -0.03, True),
++                                   ("up, heel 4 cm over tread 3's lower edge", (3, 0.04, False), 0.04, True),
++                                   ("up, heel 2 cm behind the edge (clean)", (3, -0.02, False), -0.02, True)]:
++    ov, ok_ = foot(*args)
++    chk("overhang: " + name, ok_ == exp_ok and abs(ov - exp_ov) < 0.012, "ov %.3f judged %s cost %.2f" % (ov, ok_, float(SA.over_cost(torch.tensor(ov)))))
++ov, ok_ = foot(5, 0.10, True, on_top=False)
++chk("overhang: foot not at the tread's top -> not judged", not ok_)
++chk("over cost 0 at 2 cm, 0.5 at 5 cm, 1 at 8 cm", abs(float(SA.over_cost(torch.tensor(0.02)))) < 1e-6 and abs(float(SA.over_cost(torch.tensor(0.05))) - 0.5) < 1e-6
++    and abs(float(SA.over_cost(torch.tensor(0.08))) - 1.0) < 1e-6)
++
+ # ---- pad stair nudges (pad_routes ACP_STAIR_PULSE)
+ os.environ.update(ACP_PAD_ROUTES="1", ACP_PAD_STYLE="1", ACP_STAIR_PULSE="1", ACP_PAD_SHARE="1.0", ACP_STAIR_PULSE_P="1.0")
+ import importlib  # noqa: E402
+diff -ruN -x __pycache__ -x cfg -x route_seen.py -x route_seen_cache_test.py a/acp/stair_descent.py b/acp/stair_descent.py
+--- a/acp/stair_descent.py	1969-12-31 16:00:00.000000000 -0800
++++ b/acp/stair_descent.py	2026-12-07 15:38:06.064709414 -0800
+@@ -0,0 +1,227 @@
++"""Stair descents (slab19SD, 2026-12-07; user-approved after the real garage descents: X25 / X27 in docs/FINDINGS.md). Ours, not the
++paper's. Everything behind flags; unset = no tensor, no term, no G key, no random draw (flags-off hash identical to the base tree).
++Needs ACP_STAIR_ALIGN=1 (the flight tables of acp/stair_align.py: axis u pointing up, centre c, half width hw, nose positions along u
++and the tread top behind each nose).
++
++Real robot (run_20261207_230049): the stance foot landed with its heel at the nosing, rolled 21-23 deg onto its outer edge and slid off
++the tread nose (both ankles unloaded ~0.25 s); before that it stalled 7-8 s at the top of every descent with the stick forward. In sim the
++depth student puts descent feet on the nose 2-4x as often as teacher maps (garage down: < 75 % sole support on 8-15 % of landings vs
++3.5 %); the sim never slides or stalls. Two costs and one reset change:
++
++1. ACP_SD_SUP=1  support on descents, once per landing (its 2nd contact step: a foot that rolls off leaves the tread before slab19's
++   5-step settle; probe_over.py), goal envs whose route intent points DOWN a flight (intent(): stair_align's gate - walk command, not at a
++   station, no big turn pulse - intent within 25 deg of the axis, zone 1.5 m behind the top nose), every ACP_STAIR_ALIGN family with a flight:
++     tread    the one under the sole's uphill end (last nose <= that end - 1 cm whose tread top is within 3 cm of that end) = the
++              ACP_STAIR_OVER rule (plus: on 24 cm open-riser treads the heel may reach under the next nosing); a foot on the top landing is judged against the top edge.
++     overhang ov = that tread's lower edge (nose) - the sole's downhill end (m; > 0: the toe sticks out over the edge).
++     share    the sole's share on the tread: 25 x 3 sole grid points (heel rear -0.085 .. toe front +0.150 m, +-0.065 m) at or
++              behind the nose.
++     sd_over  clamp((ov + MARGIN) / RAMP, 0, 1) x W_OVER per landing on roomy treads (depth >= 23.5 cm foot + 2 MARGIN: garage
++              28-32 cm, top landings); free with the toe >= MARGIN behind the nose. Block / NIST 24-28 cm treads: share term only.
++     sd_share clamp((SH_HI - share) / (SH_HI - SH_LO), 0, 1) x W_SHARE per landing (SH_HI 0.75, SH_LO 0.50).
++   ACP_SD_LABEL=1 (default with SUP; needs ACP_P2=1): a landing with over cost >= LABEL_C or share < SH_HI is dropped from the planner
++   labels (phase2 reason "dsup"), so the planner learns its descent targets from landings that kept the margin.
++2. ACP_SD_STALL=1  time at a descent edge with a forward goal and no step down, per control step: both feet on the top tread of the
++   flight the intent descends (sole bottom not below the top level - 4 cm: standing or lifted, uphill ends behind the top nose), the leading sole's downhill
++   end within EDGE_M (1 m: the whole top approach, so stopping short of the edge is no escape) of the top nose, intent down (as 1). A timer t counts these steps (DT each), decays at DECAY x DT on other steps
++   (so stepping back and returning does not reset it), and is zeroed when a foot stands on a lower tread or at a reset. Cost
++   clamp((t - T0) / (T1 - T0), 0, 1) x W_STALL per second. Standing and stepping in place at the edge both count.
++3. ACP_SD_EDGE_P=p  edge starts: at a goal reset of a descent family (EDGE_FAMS) whose spawn stands on a flight's top landing facing
++   down it (heading within 35 deg of -u, the sole's front 0-1.2 m behind the top nose), a share p moves the spawn along the axis to a
++   toe distance U(0, min(0.9, now)) (toward the edge only: the floor walked is the floor the route walks anyway); not past a first
++   waypoint that lies on the top landing. Pad episodes keep their start stop (ACP_PAD_START_STOP), so some stand at the edge first.
++"""
++from __future__ import annotations
++
++import math
++import os
++
++_e = lambda k, d: float(os.environ.get(k, "") or d)   # noqa: E731
++SUP = os.environ.get("ACP_SD_SUP", "0") == "1"
++STALL = os.environ.get("ACP_SD_STALL", "0") == "1"
++EDGE_P = _e("ACP_SD_EDGE_P", 0.0)
++ON = SUP or STALL or EDGE_P > 0
++LABEL = SUP and os.environ.get("ACP_SD_LABEL", "1") == "1"
++DEBUG = os.environ.get("ACP_SD_DEBUG", "0") == "1"           # smoke only: slab19 keeps every judged landing (sd_rec)
++W_OVER, W_SHARE = _e("ACP_SD_W_OVER", 30.0), _e("ACP_SD_W_SHARE", 30.0)
++MARGIN, RAMP = _e("ACP_SD_MARGIN", 0.03), _e("ACP_SD_RAMP", 0.08)
++SH_HI, SH_LO = _e("ACP_SD_SH_HI", 0.75), _e("ACP_SD_SH_LO", 0.50)
++LABEL_C = _e("ACP_SD_LABEL_C", 0.5)                   # label rule: over cost >= LABEL_C or share < SH_HI
++FOOT_L = 0.235                                          # m: heel rear -0.085 .. toe front +0.150
++LAG = int(_e("ACP_SD_LAG", 2))                         # contact step of the judgement (slab19 ls_cnt: 1 = touchdown, 2 = the next)
++W_STALL = _e("ACP_SD_W_STALL", 20.0)
++T0, T1 = _e("ACP_SD_T0", 3.5), _e("ACP_SD_T1", 5.5)
++EDGE_M = _e("ACP_SD_EDGE_M", 1.00)
++DECAY = _e("ACP_SD_DECAY", 0.25)
++ZONE_SD, ZONE_LO, G_TURN = 1.5, 1.0, math.radians(25.0)   # m behind the top nose, m past the bottom nose; intent cone (= stair_align)
++EDGE_FAMS = [x for x in os.environ.get("ACP_SD_EDGE_FAMS", "garage_down,slab19_stairs_down,nist_stairs,nist_curved").split(",") if x]
++EDGE_LO, EDGE_HI, EDGE_SEEN = 0.0, 0.9, 1.2
++TOE_OFF = 0.13                                          # pelvis -> toe front at the spawn pose (tools/build_slab19.py)
++SOLE_X, SOLE_Y, SOLE_Z = (-0.085, 0.150), 0.065, -0.073
++NGX = 25                                                # sole grid rows heel -> toe (~1 cm): share resolution
++LEVEL_TOL, TOP_TOL, DOWN_TOL = 0.03, 0.04, 0.05
++DT = 0.02
++SUP_TERMS = ("sd_over", "sd_share")
++SUP_DBG = ("dbg_sd_n", "dbg_sd_over_cm", "dbg_sd_gt0", "dbg_sd_lt75")
++STALL_DBG = ("dbg_sd_edge", "dbg_sd_stall_t")
++
++
++def check():
++    if ON and os.environ.get("ACP_STAIR_ALIGN", "0") != "1":
++        raise SystemExit("ACP_SD_* needs ACP_STAIR_ALIGN=1 (flight tables, acp/stair_align.py)")
++    if LABEL and os.environ.get("ACP_P2", "0") != "1":
++        raise SystemExit("ACP_SD_LABEL=1 needs ACP_P2=1 (planner label grades, acp/phase2.py); set ACP_SD_LABEL=0")
++
++
++def slab_terms():
++    """landing terms for acp/slab19.terms() (event terms: W per landing; slab19 adds them to EVENT_TERMS)."""
++    t = {}
++    if SUP:
++        t.update(sd_over=-W_OVER, sd_share=-W_SHARE)
++        t.update({k: 0.0 for k in SUP_DBG})
++    return t
++
++
++def weights():
++    """per-second terms for env.G."""
++    w = {}
++    if STALL:
++        w["sd_stall"] = -W_STALL
++        w.update({k: 0.0 for k in STALL_DBG})
++    return w
++
++
++def roomy(depth):
++    """treads that can hold the margin on both sides of a centred 23.5 cm foot: depth >= FOOT_L + 2 MARGIN (garage 28-32 cm, the top
++    landing (depth 9)); the 24-28 cm block and 24 cm NIST treads cannot (the teacher's clean landings sit at the nose there: replay
++    p50 +0.3 cm on NIST), so only the share term judges them."""
++    return depth >= FOOT_L + 2 * MARGIN - 1e-6
++
++
++def over_cost(ov, depth=None):
++    c = ((ov + MARGIN) / RAMP).clamp(0.0, 1.0)
++    return c if depth is None else c * roomy(depth).float()
++
++
++def share_cost(sh):
++    return ((SH_HI - sh) / (SH_HI - SH_LO)).clamp(0.0, 1.0)
++
++
++_GRID = {}
++
++
++def sole_grid(dev):
++    import torch
++    k = str(dev)
++    if k not in _GRID:
++        xs = torch.linspace(SOLE_X[0], SOLE_X[1], NGX, device=dev); ys = torch.linspace(-SOLE_Y, SOLE_Y, 3, device=dev)
++        X, Y = torch.meshgrid(xs, ys, indexing="ij")
++        _GRID[k] = torch.stack((X.flatten(), Y.flatten(), torch.full((3 * NGX,), SOLE_Z, device=dev)), -1)   # (3 NGX, 3)
++    return _GRID[k]
++
++
++def judge(sa, P, R, clip):
++    """sa = stair_align.StairAlign; P (n, 3) ankle origins, R (n, 3, 3), clip (n,).
++    -> ov (n,) m, share (n,), judged (n,) bool, top (n,) bool (judged against the flight's top edge), k (n,) flight, tread depth (n,)."""
++    import torch
++    W_ = P[:, None, :] + torch.einsum("nij,kj->nki", R, sole_grid(P.device))              # (n, 21, 3)
++    on, u, c, hw = sa.on[clip], sa.u[clip], sa.c[clip], sa.hw[clip]                      # (n, NF, ...)
++    d = W_[:, None, :, :2] - c[:, :, None, :]                                             # (n, NF, 21, 2)
++    s = (d * u[:, :, None, :]).sum(-1)
++    l = d[..., 1] * u[:, :, None, 0] - d[..., 0] * u[:, :, None, 1]
++    inl = on & (l.abs().amax(-1) <= hw + 0.05)
++    smax, imax = s.max(-1); smin = s.min(-1).values                                       # (n, NF)
++    zup = W_[..., 2][:, None, :].expand(-1, s.shape[1], -1).gather(-1, imax.unsqueeze(-1)).squeeze(-1)
++    nos, tops = sa.nos[clip], sa.tops[clip]                                               # (n, NF, MAXN), 1e9 = unused
++    cand = (nos <= (smax - 0.01)[..., None]) & ((zup[..., None] - tops).abs() <= LEVEL_TOL)   # noses below the uphill end, its tread level
++    j = (cand.long().cumsum(-1) * cand).argmax(-1, keepdim=True)                         # the last one (open risers: the heel may reach
++    has = cand.any(-1)                                                                    # under the next tread's nosing on 24 cm treads)
++    nj = nos.gather(-1, j).squeeze(-1)
++    nx = nos.gather(-1, (j + 1).clamp(max=nos.shape[-1] - 1)).squeeze(-1)
++    dep = torch.where((j.squeeze(-1) + 1 < nos.shape[-1]) & (nx < 1e8), nx - nj, torch.full_like(nj, 9.0))   # tread depth (top landing: 9)
++    ok = inl & has
++    ov = torch.where(ok, nj - smin, torch.full_like(smin, -9.0))
++    sh = torch.where(ok, (s >= nj[..., None]).float().mean(-1), torch.ones_like(smin))   # on the tread: uphill of its lower edge
++    nvalid = (nos < 1e8).long().sum(-1)
++    top = j.squeeze(-1) == (nvalid - 1)
++    k = ov.argmax(-1, keepdim=True)
++    g = lambda x: x.gather(1, k).squeeze(1)                                               # noqa: E731
++    return g(ov), g(sh), ok.any(-1), g(top & ok), k.squeeze(1), g(dep)
++
++
++def intent(sa, cid, pxy, ivec, gate):
++    """descent intent per env: (dn (N,) bool, k (N,) flight). As stair_align.step's gated zone (walk command, not at a station, intent
++    within G_TURN of the flight axis) but pointing DOWN the flight and with the zone reaching ZONE_SD (1.5 m) behind the top nose along
++    the axis (stair_align's 1 m on the pelvis missed robots frozen with the toe 0.6-0.9 m from the edge: stair-start routes, 2026-12-07)."""
++    import torch
++    on, u, c = sa.on[cid], sa.u[cid], sa.c[cid]
++    d = pxy[:, None, :] - c
++    s = (d * u).sum(-1)
++    l = d[..., 1] * u[..., 0] - d[..., 0] * u[..., 1]
++    inz = on & (s >= sa.s0[cid] - ZONE_LO) & (s <= sa.s1[cid] + ZONE_SD) & (l.abs() <= sa.hw[cid] + 0.5)
++    k = torch.where(inz, -l.abs(), torch.full_like(l, -1e9)).argmax(-1, keepdim=True)
++    uk = u.gather(1, k.unsqueeze(-1).expand(-1, 1, 2)).squeeze(1)
++    cosd = -(uk * ivec).sum(-1) / ivec.norm(dim=-1).clamp(min=1e-6)                     # 1 = intent straight down the flight
++    dn = inz.any(-1) & gate & (cosd >= math.cos(G_TURN))
++    return dn, k.squeeze(-1)
++
++
++class Stall:
++    """per-env timer at the top edge of a descent (ACP_SD_STALL)."""
++
++    def __init__(self, N, dev):
++        import torch
++        self.t = torch.zeros(N, device=dev)
++
++    def reset(self, ids):
++        self.t[ids] = 0.0
++
++    def step(self, sa, cid, P, R, pxy, dn, k):
++        """sa StairAlign, cid (N,), P (N, 2, 3) ankle origins, R (N, 2, 3, 3), pxy (N, 2) pelvis, dn (N,) bool (gated zone, intent
++        down the flight k (N,)). Returns {term: (N,)}."""
++        import torch
++        N = len(cid)
++        W_ = P[:, :, None, :] + torch.einsum("nfij,kj->nfki", R, sole_grid(P.device))       # (N, 2, 21, 3)
++        kk = k.clamp(min=0)
++        u = sa.u[cid, kk]; c = sa.c[cid, kk]                                                  # (N, 2)
++        nos, tops = sa.nos[cid, kk], sa.tops[cid, kk]                                         # (N, MAXN)
++        nv = (nos < 1e8).long().sum(-1)
++        i1 = (nv - 1).clamp(min=0).unsqueeze(-1)
++        s1 = nos.gather(-1, i1).squeeze(-1); z1 = tops.gather(-1, i1).squeeze(-1)             # top nose, top level
++        s = ((W_[..., :2] - c[:, None, None, :]) * u[:, None, None, :]).sum(-1)               # (N, 2, 21)
++        zb = W_[..., 2].min(-1).values                                                        # (N, 2) sole bottom
++        on_top = (zb >= z1[:, None] - TOP_TOL) & (s.max(-1).values > s1[:, None])            # standing on or lifted over the top
++        lead = (s.min(-1).values - s1[:, None]).min(-1).values                               # leading sole end behind the top nose
++        below = (zb < z1[:, None] - DOWN_TOL) & (s.max(-1).values <= s1[:, None] + 0.02)     # a foot on a lower tread
++        valid = dn & (nv > 0) & sa.on[cid, kk]
++        edge = valid & on_top.all(-1) & (lead <= EDGE_M)
++        down = valid & below.any(-1)
++        t = torch.where(edge, self.t + DT, (self.t - DECAY * DT).clamp(min=0.0))
++        self.t = torch.where(down, torch.zeros_like(t), t)
++        cst = ((self.t - T0) / (T1 - T0)).clamp(0.0, 1.0) * edge.float()
++        return dict(sd_stall=cst, dbg_sd_edge=edge.float(), dbg_sd_stall_t=self.t * edge.float())
++
++
++def edge_shift(sa, p, R, clip, sel, gen, wp0):
++    """reset (ACP_SD_EDGE_P): p (n, 3) spawn in place, R (n, 3, 3), clip (n,), sel (n,) bool (goal envs of EDGE_FAMS), gen, wp0 (n, 2)
++    the route's first waypoint. Returns (p, moved (n,) bool, toe distance after (n,))."""
++    import torch
++    n = len(clip)
++    r = torch.rand(n, 2, device=p.device, generator=gen)
++    k = sa.sk[clip].clamp(min=0)
++    on = sa.on[clip, k] & (sa.sk[clip] >= 0)
++    u = sa.u[clip, k]; c = sa.c[clip, k]; s1 = sa.s1[clip, k]
++    h = R[:, :2, 0]; h = h / h.norm(dim=-1, keepdim=True).clamp(min=1e-6)
++    cosd = -(h * u).sum(-1)                                                                   # 1 = facing straight down the flight
++    sinl = (1.0 - cosd ** 2).clamp(min=0.0).sqrt()
++    s_toe = ((p[:, :2] + TOE_OFF * h - c) * u).sum(-1) - SOLE_Y * sinl                       # the sole's front corner, along u
++    d0 = s_toe - s1
++    s_wp = ((wp0 - c) * u).sum(-1)
++    do = sel & on & (cosd >= math.cos(math.radians(35.0))) & (d0 >= -0.02) & (d0 <= EDGE_SEEN) & (r[:, 0] < EDGE_P)
++    dn = EDGE_LO + r[:, 1] * (torch.minimum(d0, torch.full_like(d0, EDGE_HI)) - EDGE_LO).clamp(min=0.0)
++    shift = (d0 - dn).clamp(min=0.0)
++    s_p = ((p[:, :2] - c) * u).sum(-1)
++    wp_top = s_wp > s1                                                                        # first waypoint on the top landing
++    do = do & ~(wp_top & (s_p - shift < s_wp + 0.25))
++    p[:, :2] -= torch.where(do.unsqueeze(-1), shift.unsqueeze(-1) * u, torch.zeros_like(p[:, :2]))
++    return p, do, torch.where(do, dn, d0)
+diff -ruN -x __pycache__ -x cfg -x route_seen.py -x route_seen_cache_test.py a/acp/stair_descent_test.py b/acp/stair_descent_test.py
+--- a/acp/stair_descent_test.py	1969-12-31 16:00:00.000000000 -0800
++++ b/acp/stair_descent_test.py	2026-12-07 15:38:13.249680419 -0800
+@@ -0,0 +1,190 @@
++"""slab19SD unit test (CPU): descent landing support (judge / costs), the edge-stall timer and the edge starts on real training tiles
++(the data cfg's goal file + scan raster: a garage_down, a slab19_stairs_down and a nist_stairs down tile).
++    ACP_STAIR_ALIGN=1 ACP_SD_SUP=1 ACP_SD_STALL=1 ACP_SD_EDGE_P=1.0 python -m acp.stair_descent_test DATA_CFG.json  -> STAIR_DESCENT_TEST_OK"""
++import json
++import math
++import sys
++import types
++
++import torch
++
++from acp import stair_align as SA
++from acp import stair_descent as SD
++
++cfg = json.load(open(sys.argv[1]))
++gt = json.load(open(cfg["goal_tiles"]["file"]))
++h0 = SA.Scan(cfg["hmap"])
++ok = True
++
++
++def chk(name, cond, msg=""):
++    global ok
++    print(("PASS " if cond else "FAIL ") + name + (" " + msg if msg else ""))
++    ok = ok and bool(cond)
++
++
++chk("flags on", SD.SUP and SD.STALL and SD.EDGE_P > 0 and SA.ON)
++pick = {}
++for fam, sub in (("garage_down", "_rev"), ("slab19_stairs_down", ""), ("nist_stairs", "_down_")):
++    for t in gt["tiles"]:
++        if t["family"] == fam and sub in t["name"] and "_cv" not in t["name"]:
++            fl = SA.tile_flights(h0, t, (gt.get("tile_walls") or {}).get((t.get("info") or {}).get("tile_id")))
++            if len(fl) == 1:
++                u_, c_ = fl[0]["u"], fl[0]["c"]
++                d0 = (t["spawn"][0] - c_[0]) * u_[0] + (t["spawn"][1] - c_[1]) * u_[1] - SD.TOE_OFF - fl[0]["s1"]
++                if 0.0 <= d0 <= 1.2:                                 # a spawn on the top landing (descent tiles)
++                    pick[fam] = (t, fl[0]); break
++chk("tiles with one flight", len(pick) == 3, str({k: v[0]["name"] for k, v in pick.items()}))
++tiles = [pick[f][0] for f in ("garage_down", "slab19_stairs_down", "nist_stairs")]
++cfg2 = dict(cfg); cfg2["_goal_tiles"] = dict(gt, tiles=tiles); cfg2["sets"] = [0, 0]
++env = types.SimpleNamespace(data=types.SimpleNamespace(cfg=cfg2), motion=types.SimpleNamespace(names=["s1/" + t["name"] for t in tiles]))
++st = SA.StairAlign(env, 1, "cpu")
++CID = dict(garage_down=0, slab19_stairs_down=1, nist_stairs=2)
++
++
++def Rz(hd):
++    return torch.tensor([[math.cos(hd), -math.sin(hd), 0.0], [math.sin(hd), math.cos(hd), 0.0], [0.0, 0.0, 1.0]])
++
++
++def foot(fam, j, over, yaw_deg=0.0, dz=0.0, lat=0.0):
++    """ankle pose of a foot facing down the flight on tread j (nose j = its lower edge), the toe's downhill end `over` m past nose j."""
++    t, f = pick[fam]
++    u = torch.tensor(f["u"]); nv = torch.tensor([-u[1], u[0]]); c = torch.tensor(f["c"])
++    nose, top = f["noses"][j], f["tops"][j]
++    hd = math.atan2(-float(u[1]), -float(u[0])) + math.radians(yaw_deg)
++    R = Rz(hd)
++    # downhill end of the sole (front corner on the downhill side): solve s of the ankle so that min_s(sole) = nose - over
++    g = SD.sole_grid("cpu")
++    W0 = torch.einsum("ij,kj->ki", R, g)
++    smin0 = float((W0[:, :2] * u).sum(-1).min())
++    s_ank = nose - over - smin0
++    xy = c + s_ank * u + lat * nv
++    return torch.tensor([[float(xy[0]), float(xy[1]), top - SD.SOLE_Z + dz]]), R[None]
++
++
++def J(fam, *a, **k):
++    P, R = foot(fam, *a, **k)
++    ov, sh, okj, top, kk, dep = SD.judge(st, P, R, torch.tensor([CID[fam]]))
++    return float(ov[0]), float(sh[0]), bool(okj[0]), bool(top[0]), float(dep[0])
++
++
++# ---- 1. landing support
++g_n = len(pick["garage_down"][1]["noses"])
++for fam in ("garage_down", "slab19_stairs_down", "nist_stairs"):
++    f = pick[fam][1]
++    print("   %s: %d noses, tread depths %s" % (fam, len(f["noses"]), [round(b - a, 3) for a, b in zip(f["noses"][:-1], f["noses"][1:])]))
++for name, fam, args, kw, e_ov, e_sh, e_ok in [
++        ("garage, toe 6 cm behind the nose (clean)", "garage_down", (4, -0.06), {}, -0.06, 1.0, True),
++        ("garage, toe 1 cm behind", "garage_down", (4, -0.01), {}, -0.01, 1.0, True),
++        ("garage, toe 4 cm over", "garage_down", (4, 0.04), {}, 0.04, 0.83, True),
++        ("garage, toe 8 cm over", "garage_down", (4, 0.08), {}, 0.08, 0.66, True),
++        ("garage, toe 14 cm over (heel near the nose: the real slip)", "garage_down", (4, 0.14), {}, 0.14, 0.40, True),
++        ("block stairs, toe 5 cm over", "slab19_stairs_down", (1, 0.05), {}, 0.05, 0.79, True),
++        ("NIST, toe 2 cm behind", "nist_stairs", (2, -0.02), {}, -0.02, 1.0, True),
++        ("garage, toe 3 cm behind, yawed 20 deg (corner)", "garage_down", (4, -0.03), dict(yaw_deg=20.0), -0.03, 1.0, True),
++        ("garage, foot 9 cm below the tread top (no tread at its level): not judged", "garage_down", (4, 0.05), dict(dz=-0.09), None, None, False),
++        ("garage, off the flight sideways: not judged", "garage_down", (4, 0.05), dict(lat=1.5), None, None, False)]:
++    ov, sh, okj, top, dep = J(fam, *args, **kw)
++    good = okj == e_ok and (not e_ok or (abs(ov - e_ov) < 0.012 and abs(sh - e_sh) < 0.045))
++    co = float(SD.over_cost(torch.tensor(ov), torch.tensor(dep))) if okj else 0.0
++    cs = float(SD.share_cost(torch.tensor(sh))) if okj else 0.0
++    chk("judge: " + name, good, "ov %.3f share %.2f judged %s top %s depth %.3f roomy %s -> over %.2f share %.2f" % (
++        ov, sh, okj, top, dep, bool(SD.roomy(torch.tensor(dep))), co, cs))
++ov, sh, okj, top, dep = J("garage_down", g_n - 1, -0.05)
++chk("judge: foot on the top landing, toe 5 cm behind the top edge -> judged on the top edge", okj and top and abs(ov + 0.05) < 0.012)
++chk("over cost: 0 at -MARGIN, 0.5 at -MARGIN + RAMP / 2, 1 at RAMP - MARGIN",
++    abs(float(SD.over_cost(torch.tensor(-SD.MARGIN)))) < 1e-6 and abs(float(SD.over_cost(torch.tensor(-SD.MARGIN + SD.RAMP / 2))) - 0.5) < 1e-6
++    and abs(float(SD.over_cost(torch.tensor(SD.RAMP - SD.MARGIN))) - 1.0) < 1e-6)
++chk("roomy treads: garage 30 / 32 cm and the top landing yes, 28 cm block and 24 cm NIST no",
++    bool(SD.roomy(torch.tensor([0.30, 0.32, 9.0])).all()) and not bool(SD.roomy(torch.tensor([0.28, 0.24])).any()))
++chk("share cost: 0 at 0.75, 0.5 at 0.625, 1 at 0.5", abs(float(SD.share_cost(torch.tensor(0.75)))) < 1e-6 and
++    abs(float(SD.share_cost(torch.tensor(0.625))) - 0.5) < 1e-6 and abs(float(SD.share_cost(torch.tensor(0.5))) - 1.0) < 1e-6)
++
++# ---- 2. edge stall (garage top edge, flight 0, intent down)
++f = pick["garage_down"][1]
++it = g_n - 1
++
++
++def feet_at(lead, step_dz=(0.0, 0.0), back=0.10, down_foot=None):
++    """two feet on the top landing facing down, the leading toe `lead` m behind the top nose (left), the other `back` m further back."""
++    P1, R1 = foot("garage_down", it, -lead, lat=0.1)
++    P2_, R2 = foot("garage_down", it, -(lead + back), lat=-0.1)
++    P1 = P1.clone(); P2_ = P2_.clone()
++    P1[0, 2] += step_dz[0]; P2_[0, 2] += step_dz[1]
++    if down_foot is not None:
++        P1, R1 = foot("garage_down", it - 1, -0.08, lat=0.1)
++    return torch.stack((P1[0], P2_[0]))[None], torch.stack((R1[0], R2[0]))[None]
++
++
++stl = SD.Stall(1, "cpu")
++cid = torch.tensor([0]); k0 = torch.tensor([0]); pxy = torch.zeros(1, 2)
++T = lambda: float(stl.t[0])  # noqa: E731
++
++
++def run(n, lead, dn=True, **kw):
++    cs = []
++    for i in range(n):
++        dz = kw.get("dz_fn", lambda i: (0.0, 0.0))(i)
++        P, R = feet_at(lead, step_dz=dz, down_foot=kw.get("down_foot"))
++        o = stl.step(st, cid, P, R, pxy, torch.tensor([dn]), k0)
++        cs.append(float(o["sd_stall"][0]))
++    return cs
++
++
++cs = run(int(SD.T0 / SD.DT) - 1, 0.10)
++chk("stall: standing at the edge, no cost before T0", max(cs) == 0.0, "t %.2f s" % T())
++cs = run(int((SD.T1 - SD.T0) / SD.DT) + 5, 0.10)
++chk("stall: the cost ramps to 1 by T1", 0.0 <= cs[0] < 0.1 and cs[-1] == 1.0, "first %.3f last %.3f t %.2f" % (cs[0], cs[-1], T()))
++stl.reset(torch.tensor([0]))
++cs = run(int(SD.T1 / SD.DT) + 5, 0.15, dz_fn=lambda i: (0.06, 0.0) if (i // 20) % 2 else (0.0, 0.06))
++chk("stall: stepping in place at the edge counts (one sole in the air in turn)", cs[-1] == 1.0, "t %.2f s" % T())
++t_ = T(); run(1, 0.10, down_foot=True)
++chk("stall: a foot on the next lower tread zeroes the timer", T() == 0.0, "before %.2f" % t_)
++stl.reset(torch.tensor([0])); run(100, 0.10); t_ = T(); run(100, 0.10, dn=False)
++chk("stall: no descent intent (stop / turn / station) decays the timer at DECAY", abs(T() - (t_ - 100 * SD.DT * SD.DECAY)) < 1e-4,
++    "%.2f -> %.2f" % (t_, T()))
++stl.reset(torch.tensor([0])); cs = run(300, SD.EDGE_M + 0.15)
++chk("stall: standing further back than EDGE_M is not at the edge", max(cs) == 0.0 and T() == 0.0)
++stl.reset(torch.tensor([0])); run(100, 0.1); t1 = T(); run(100, SD.EDGE_M + 0.15); run(100, 0.1)
++chk("stall: stepping back and returning does not reset the timer", T() > t1, "%.2f -> %.2f" % (t1, T()))
++
++# ---- 2b. descent intent zone (garage flight 0)
++uu = torch.tensor(f["u"]); cc = torch.tensor(f["c"]); s1g = f["noses"][-1]
++def I(back, ivec_sign=-1.0, gate=True):
++    pxy = (cc + (s1g + back) * uu)[None]
++    dn, kk = SD.intent(st, torch.tensor([0]), pxy, ivec_sign * uu[None], torch.tensor([gate]))
++    return bool(dn[0])
++chk("intent: pelvis 1.2 m behind the top nose, intent down -> descent", I(1.2))
++chk("intent: on the flight, intent down -> descent", I(-1.0))
++chk("intent: intent up the flight -> no", not I(0.5, 1.0))
++chk("intent: gate off (station / stop / big pulse) -> no", not I(0.5, gate=False))
++chk("intent: 1.7 m behind the top nose -> no", not I(1.7))
++
++# ---- 3. edge starts on the three tiles (spawn yaw +-0.4 rad as stage 3)
++gen = torch.Generator().manual_seed(3)
++for fam in ("garage_down", "slab19_stairs_down", "nist_stairs"):
++    t, f = pick[fam]
++    n = 400
++    yaw = t["spawn"][3] + (torch.rand(n, generator=gen) * 2 - 1) * 0.4
++    R = torch.stack([Rz(float(a)) for a in yaw])
++    p = torch.tensor(t["spawn"][:3]).repeat(n, 1)
++    p0 = p.clone()
++    wp0 = torch.tensor(t["route"][0][:2]).repeat(n, 1)
++    p, mv, dnew = SD.edge_shift(st, p, R, torch.full((n,), CID[fam]), torch.ones(n, dtype=torch.bool), gen, wp0)
++    u = torch.tensor(f["u"])
++    dsh = ((p - p0)[:, :2] * u).sum(-1)
++    lat = ((p - p0)[:, :2] * torch.tensor([-u[1], u[0]])).sum(-1)
++    ok_ = (dsh[mv] <= 1e-6).all() and (lat.abs() < 1e-5).all() and (dnew[mv] >= -1e-6).all() and (dnew[mv] <= SD.EDGE_HI + 1e-6).all()
++    print("   %s: %s spawn toe %.2f m behind the top nose; moved %d / %d, toe after p10 / p50 / p90 %.2f / %.2f / %.2f m" % (
++        fam, t["name"], float(dnew[~mv].mean()) if (~mv).any() else float("nan"), int(mv.sum()), n,
++        *[float(dnew[mv].quantile(q)) if mv.any() else float("nan") for q in (0.1, 0.5, 0.9)]))
++    chk("edge starts: %s moved toward the edge along the axis only, toe in [0, 0.9] m" % fam, bool(mv.sum() > 0.5 * n) and bool(ok_))
++p = torch.tensor(pick["garage_down"][0]["spawn"][:3]).repeat(8, 1); p0 = p.clone()
++R = torch.stack([Rz(pick["garage_down"][0]["spawn"][3] + math.pi)] * 8)
++p, mv, _ = SD.edge_shift(st, p, R, torch.zeros(8, dtype=torch.long), torch.ones(8, dtype=torch.bool), gen, torch.zeros(8, 2))
++chk("edge starts: a spawn facing up the flight is not moved", not bool(mv.any()) and torch.equal(p, p0))
++p = torch.tensor(pick["garage_down"][0]["spawn"][:3]).repeat(8, 1); p0 = p.clone()
++R = torch.stack([Rz(pick["garage_down"][0]["spawn"][3])] * 8)
++p, mv, _ = SD.edge_shift(st, p, R, torch.zeros(8, dtype=torch.long), torch.zeros(8, dtype=torch.bool), gen, torch.zeros(8, 2))
++chk("edge starts: not selected (other family / route env) -> not moved", not bool(mv.any()) and torch.equal(p, p0))
++print("STAIR_DESCENT_TEST_OK" if ok else "STAIR_DESCENT_TEST_FAIL")

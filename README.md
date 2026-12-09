@@ -17,7 +17,7 @@ Success = the full apparatus route (22 waypoints: door, two 4x4s, ramps, wall, s
 
 | Approach | Terrain input | Our apparatus | NIST apparatus |
 |---|---|---|---|
-| **ACP** (adaptive contact planning) | simulator height scans | **198/200 (99%)** | 155/200 (77.5%) |
+| **ACP** (attention-based contact planner, He et al. 2026) | simulator height scans | **198/200 (99%)** | 155/200 (77.5%) |
 | **ACP on depth** (ACP + fine-map depth student) | chest depth camera only | **46/50 (92%)**, = ACP on the same seeds | - |
 | **Hiking in the Wild** (X2 port) | chest depth camera | not yet evaluated | - |
 | **SSR** | chest depth camera + GRU | not yet evaluated | - |
