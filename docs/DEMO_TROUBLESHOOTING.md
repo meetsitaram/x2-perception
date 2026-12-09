@@ -68,6 +68,7 @@ line says ~30 Hz; depth stalls 0 or a few; voice lines `tts ok`; the gamepad `Co
 | "Depth camera not found." repeatedly, or `depth.log` "did not come back" | cable out / camera not seen | plug the cable in fully; the publisher picks it up on its own within 0.3 s of the plug going in |
 | "Start refused. Checks failed. Look at the depth camera." | a topic not fresh at start (often the depth) | `robot_status.sh`: depth line; fix the camera; do the start gesture again |
 | Robot stops on its own while you drive, voice "Depth camera stalled." | depth older than 0.2 s: the node stops the walk (it keeps balancing) | let it recover (~0.5 s), drive on |
+| Robot steps short / too high, misjudges step edges, after a knock to the camera or a fall | the waist camera moved on its mount (the old mount drifted 6.5 deg) | record ~20 s standing still, run `models/acp_depth/kit_S/s6/calib/calib_waist.py`, start with `X2P_CAM_PITCH` / `X2P_CAM_ROLL` set to what it prints. Detail: `docs/findings/WAIST_CAMERA_MISALIGNMENT_20261208.md` |
 | "Safe hold." / robot limp after a tilt | the node's tilt guard or an e-stop | hold the robot; clear the e-stop (A+X gesture), start gesture |
 | "No answer from the control node." | `x2p_deploy` stopped | `robot_status.sh`; the start gesture starts it again; `ritual_fired.log` says why it stopped |
 | Robot must go back to the vendor's normal control | | robot held or on the gantry, then on PC2: `bash ~/x2-perception/deploy/acp/robot/x2perception_stop.sh --start-mc` |
@@ -84,6 +85,8 @@ Video is large (a few hundred MB per session); `blackbox/` alone is enough to fi
 
 ## 6. Known open items (2026-12-08 evening)
 
+- Gantry chain: a steady sideways pull of ~15 N or more fails most sim runs; keep the strap / rope slack and the trolley above the robot (`docs/findings/GANTRY_CHAIN_PULL_20261209.md`).
+- Waist camera offsets: the robot runs -2.0 / 0.0; the new mount measured 0.0 / -1.0 (`docs/findings/WAIST_CAMERA_MISALIGNMENT_20261208.md`).
 - D435 USB errors under hard stepping: cable + strain relief (and the printed clip `docs/hardware/usbc_plug_retainer/`).
 - The robot stalls going up a steep driveway ramp (not investigated).
 - Offline voice fallback: dropped; use a network with internet.
