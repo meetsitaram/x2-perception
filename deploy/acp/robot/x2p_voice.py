@@ -37,7 +37,7 @@ RITUAL = [
     (r"GATE FAILED", "Start refused. Checks failed. Look at the depth camera.", WARN),
     (r"GATE PASSED", "Checks passed.", INFO),
     (r"MC stopped", "Robot controller handed over.", INFO),
-    (r"LIVE: node started", "Started. Damp mode, then standing up.", INFO),
+    (r"LIVE: node started", "Started.", INFO),                 # the mode notes follow: damp, standing up, engaged
     (r"RE-START", "Restart. Standing up.", INFO),
     (r"DRY RUN: MC left running", "Dry run. Watching only.", INFO),
     (r"d435_pub exited", "Depth camera lost. Restarting it.", WARN),
@@ -64,6 +64,8 @@ LOGS = (("ritual_fired.log", RITUAL), ("depth.log", DEPTH), ("cam_record.log", R
 # two segment files)
 REPEAT_S = {"Depth camera not found.": 30.0, "Depth camera lost. Restarting it.": 20.0, "Recording saved.": 3.0}
 REPEAT_DEFAULT_S = 2.0
+SAY_S_PER_WORD, SAY_GAP_S = 0.45, 0.7     # robot TTS pace + pause between notes
+STALE_S = 8.0                              # an info note still queued after this long is dropped (start bursts); warnings are kept
 
 
 class Speaker:
@@ -89,7 +91,7 @@ class Speaker:
         with self.cv:
             if prio >= SAFETY:
                 self.q.clear()                      # an e-stop is said now, not after a queue of older notes
-            self.q.append((text, prio))
+            self.q.append((text, prio, now))
             self.cv.notify()
 
     def _run(self):
@@ -97,7 +99,10 @@ class Speaker:
             with self.cv:
                 while not self.q:
                     self.cv.wait()
-                text, prio = self.q.pop(0)
+                text, prio, t_in = self.q.pop(0)
+            if prio < WARN and time.monotonic() - t_in > STALE_S:
+                print("  dropped (stale): %s" % text, flush=True)
+                continue
             try:
                 self._play(text, prio)
             except Exception as e:                  # a speaker fault must never take the voice process down
@@ -121,7 +126,9 @@ class Speaker:
             f.add_done_callback(lambda f_, t=text: print("  tts %s: %s" % (
                 "ok" if f_.result() is not None and f_.result().tts_resp.is_success else "FAILED",
                 (f_.result().tts_resp.error_message if f_.result() is not None else f_.exception()) or t), flush=True))
-            time.sleep(0.12 * len(text.split()) + 0.4)   # roughly the time it takes to say it: notes do not talk over each other
+            # every note interrupts (see above), so wait until this one is said before sending the next. 2026-12-08 robot test:
+            # 0.12 s/word cut notes off ("a lot of voices overlap and replace the others"); the robot speaks ~0.4 s/word.
+            time.sleep(SAY_S_PER_WORD * len(text.split()) + SAY_GAP_S)
         elif self.backend == "gtts":
             d = os.path.expanduser("~/.cache/x2p_voice")
             os.makedirs(d, exist_ok=True)

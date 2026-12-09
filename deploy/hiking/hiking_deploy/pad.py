@@ -436,7 +436,8 @@ def mode_note(node_state, estop):
     """say the control node's mode changes (limp, standing, safe hold, ...). Not WALK and not WALK -> STAND: those follow the
     walking sticks / deadman, which the user left out ("other than the two sticks that make it walk")."""
     now = time.monotonic()
-    m = node_state.split()[0] if node_state and node_state[0].isupper() else None
+    # the node's line is "STATE|hint|cmd ...|pad ..." (2026-12-08 fix: split()[0] gave "DAMP|limp:" and no mode note ever fired)
+    m = node_state.replace("|", " ").split()[0] if node_state and node_state[0].isupper() else None
     if m is None or not m.isalpha() or not m.isupper():
         if _MODE["t_answer"] is not None and now - _MODE["t_answer"] > 3.0 and not _MODE["lost_said"]:
             say("No answer from the control node.", 8)
@@ -445,6 +446,11 @@ def mode_note(node_state, estop):
     _MODE["t_answer"], _MODE["lost_said"] = now, False
     prev, _MODE["prev"] = _MODE["prev"], m
     if m == prev or m == "WALK" or (m == "STAND" and prev == "WALK"):
+        return
+    if m == "STAND" and prev in ("ASSIST", "RAMP", "DAMP"):
+        # user 2026-12-08: "one more voice once the model is active - 'perceptive locomotion engaged'": the policy holds the
+        # robot on its own (assist ended)
+        say("Perceptive locomotion engaged.", 8)
         return
     say(MODE_TEXT.get(m, m.capitalize() + "."), 8 if m == "SAFE" else 6)
 
