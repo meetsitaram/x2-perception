@@ -52,7 +52,13 @@ def main():
             fd = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
             cmd = ["v4l2-ctl", "-d", a.dev, "--set-fmt-video=width=%d,height=%d,pixelformat=Z16 " % (W, H),
                    "--set-parm=%d" % a.fps, "--stream-mmap", "--stream-to=%s" % fifo]
-            proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            # v4l2-ctl prints ~41 bytes/s of progress ("<<<... 30.00 fps") to stderr. It used to go to a pipe nobody read:
+            # the 64 KiB pipe filled after 65536 / 41 = ~1600 s, v4l2-ctl blocked on the write and the depth stream stopped
+            # every ~26.7 min (2026-12-08: 1601 s between stalls, no USB error; over half of all past restarts). It now goes
+            # to a file, read only when an attempt fails; the file is replaced at every (re)open.
+            errf = os.path.join(tmp, "v4l2ctl_stderr.txt")
+            with open(errf, "wb") as ef:
+                proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=ef)
             t_try = time.monotonic()
             while proc.poll() is None and time.monotonic() - t_try < wait_first_s and not select.select([fd], [], [], 0.05)[0]:
                 pass
@@ -61,7 +67,7 @@ def main():
                 node.get_logger().info("%s %dx%d @ %d fps -> %s %dx%d (capture attempt %d%s, %.2f s)" % (
                     a.dev, W, H, a.fps, a.topic, W_OUT, H_OUT, attempt, why, time.monotonic() - t_try))
                 return proc, fd, attempt
-            err = (proc.stderr.read() or b"").decode(errors="replace").strip()[-200:] if proc.poll() is not None else \
+            err = open(errf, "rb").read()[-400:].decode(errors="replace").strip()[-200:] if proc.poll() is not None else \
                 "no frames in %.1f s" % wait_first_s
             node.get_logger().warning("capture attempt %d failed (%s); retrying in %.1f s" % (attempt, err, gap_s))
             stop(proc)
