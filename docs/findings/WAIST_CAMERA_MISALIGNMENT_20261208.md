@@ -29,6 +29,24 @@ indoors), so not all of that gain is the mount.
 - Tool: `models/acp_depth/kit_S/s6/calib/calib_waist.py` (one command, < 3 min on a CPU; prints the `--cam-pitch / --cam-roll`
   to use). Note: it has the desktop's repo and robot-model paths written in (`REPO`, `ROBOT` at the top); edit them on another PC.
 
+## Notes from the real-depth study before the calibration script (12-08, 10:58-11:45, `agentic/state/student.md`)
+
+User's baby steps outdoors with S4 + R3 38,000 on the old mount; code `models/acp_depth/kit_S/s6/realdepth/`, outputs
+`~/acp_local/student_S/realdepth/` (`legs_real_vs_sim.png`, `realdepth_verdict.png`).
+- The replays are exact: the planner on the logged inputs reproduces the logged targets (6e-08); the student ONNX on the
+  recorded depth + IMU / waist reproduces the logged maps (p50 0.3 cm). So the stack ran as designed; the input was off.
+- The real map ahead (0.4-0.8 m) had 38 % of its cells more than 4 cm above the floor (the sim student on flat ground:
+  0.7 %), and the floor rose 3.9 cm per m.
+- Real depth vs the flat-floor geometry at cam pitch -2: the top rows read 11 cm nearer (ratio 0.89); the fit is 1.00 at
+  +4 deg: a ~6 deg pitch / attitude discrepancy. Re-running the student at +4: tilt 0.3 cm/m, bumps ahead 19 %.
+- The planner's foot-target reach on the robot stayed 0.20 m (sim deploy 0.5 m) even with the corrected map: with the
+  robot's own short-step history the plan stays short (ahead band set to floor 0.30 m, bumps clipped 0.30 m, all floor
+  0.40 m). The camera angle explains the bumps, not all of the short steps.
+- The robot's legs: sim renders them as valid near depth (bottom third 49 % near, 0 % invalid), the real D435 gives
+  holes there (56 % invalid, 12 % near). In sim tests the holes did not change the walk (planner reach 0.40 m either way;
+  flat 15 s: same steps / s and distance).
+- These numbers led to the calibration fit (+4.5 / -1.5) at 11:45 and the user's rule to calibrate every new mount.
+
 ## Rule (user, 2026-12-08: "its better to have a calibration script on every new cam mount to align these discrepancies")
 
 After any camera-mount change, a knock to the camera or a hard fall: record ~20 s standing still (recording on), run
