@@ -3,6 +3,22 @@
 Deploy-time issue, with `D435_FREEZES_20261208.md`, `GAMEPAD_PAIRING_RESET_20261208.md` and `GANTRY_CHAIN_PULL_20261209.md`.
 Times Pacific.
 
+## Main impact (user, 2026-12-09: "that is the main impact, and those steps didn't match how they looked in sim")
+
+On the old, worn mount the robot took **short steps that did not look like the sim**:
+
+| | Planner foot-target reach (p50 / p90) | Foot fore-aft swing | Depth holes in the leg region |
+|---|---|---|---|
+| sim (deploy loop, same model) | 0.5 m | ~61 cm | 0 % |
+| robot, old mount (6.5 deg off), 12-08 morning outdoors, 38,000 | 0.2 / 0.3 m | 31.2 cm | 54-62 % |
+| robot, new sturdy mount (~2 deg off), 12-08 12:20 indoors, 37,500 | 0.3 / 0.5-0.6 m | 43.5 cm | 27-37 % |
+
+On the new mount the user saw "step matches sim". The wrong camera angle made the student report bumps on flat ground
+(38 % of the cells ahead vs 0.7 % in sim) and a rising floor, and the planner answered with short, careful steps. Caveat:
+the new-mount walk also changed the checkpoint and went indoors, and correcting the angle in a replay of the old-mount
+data removed the bumps but not all of the shortening (the robot's own short-step history feeds the planner and keeps the
+plan short), so the camera angle is the main but not the only cause.
+
 ## Verdict
 
 The depth student assumes the D435 sits at the trained pose on the waist (65 deg down) with the node's offsets
