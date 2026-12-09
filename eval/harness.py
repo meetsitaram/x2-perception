@@ -129,6 +129,51 @@ def load_adapter(name: str, checkpoint=None) -> Adapter:
     return a
 
 
+TETHER_SPEC = os.environ.get("EVAL_TETHER", "")
+
+class _Tether:
+    """Gantry chain model (user, 2026-12-09, at the NIST venue: "the gantry to which the robot connects to - is heavy chain and
+    possibly it could give us strong pull to the center"). EVAL_TETHER="k=50,cap=60,fz=30,yc=1.22,lag=0" : a force on the
+    harness point (torso_link, offset (-0.10, 0, 0.30) m in the torso frame: the upper back) = horizontal pull towards the
+    trolley, k N/m times the horizontal distance, capped at cap N, plus fz N straight down (the chain's weight the robot carries).
+    The trolley runs on a beam along x at y = yc (the course centre line) and follows the harness's x with a first-order lag
+    of lag s (0 = right above it in x). Off by default; never in normal scoring."""
+
+    def __init__(self, m, spec):
+        kv = dict(kv.split("=") for kv in spec.split(","))
+        self.k, self.cap, self.fz = float(kv.get("k", 50)), float(kv.get("cap", 60)), float(kv.get("fz", 30))
+        self.yc, self.lag = float(kv.get("yc", 1.22)), float(kv.get("lag", 0))
+        self.b = m.body("torso_link").id
+        self.off = np.array([-0.10, 0.0, 0.30])
+        self.xt, self.t_last = None, None
+        self.fh = []
+
+    def apply(self, m, d):
+        R = d.xmat[self.b].reshape(3, 3)
+        P = d.xpos[self.b] + R @ self.off
+        if self.xt is None or self.t_last is None or d.time < self.t_last:
+            self.xt = float(P[0])
+        elif self.lag > 0:
+            self.xt += (float(P[0]) - self.xt) * min(1.0, (d.time - self.t_last) / self.lag)
+        else:
+            self.xt = float(P[0])
+        self.t_last = d.time
+        h = np.array([self.xt - P[0], self.yc - P[1]])
+        F = self.k * h
+        n = float(np.linalg.norm(F))
+        if n > self.cap:
+            F *= self.cap / n
+            n = self.cap
+        f = np.array([F[0], F[1], -self.fz])
+        d.xfrc_applied[self.b, :3] = f
+        d.xfrc_applied[self.b, 3:] = np.cross(P - d.xipos[self.b], f)
+        self.fh.append(n)
+
+    def stats(self):
+        a = np.asarray(self.fh) if self.fh else np.zeros(1)
+        return "tether: horizontal pull mean %.1f N, p95 %.1f N, max %.1f N; %.0f N down" % (a.mean(), np.percentile(a, 95), a.max(), self.fz)
+
+
 class Trial:
     def __init__(self, x: X.X2, app: Apparatus | None, adapter: Adapter, nominal_mass, nominal_inertia):
         self.x, self.m, self.app, self.adapter = x, x.model, app, adapter
@@ -648,6 +693,10 @@ class Trial:
                     d.qvel[0] += vx
                     d.qvel[1] += vy
                 self._strike.apply(m, d)
+                if TETHER_SPEC:
+                    if getattr(self, "_tether", None) is None or d.time < 1e-9:
+                        self._tether = _Tether(m, TETHER_SPEC)
+                    self._tether.apply(m, d)
                 mujoco.mj_step(m, d)
                 trunk |= self._contacts()
             self._beams()
@@ -716,6 +765,9 @@ class Trial:
                 reason = "not a stand: end stand never held 1 s in %.0f s (%d corrections)" % (STALL, self.end_breaks)
             elif not stand_only and self.wps and self.done_t is None and d.time - self.last_progress > STALL + self.wps[self.wp]["hold_s"]:
                 reason = "stalled"
+        if TETHER_SPEC and getattr(self, "_tether", None) is not None:
+            print("seed %d %s | %s" % (seed, reason, self._tether.stats()), flush=True)
+            self._tether = None
         return self._result(seed, rand, reason)
 
     def _off_route(self, px, py):
