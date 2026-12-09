@@ -35,3 +35,5 @@ turns, report in ten lines, and keep a "HOW TO RESUME" block at the end of your 
 agent past about 200,000 tokens with a fresh one.
 
 **Never write node details in any file (2026-11-13):** no node address, login, cloud id or home path (`/home/<login>/...`) in state files, docs, scripts or reports - use `$HOME` or a placeholder; the real values live only in the git-ignored `agentic/config/nodes.local.json`. The secrets check runs before every commit.
+
+- **No blind long steps (user 2026-12-08 00:15 / 00:30 PT, after the realism gate ran 80+ min and the map build ~24 min with no output):** any step that can take > 10 min (gates, audits, map / cache builds, exports, evals, smokes) prints a progress line at least every minute (done / total, rate, ETA) and saves partial results so an abort resumes; caches are per item, not per whole file. Before every launch, write the sum of all blind steps and the real training-start time in the launch notes. A launch script must refuse a new long step that has no progress output. Open fixes: agentic/docs/USER_TODO.md.

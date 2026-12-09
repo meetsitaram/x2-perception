@@ -1,0 +1,42 @@
+PASS flags on
+PASS tiles with one flight {'garage_down': 'ext5_garage_stairs_real_size_rails_only_r4_rev', 'slab19_stairs_down': 'slab19D_st_down_L0_k0', 'nist_stairs': 'nist_stairs_down_L0_k3'}
+[stair_align] side starts: SIDE_P 0.0, 3 clips with room on a side; desired heading K 40 deg/m C0 0.05 DMAX 10 deg
+[stair_align] 3 clips with 3 flights; 0 tiles of ['slab19_stairs', 'slab19_stairs_down', 'garage_up', 'garage_down', 'nist_stairs', 'nist_curved'] without a flight; W_YAW 12.0 W_LAT 12.0 DB 4.0 FULL 15.0 deg CLEAR 0.3 head True
+   garage_down: 9 noses, tread depths [0.319, 0.279, 0.319, 0.319, 0.319, 0.28, 0.319, 0.319]
+   slab19_stairs_down: 3 noses, tread depths [0.24, 0.28]
+   nist_stairs: 5 noses, tread depths [0.24, 0.22, 0.239, 0.24]
+PASS judge: garage, toe 6 cm behind the nose (clean) ov -0.060 share 1.00 judged True top False depth 0.319 roomy True -> over 0.00 share 0.00
+PASS judge: garage, toe 1 cm behind ov -0.010 share 1.00 judged True top False depth 0.319 roomy True -> over 0.25 share 0.00
+PASS judge: garage, toe 4 cm over ov 0.040 share 0.80 judged True top False depth 0.319 roomy True -> over 0.88 share 0.00
+PASS judge: garage, toe 8 cm over ov 0.080 share 0.64 judged True top False depth 0.319 roomy True -> over 1.00 share 0.44
+PASS judge: garage, toe 14 cm over (heel near the nose: the real slip) ov 0.140 share 0.40 judged True top False depth 0.319 roomy True -> over 1.00 share 1.00
+PASS judge: block stairs, toe 5 cm over ov 0.050 share 0.76 judged True top False depth 0.280 roomy False -> over 0.00 share 0.00
+PASS judge: NIST, toe 2 cm behind ov -0.020 share 1.00 judged True top False depth 0.239 roomy False -> over 0.00 share 0.00
+PASS judge: garage, toe 3 cm behind, yawed 20 deg (corner) ov -0.030 share 1.00 judged True top False depth 0.319 roomy True -> over 0.00 share 0.00
+PASS judge: garage, foot 9 cm below the tread top (no tread at its level): not judged ov -9.000 share 1.00 judged False top False depth 0.319 roomy True -> over 0.00 share 0.00
+PASS judge: garage, off the flight sideways: not judged ov -9.000 share 1.00 judged False top False depth 0.319 roomy True -> over 0.00 share 0.00
+PASS judge: foot on the top landing, toe 5 cm behind the top edge -> judged on the top edge
+PASS over cost: 0 at -MARGIN, 0.5 at -MARGIN + RAMP / 2, 1 at RAMP - MARGIN
+PASS roomy treads: garage 30 / 32 cm and the top landing yes, 28 cm block and 24 cm NIST no
+PASS share cost: 0 at 0.75, 0.5 at 0.625, 1 at 0.5
+PASS stall: standing at the edge, no cost before T0 t 3.48 s
+PASS stall: the cost ramps to 1 by T1 first 0.000 last 1.000 t 5.58
+PASS stall: stepping in place at the edge counts (one sole in the air in turn) t 5.60 s
+PASS stall: a foot on the next lower tread zeroes the timer before 5.60
+PASS stall: no descent intent (stop / turn / station) decays the timer at DECAY 2.00 -> 1.50
+PASS stall: standing further back than EDGE_M is not at the edge
+PASS stall: stepping back and returning does not reset the timer 2.00 -> 3.50
+PASS intent: pelvis 1.2 m behind the top nose, intent down -> descent
+PASS intent: on the flight, intent down -> descent
+PASS intent: intent up the flight -> no
+PASS intent: gate off (station / stop / big pulse) -> no
+PASS intent: 1.7 m behind the top nose -> no
+   garage_down: ext5_garage_stairs_real_size_rails_only_r4_rev spawn toe nan m behind the top nose; moved 400 / 400, toe after p10 / p50 / p90 0.05 / 0.27 / 0.47 m
+PASS edge starts: garage_down moved toward the edge along the axis only, toe in [0, 0.9] m
+   slab19_stairs_down: slab19D_st_down_L0_k0 spawn toe nan m behind the top nose; moved 400 / 400, toe after p10 / p50 / p90 0.04 / 0.20 / 0.37 m
+PASS edge starts: slab19_stairs_down moved toward the edge along the axis only, toe in [0, 0.9] m
+   nist_stairs: nist_stairs_down_L0_k3 spawn toe nan m behind the top nose; moved 400 / 400, toe after p10 / p50 / p90 0.05 / 0.31 / 0.56 m
+PASS edge starts: nist_stairs moved toward the edge along the axis only, toe in [0, 0.9] m
+PASS edge starts: a spawn facing up the flight is not moved
+PASS edge starts: not selected (other family / route env) -> not moved
+STAIR_DESCENT_TEST_OK

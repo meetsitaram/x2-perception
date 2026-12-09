@@ -30,6 +30,7 @@ import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import x2 as X  # noqa: E402
 import strike_phys  # noqa: E402
+import notouch as NT  # noqa: E402
 from adapters.base import Adapter, Command, View  # noqa: E402
 from apparatus import Apparatus  # noqa: E402
 
@@ -135,6 +136,11 @@ class Trial:
         seen_gate(self.m, app)                          # refuses a course whose height scan is not what its physics stands on (2026-12-01)
         self.d = mujoco.MjData(self.m)
         self.view = View(x, self.d, app)
+        # no-touch boxes (docs/EVAL.md last section, 2026-12-07: any contact with the B1 end panel = failure): first touch time per body group
+        self._nt = set(NT.geoms(x, app)) if app is not None else set(); self._nt_hit = {}
+        self._rw = NT.rule_walls(x, app) if app is not None else set()
+        # any wall (user 2026-12-07: "we should not bump into any of the outer fence / walls"): first touch per body group, waypoints touched at
+        self._wall_hit, self._wall_wp = {}, set()
         self.pelvis = self.m.body("pelvis").id
         self.head = self.m.body("head_pitch_link").id   # head-level disturbance (user, 2026-11-26: farther above the floor, shows more)
         self._hv = np.zeros(6); self.quiet = []; self._qprobe = None
@@ -154,6 +160,7 @@ class Trial:
     # ---- set-up -----------------------------------------------------------------------------------------------------
     def reset(self, seed: int, protocol: dict):
         m, d, x = self.m, self.d, self.x
+        self._nt_hit = {}; self._wall_hit, self._wall_wp = {}, set()
         rng = np.random.default_rng(seed)
         r = {}
         r["dx"], r["dy"] = (float(v) for v in rng.uniform(-protocol["start_xy"], protocol["start_xy"], 2))
@@ -531,6 +538,12 @@ class Trial:
             if e1 == e2:                                    # robot against itself, or two things of the environment
                 continue
             env_geom, body = (c.geom1, b2) if e1 else (c.geom2, b1)
+            if (c.dist <= 0 and env_geom in self._rw
+                    and not (x.body_group[body] == "foot" and abs(float(c.frame[2])) > 0.7)):   # any wall touch, no force floor (2026-12-07);
+                # a sole on a wall box's top (the landing's deck frame) is support, not a touch
+                self._wall_hit.setdefault(x.body_group[body], round(float(d.time), 3)); self._wall_wp.add(int(getattr(self, 'wp', -1)))
+            if self._nt and env_geom in self._nt and c.dist <= 0 and x.body_group[body] not in self._nt_hit:   # any touch, no force floor
+                self._nt_hit[x.body_group[body]] = round(float(d.time), 3)
             mujoco.mj_contactForce(m, d, k, self._f6)
             fn = float(self._f6[0])
             fw = c.frame.reshape(3, 3).T @ self._f6[:3]       # the contact force in the world frame (on geom2)
@@ -802,6 +815,11 @@ class Trial:
         res["strict_clean"] = bool(res["strict_success"] and res["clean"])
         res["stopped_short"] = bool(not res["strict_success"] and self._stopped_short(reason))
         res["headline_success"] = bool(res["strict_success"] or res["stopped_short"])
+        res["wall_contact"] = dict(touched=dict(self._wall_hit), waypoints=sorted(self._wall_wp))   # any wall box (2026-12-07)
+        res["headline_success_nowall"] = bool(res["headline_success"] and not self._wall_hit)
+        if self._nt:                                    # no-touch rule (2026-12-07): success also needs no touch of those boxes
+            res["notouch"] = dict(boxes=NT.names(self.app), touched=dict(self._nt_hit))
+            res["headline_success_notouch"] = bool(res["headline_success"] and not self._nt_hit)
         if self.wps:
             res["end_dist_m"] = round(float(math.hypot(self.wps[-1]["x"] - d.qpos[0], self.wps[-1]["y"] - d.qpos[1])), 3)
         res["flags"] = self._flags(reason)
@@ -1082,7 +1100,7 @@ def solid_gate(m, app, record=None):
         app.slope_gate = dict(r, passed=bool(ok))
         if not ok:
             msg = ("eval course %s: %d of %d sloped walkable cells (%.1f %%) are more than 2 cm from the raster (max %.1f cm above): riser "
-                   "tops do not follow the slope. Use the fixed course (ours_v3 for ours_v2, ours_s for ours)" % (
+                   "tops do not follow the slope. Use the fixed course (ours_v4 = NIST r3 for the NIST apparatus, eval/nist_canonical.py; ours_s for ours)" % (
                        app.name, r["over"], r["cells"], 100 * r["share"], 100 * r["max_over"]))
             if mode == "strict":
                 raise SR.RealismError("sim realism refused: " + msg + ". Override (old-course comparisons only): COURSE_SLOPE_GATE=off")
@@ -1137,7 +1155,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--adapter", default="zero")
     ap.add_argument("--checkpoint", default=None)
-    ap.add_argument("--apparatus", default="ours", help="ours | nist | flat")
+    ap.add_argument("--apparatus", default="ours", help="ours | ours_v4 (the NIST apparatus = NIST r3, eval/nist_canonical.py; older NIST builds are refused) | flat")
     ap.add_argument("--trials", type=int, default=1)
     ap.add_argument("--seed0", type=int, default=SEED0)
     ap.add_argument("--protocol", choices=["randomised", "nominal"], default="randomised")
@@ -1202,7 +1220,7 @@ def main():
     if part.exists():
         os.remove(part)
     rgf = out / "regression.json"
-    meta = dict(regression=(json.load(open(rgf)) if rgf.exists() else "not run"), label=a.label, apparatus=a.apparatus, course_version=getattr(app, "course_version", None), slope_gate=getattr(app, "slope_gate", None),
+    meta = dict(regression=(json.load(open(rgf)) if rgf.exists() else "not run"), label=a.label, apparatus=a.apparatus, course_version=getattr(app, "course_version", None), nist_canonical=(__import__("nist_canonical").stamp() if a.apparatus == "ours_v4" else None), slope_gate=getattr(app, "slope_gate", None),
                 hold_latch=os.environ.get("ACP_HOLD_LATCH", "1"), route=(app.route["name"] if app else None), route_file=getattr(app, "route_file", None),
                 route_vary=os.environ.get("APP_VARY", "0") == "1", route_pad=(os.environ.get("APP_PAD", "0") == "1" and "seed %% %s == 0" % os.environ.get("APP_PAD_EVERY", "5")), simulator="MuJoCo %s (CPU), dt %.4f s%s" % (mujoco.__version__, X.SIM_DT, X.model_note()), policy_trained_on=getattr(adapter, "trained_model", None),
                 adapter=adapter.name, checkpoint=str(adapter.checkpoint), observes=adapter.observes, control_dt=adapter.control_dt,

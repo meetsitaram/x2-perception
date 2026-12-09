@@ -344,9 +344,9 @@ def check_varied(n, seed0=2000, name="ours"):
 if __name__ == "__main__":
     import math
     if "--vary" in sys.argv:
-        check_varied(int(sys.argv[sys.argv.index("--vary") + 1]), name=next((a for a in sys.argv[1:] if a in ("ours", "ours_v2", "ours_v3", "ours_s", "nist")), "ours"))
+        check_varied(int(sys.argv[sys.argv.index("--vary") + 1]), name=next((a for a in sys.argv[1:] if a in ("ours", "ours_v2", "ours_v3", "ours_s", "nist", "ours_v4")), "ours"))
         sys.exit(0)
-    names = [a for a in sys.argv[1:] if not a.startswith("--") and a in ("ours", "ours_v2", "ours_v3", "ours_s", "nist")] or ["ours", "nist"]
+    names = [a for a in sys.argv[1:] if not a.startswith("--") and a in ("ours", "ours_v2", "ours_v3", "ours_s", "nist", "ours_v4")] or ["ours", "ours_v4"]
     png = sys.argv[sys.argv.index("--png") + 1] if "--png" in sys.argv else None
     for name in names:
         app = Apparatus(name)

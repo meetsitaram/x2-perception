@@ -437,7 +437,7 @@ def scorer_panels(track):
 def build():
     tracks = []
     missing = []
-    for track, title in [("acp", "ACP (adaptive contact planning)"), ("ssr", "SSR"), ("hiking", "Hiking in the Wild (X2)")]:
+    for track, title in [("acp", "ACP (attention-based contact planner)"), ("ssr", "SSR"), ("hiking", "Hiking in the Wild (X2)")]:
         rows, used = load(track)
         keys = set()
         for r in rows.values():

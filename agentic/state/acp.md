@@ -3751,3 +3751,9 @@ Audit (run code lines after the patches) - what each "foot touched a face" signa
   reset) set the mean dbg_gait_stride / td (2.0 m median per iteration in gait2). Queued fix `$T/dev/metrics_v2/patch_stride_smax.py`
   with ACP_GAIT_SMAX=1.0 for the next run (this one changes the reward of the outlier envs, so it needs a LEDGER row when used). Read the
   stride from the median or p50, never the mean. Root-cause probe running on the desktop: `$HOME/acp_local_fs/stride_probe/probe.log`.
+
+### slab19SD_1gpu (stair-descent costs) HOW TO RESUME (2026-12-08 01:35 UTC)
+- Running: acp2 tmux slab19SD_train (runs/slab19SD_1gpu, from P2b ckpt_038750 to 40,500, 1 GPU 12,000 envs), slab19SD_export (pairs every 250 -> eval/pair_slab19SD_1gpu_<it>), slab19SD_chain (smoke after 32 rows: SMOKE_SD_OK / ALERT_SD in dev/slab19SD; chain.status). Node acp tmux sd_score (CPU: stair-start garage_down + nist_stairs for SD and P2w2 at 39,000 ... 40,500 -> dev/slab19SD/score/<run>_<it>/sd_ss.log; score.status).
+- Desktop: item-6 check = sd_sim_smoke with ckpt_038750 ($HOME/acp_local/slab19SD/smoke/smoke.log, unit slab19sd-smoke38750); the ckpt-34,500 smoke showed toe p50 +10-15 cm past the nose (that checkpoint predates the descent families).
+- Code / tables / scripts: models/acp/runs_code/slab19_1gpu/stair_descent/ (README is the module docstring of code/acp/stair_descent.py). LEDGER row 2026-12-08 01:29.
+- Still to do: step-down sim set (eval/out/slab19D/stepdown/tools/stepdown.py, teacher det/noisy) and NIST r3 fixed-50 for each pair vs P2w2's same-iteration pair (eval agent for NIST fixed-50).

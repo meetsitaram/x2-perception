@@ -1,0 +1,98 @@
+--- /home/stickbot/acp_local/slab19P2/code/acp/route_seen.py	2026-12-06 21:54:24.000000000 -0800
++++ models/acp/runs_code/slab19_1gpu/stair_align/route_seen_cache/route_seen.py	2026-12-07 17:16:37.919419119 -0800
+@@ -186,6 +186,76 @@
+     return flat, off, I0, J0, NX, NY
+ 
+ 
++# ---- cache (2026-12-07, coordinator: every launch rebuilt the 9,134 patches in ~24 min on each of 8 ranks while the GPUs idled).
++# ACP_ROUTE_SEEN_CACHE (default 1; 0 = off, build as before). Key = sha256 over everything build() reads: every tile's spawn, route and
++# box list (walls from Dataset.goal_walls included, i.e. wall_slots), the physics raster bytes + grid, fp16, SEEN_GROW, MARGIN,
++# OVERHEAD_Z and the source of this file and gear_sonic/supermimic/terrain.py (Terrain's slab test). File = beside the goal tiles:
++# <goal file>.routeseen_<key16>.pt, written to a temp name then os.replace (atomic). Rank 0 (env RANK, torchrun) builds on a miss; other
++# ranks wait for the file (CACHE_WAIT s) and load it, building themselves only if it never appears. A write failure (read-only directory)
++# only means no cache.
++import os as _os
++CACHE = _os.environ.get("ACP_ROUTE_SEEN_CACHE", "1") == "1"
++CACHE_WAIT = float(_os.environ.get("ACP_ROUTE_SEEN_CACHE_WAIT", "5400"))
++
++
++def cache_key(tiles, raster_phys, grid, fp16, seen_grow):
++    import hashlib
++    import json
++    h = hashlib.sha256()
++    h.update(json.dumps([[list(map(float, sp)), [list(map(float, w)) for w in rt], bx] for sp, rt, bx in tiles],
++                        sort_keys=True, default=float).encode())
++    g = np.ascontiguousarray(np.asarray(raster_phys["grid"].cpu() if torch.is_tensor(raster_phys["grid"]) else raster_phys["grid"]))
++    h.update(str((g.shape, str(g.dtype), [float(x) for x in grid], fp16, float(seen_grow), MARGIN, OVERHEAD_Z)).encode())
++    h.update(g.tobytes())
++    here = _os.path.dirname(_os.path.abspath(__file__))
++    for f in (_os.path.join(here, "route_seen.py"), _os.path.join(here, "..", "gear_sonic", "supermimic", "terrain.py")):
++        h.update(open(f, "rb").read())
++    return h.hexdigest()
++
++
++def cache_path(cfg, tiles, raster_phys, grid, fp16, seen_grow):
++    g = (cfg.get("goal_tiles") or {}).get("file")
++    if not g:
++        return None
++    return g + ".routeseen_" + cache_key(tiles, raster_phys, grid, fp16, seen_grow)[:16] + ".pt"
++
++
++def _build_cpu(tiles, phys, grid, device, fp16, seen_grow):
++    so = []
++    flat, off, i0, j0, nx, ny = build(tiles, phys, grid, device, fp16=fp16, seen_grow=seen_grow, seen_out=so)
++    return flat, off, i0, j0, nx, ny, (so[0] if so else None)
++
++
++def load_or_build(path, make):
++    import time
++    rank = int(_os.environ.get("RANK", "0") or 0)
++
++    def _load():
++        d = torch.load(path, map_location="cpu", weights_only=False)
++        print(f"[data] route_seen cache hit: {_os.path.basename(path)}", flush=True)
++        return d["flat"], d["off"], d["i0"], d["j0"], d["nx"], d["ny"], d["flat_seen"]
++    if _os.path.exists(path):
++        return _load()
++    if rank != 0:
++        t0 = time.time()
++        while time.time() - t0 < CACHE_WAIT:
++            if _os.path.exists(path):
++                return _load()
++            time.sleep(10)
++        print(f"[data] route_seen cache: waited {CACHE_WAIT:.0f} s for rank 0, building here", flush=True)
++        return make()
++    out = make()
++    flat, off, i0, j0, nx, ny, fs = out
++    try:
++        tmp = f"{path}.tmp{_os.getpid()}"
++        torch.save(dict(flat=flat.cpu(), off=off, i0=i0, j0=j0, nx=nx, ny=ny, flat_seen=fs.cpu() if fs is not None else None), tmp)
++        _os.replace(tmp, path)
++        print(f"[data] route_seen cache written: {_os.path.basename(path)}", flush=True)
++    except OSError as e:
++        print(f"[data] route_seen cache not written ({e}); continuing without", flush=True)
++    return out
++
++
+ def for_dataset(ds, cfg, raster_phys):
+     """Dataset hook (cfg "route_seen_maps"): one patch per goal tile from its slotted walls (ds.goal_walls) and its boxes (the clip's
+     Terrain props); props_as_walls clips -> their route's patch. Sets ds.terrain's patches; returns a short summary dict."""
+@@ -211,8 +281,16 @@
+         clip_of_patch.append(c)
+     from gear_sonic.supermimic.terrain import SEEN_GROW
+     so = []
+-    flat, off, i0, j0, nx, ny = build(tiles, raster_phys["grid"], grid, ds.device, fp16=bool(cfg.get("route_seen_fp16", False)),
+-                                      seen_grow=SEEN_GROW, seen_out=so)
++    fp16 = bool(cfg.get("route_seen_fp16", False))
++    cpath = cache_path(cfg, tiles, raster_phys, grid, fp16, SEEN_GROW) if CACHE else None
++    got = load_or_build(cpath, lambda: _build_cpu(tiles, raster_phys["grid"], grid, ds.device, fp16, SEEN_GROW)) if cpath else None
++    if got is not None:
++        flat, off, i0, j0, nx, ny, fs = got
++        flat = flat.to(ds.device)
++        if fs is not None:
++            so.append(fs.to(ds.device))
++    else:
++        flat, off, i0, j0, nx, ny = build(tiles, raster_phys["grid"], grid, ds.device, fp16=fp16, seen_grow=SEEN_GROW, seen_out=so)
+     patch_of = torch.full((len(m.names),), -1, dtype=torch.long)
+     for p, c in enumerate(clip_of_patch):
+         patch_of[c] = p

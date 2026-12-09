@@ -1,0 +1,658 @@
+[
+ {
+  "run": "eval/out/nist_v4_app_20261206/T32_fixed",
+  "trials_on_stairs": 48,
+  "tread_landings": 308,
+  "past": 24,
+  "past_share": 0.0779,
+  "past_ci": [
+   0.0529,
+   0.1133
+  ],
+  "within2": 79,
+  "trials_with_past": 17,
+  "per_level": {
+   "0": {
+    "n": 709,
+    "past": 4,
+    "within2": 10,
+    "p90_cm": -8.0
+   },
+   "1": {
+    "n": 114,
+    "past": 9,
+    "within2": 18,
+    "p90_cm": -0.7
+   },
+   "2": {
+    "n": 83,
+    "past": 8,
+    "within2": 32,
+    "p90_cm": -0.0
+   },
+   "3": {
+    "n": 58,
+    "past": 1,
+    "within2": 13,
+    "p90_cm": -1.2
+   },
+   "4": {
+    "n": 53,
+    "past": 6,
+    "within2": 16,
+    "p90_cm": 0.2
+   }
+  },
+  "examples": [
+   {
+    "level": 1,
+    "toe_minus_nose": 0.0347,
+    "foot": 0,
+    "t": 102.2,
+    "seed": 2000
+   },
+   {
+    "level": 1,
+    "toe_minus_nose": 0.003,
+    "foot": 0,
+    "t": 109.24,
+    "seed": 2000
+   },
+   {
+    "level": 1,
+    "toe_minus_nose": 0.0042,
+    "foot": 0,
+    "t": 109.56,
+    "seed": 2000
+   },
+   {
+    "level": 0,
+    "toe_minus_nose": 0.0143,
+    "foot": 0,
+    "t": 116.68,
+    "seed": 2000
+   },
+   {
+    "level": 1,
+    "toe_minus_nose": 0.0196,
+    "foot": 1,
+    "t": 100.42,
+    "seed": 2000
+   }
+  ]
+ },
+ {
+  "run": "eval/out/nist_v4_app_20261206/T32_vary",
+  "trials_on_stairs": 49,
+  "tread_landings": 229,
+  "past": 22,
+  "past_share": 0.0961,
+  "past_ci": [
+   0.0643,
+   0.1412
+  ],
+  "within2": 66,
+  "trials_with_past": 19,
+  "per_level": {
+   "0": {
+    "n": 783,
+    "past": 2,
+    "within2": 6,
+    "p90_cm": -8.4
+   },
+   "1": {
+    "n": 64,
+    "past": 2,
+    "within2": 3,
+    "p90_cm": -3.5
+   },
+   "2": {
+    "n": 56,
+    "past": 15,
+    "within2": 41,
+    "p90_cm": 1.0
+   },
+   "3": {
+    "n": 55,
+    "past": 0,
+    "within2": 9,
+    "p90_cm": -1.6
+   },
+   "4": {
+    "n": 54,
+    "past": 5,
+    "within2": 13,
+    "p90_cm": -0.9
+   }
+  },
+  "examples": [
+   {
+    "level": 2,
+    "toe_minus_nose": 0.0094,
+    "foot": 0,
+    "t": 116.72,
+    "seed": 2006
+   },
+   {
+    "level": 2,
+    "toe_minus_nose": 0.0152,
+    "foot": 1,
+    "t": 116.2,
+    "seed": 2006
+   },
+   {
+    "level": 2,
+    "toe_minus_nose": 0.0097,
+    "foot": 1,
+    "t": 117.86,
+    "seed": 2010
+   },
+   {
+    "level": 1,
+    "toe_minus_nose": 0.0231,
+    "foot": 0,
+    "t": 81.9,
+    "seed": 2013
+   },
+   {
+    "level": 0,
+    "toe_minus_nose": 0.0626,
+    "foot": 1,
+    "t": 78.88,
+    "seed": 2013
+   }
+  ]
+ },
+ {
+  "run": "eval/out/nist_v4_app_20261206/T32_pad",
+  "trials_on_stairs": 40,
+  "tread_landings": 180,
+  "past": 19,
+  "past_share": 0.1056,
+  "past_ci": [
+   0.0686,
+   0.159
+  ],
+  "within2": 54,
+  "trials_with_past": 16,
+  "per_level": {
+   "0": {
+    "n": 641,
+    "past": 2,
+    "within2": 7,
+    "p90_cm": -8.0
+   },
+   "1": {
+    "n": 48,
+    "past": 2,
+    "within2": 2,
+    "p90_cm": -3.7
+   },
+   "2": {
+    "n": 43,
+    "past": 11,
+    "within2": 33,
+    "p90_cm": 1.1
+   },
+   "3": {
+    "n": 45,
+    "past": 0,
+    "within2": 8,
+    "p90_cm": -1.5
+   },
+   "4": {
+    "n": 44,
+    "past": 6,
+    "within2": 11,
+    "p90_cm": 0.1
+   }
+  },
+  "examples": [
+   {
+    "level": 4,
+    "toe_minus_nose": 0.0125,
+    "foot": 1,
+    "t": 140.26,
+    "seed": 2005
+   },
+   {
+    "level": 2,
+    "toe_minus_nose": 0.0094,
+    "foot": 0,
+    "t": 116.72,
+    "seed": 2006
+   },
+   {
+    "level": 2,
+    "toe_minus_nose": 0.0152,
+    "foot": 1,
+    "t": 116.2,
+    "seed": 2006
+   },
+   {
+    "level": 1,
+    "toe_minus_nose": 0.0231,
+    "foot": 0,
+    "t": 81.9,
+    "seed": 2013
+   },
+   {
+    "level": 0,
+    "toe_minus_nose": 0.0626,
+    "foot": 1,
+    "t": 78.88,
+    "seed": 2013
+   }
+  ]
+ },
+ {
+  "run": "eval/out/nist_v4_app_20261206/S32_fixed",
+  "trials_on_stairs": 34,
+  "tread_landings": 329,
+  "past": 68,
+  "past_share": 0.2067,
+  "past_ci": [
+   0.1664,
+   0.2537
+  ],
+  "within2": 109,
+  "trials_with_past": 23,
+  "per_level": {
+   "0": {
+    "n": 609,
+    "past": 26,
+    "within2": 28,
+    "p90_cm": -7.0
+   },
+   "1": {
+    "n": 114,
+    "past": 30,
+    "within2": 38,
+    "p90_cm": 4.0
+   },
+   "2": {
+    "n": 83,
+    "past": 20,
+    "within2": 35,
+    "p90_cm": 2.0
+   },
+   "3": {
+    "n": 79,
+    "past": 9,
+    "within2": 20,
+    "p90_cm": 1.1
+   },
+   "4": {
+    "n": 53,
+    "past": 9,
+    "within2": 16,
+    "p90_cm": 2.5
+   }
+  },
+  "examples": [
+   {
+    "level": 1,
+    "toe_minus_nose": 0.0428,
+    "foot": 0,
+    "t": 77.46,
+    "seed": 2001
+   },
+   {
+    "level": 3,
+    "toe_minus_nose": 0.0163,
+    "foot": 0,
+    "t": 79.1,
+    "seed": 2001
+   },
+   {
+    "level": 0,
+    "toe_minus_nose": 0.0202,
+    "foot": 1,
+    "t": 77.6,
+    "seed": 2001
+   },
+   {
+    "level": 4,
+    "toe_minus_nose": 0.0137,
+    "foot": 0,
+    "t": 124.48,
+    "seed": 2008
+   },
+   {
+    "level": 4,
+    "toe_minus_nose": 0.0066,
+    "foot": 0,
+    "t": 124.54,
+    "seed": 2008
+   }
+  ]
+ },
+ {
+  "run": "eval/out/nist_v4_app_20261206/S32_vary",
+  "trials_on_stairs": 40,
+  "tread_landings": 346,
+  "past": 89,
+  "past_share": 0.2572,
+  "past_ci": [
+   0.214,
+   0.3058
+  ],
+  "within2": 137,
+  "trials_with_past": 31,
+  "per_level": {
+   "0": {
+    "n": 692,
+    "past": 31,
+    "within2": 33,
+    "p90_cm": -6.3
+   },
+   "1": {
+    "n": 99,
+    "past": 36,
+    "within2": 47,
+    "p90_cm": 3.7
+   },
+   "2": {
+    "n": 107,
+    "past": 26,
+    "within2": 49,
+    "p90_cm": 2.5
+   },
+   "3": {
+    "n": 87,
+    "past": 21,
+    "within2": 30,
+    "p90_cm": 1.8
+   },
+   "4": {
+    "n": 53,
+    "past": 6,
+    "within2": 11,
+    "p90_cm": 0.2
+   }
+  },
+  "examples": [
+   {
+    "level": 1,
+    "toe_minus_nose": 0.0519,
+    "foot": 0,
+    "t": 92.16,
+    "seed": 2000
+   },
+   {
+    "level": 2,
+    "toe_minus_nose": 0.0418,
+    "foot": 0,
+    "t": 93.46,
+    "seed": 2000
+   },
+   {
+    "level": 2,
+    "toe_minus_nose": 0.0154,
+    "foot": 0,
+    "t": 94.12,
+    "seed": 2000
+   },
+   {
+    "level": 2,
+    "toe_minus_nose": 0.0044,
+    "foot": 0,
+    "t": 97.78,
+    "seed": 2000
+   },
+   {
+    "level": 1,
+    "toe_minus_nose": 0.0553,
+    "foot": 1,
+    "t": 92.72,
+    "seed": 2000
+   }
+  ]
+ },
+ {
+  "run": "eval/out/nist_v4_app_20261206/S32_pad",
+  "trials_on_stairs": 30,
+  "tread_landings": 243,
+  "past": 68,
+  "past_share": 0.2798,
+  "past_ci": [
+   0.2272,
+   0.3394
+  ],
+  "within2": 104,
+  "trials_with_past": 23,
+  "per_level": {
+   "0": {
+    "n": 518,
+    "past": 23,
+    "within2": 24,
+    "p90_cm": -6.4
+   },
+   "1": {
+    "n": 68,
+    "past": 26,
+    "within2": 32,
+    "p90_cm": 3.5
+   },
+   "2": {
+    "n": 70,
+    "past": 17,
+    "within2": 36,
+    "p90_cm": 2.6
+   },
+   "3": {
+    "n": 63,
+    "past": 19,
+    "within2": 26,
+    "p90_cm": 2.1
+   },
+   "4": {
+    "n": 42,
+    "past": 6,
+    "within2": 10,
+    "p90_cm": 0.4
+   }
+  },
+  "examples": [
+   {
+    "level": 2,
+    "toe_minus_nose": 0.0053,
+    "foot": 1,
+    "t": 88.22,
+    "seed": 2001
+   },
+   {
+    "level": 1,
+    "toe_minus_nose": 0.0409,
+    "foot": 0,
+    "t": 90.54,
+    "seed": 2002
+   },
+   {
+    "level": 0,
+    "toe_minus_nose": 0.0462,
+    "foot": 1,
+    "t": 90.64,
+    "seed": 2002
+   },
+   {
+    "level": 0,
+    "toe_minus_nose": 0.0059,
+    "foot": 1,
+    "t": 90.7,
+    "seed": 2002
+   },
+   {
+    "level": 4,
+    "toe_minus_nose": 0.0036,
+    "foot": 1,
+    "t": 92.9,
+    "seed": 2002
+   }
+  ]
+ },
+ {
+  "run": "eval/out/nist_v4_app_20261206/S32plan_fixed",
+  "trials_on_stairs": 44,
+  "tread_landings": 246,
+  "past": 31,
+  "past_share": 0.126,
+  "past_ci": [
+   0.0902,
+   0.1733
+  ],
+  "within2": 72,
+  "trials_with_past": 17,
+  "per_level": {
+   "0": {
+    "n": 678,
+    "past": 8,
+    "within2": 14,
+    "p90_cm": -8.2
+   },
+   "1": {
+    "n": 71,
+    "past": 2,
+    "within2": 3,
+    "p90_cm": -3.7
+   },
+   "2": {
+    "n": 57,
+    "past": 13,
+    "within2": 30,
+    "p90_cm": 2.6
+   },
+   "3": {
+    "n": 54,
+    "past": 5,
+    "within2": 17,
+    "p90_cm": -0.7
+   },
+   "4": {
+    "n": 64,
+    "past": 11,
+    "within2": 22,
+    "p90_cm": 0.7
+   }
+  },
+  "examples": [
+   {
+    "level": 2,
+    "toe_minus_nose": 0.0359,
+    "foot": 0,
+    "t": 117.58,
+    "seed": 2006
+   },
+   {
+    "level": 3,
+    "toe_minus_nose": 0.0483,
+    "foot": 1,
+    "t": 117.28,
+    "seed": 2006
+   },
+   {
+    "level": 4,
+    "toe_minus_nose": 0.0225,
+    "foot": 1,
+    "t": 117.06,
+    "seed": 2008
+   },
+   {
+    "level": 2,
+    "toe_minus_nose": 0.0271,
+    "foot": 1,
+    "t": 103.32,
+    "seed": 2009
+   },
+   {
+    "level": 2,
+    "toe_minus_nose": 0.0193,
+    "foot": 1,
+    "t": 87.22,
+    "seed": 2011
+   }
+  ]
+ },
+ {
+  "run": "eval/out/nist_v4_app_20261206/S32track_fixed",
+  "trials_on_stairs": 38,
+  "tread_landings": 435,
+  "past": 106,
+  "past_share": 0.2437,
+  "past_ci": [
+   0.2057,
+   0.2862
+  ],
+  "within2": 171,
+  "trials_with_past": 26,
+  "per_level": {
+   "0": {
+    "n": 687,
+    "past": 38,
+    "within2": 47,
+    "p90_cm": -5.5
+   },
+   "1": {
+    "n": 162,
+    "past": 55,
+    "within2": 71,
+    "p90_cm": 4.1
+   },
+   "2": {
+    "n": 90,
+    "past": 14,
+    "within2": 27,
+    "p90_cm": 0.6
+   },
+   "3": {
+    "n": 111,
+    "past": 20,
+    "within2": 49,
+    "p90_cm": 1.5
+   },
+   "4": {
+    "n": 72,
+    "past": 17,
+    "within2": 24,
+    "p90_cm": 2.2
+   }
+  },
+  "examples": [
+   {
+    "level": 1,
+    "toe_minus_nose": 0.0489,
+    "foot": 0,
+    "t": 84.16,
+    "seed": 2000
+   },
+   {
+    "level": 1,
+    "toe_minus_nose": 0.0389,
+    "foot": 0,
+    "t": 85.46,
+    "seed": 2000
+   },
+   {
+    "level": 1,
+    "toe_minus_nose": 0.0501,
+    "foot": 0,
+    "t": 85.56,
+    "seed": 2000
+   },
+   {
+    "level": 0,
+    "toe_minus_nose": 0.0535,
+    "foot": 1,
+    "t": 84.34,
+    "seed": 2000
+   },
+   {
+    "level": 0,
+    "toe_minus_nose": 0.0521,
+    "foot": 1,
+    "t": 84.52,
+    "seed": 2000
+   }
+  ]
+ }
+]

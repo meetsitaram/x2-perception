@@ -3,7 +3,7 @@
   "id": "acp",
   "track": "ACP",
   "kind": "track",
-  "method": "Adaptive contact planning",
+  "method": "ACP: attention-based contact planner (He et al. 2026)",
   "paper": "arXiv 2610.31608",
   "node": "acp",
   "state": "Paused (user, 15 Nov) for real-robot tests",

@@ -131,6 +131,34 @@ def _sim_realism():
     return sim_realism
 
 
+
+def add_look(spec, app, wall_alpha=1.0):
+    """NIST r3 (eval course ours_v4, user 2026-12-06 "the render tools too"): the drone build's photo textures as materials, from
+    the course's look file (r3_look.json: name -> texture, size in metres, rgba). -> {box mat name: spec material} ("<mat>_w": the
+    wall variant at wall_alpha, so walls never hide the robot; "_deck": the deck height field). Appearance only: no physics change.
+    EVAL_LOOK=0 keeps the plain colours."""
+    lk = getattr(app, "look", None) if app is not None else None
+    if not lk or os.environ.get("EVAL_LOOK", "1") == "0":
+        return {}
+    out = {}
+    for name, e in lk.get("materials", {}).items():
+        for suf, alpha in (("", 1.0), ("_w", wall_alpha)):
+            rgba = list(e.get("rgba", [1, 1, 1, 1]))[:3] + [float(alpha) * float(list(e.get("rgba", [1, 1, 1, 1]))[3])]
+            kw = dict(name="look_" + name + suf, rgba=rgba, specular=float(e.get("specular", 0.1)), shininess=float(e.get("shininess", 0.2)),
+                      reflectance=float(e.get("reflectance", 0.0)))
+            if e.get("tex"):
+                tn = "looktex_" + name
+                if suf == "":
+                    spec.add_texture(name=tn, type=mujoco.mjtTexture.mjTEXTURE_2D, file=str(pathlib.Path(lk["dir"]) / e["tex"]))
+                sx, sy = e.get("size_m", [1.0, 1.0])
+                spec.add_material(textures=["", tn], texuniform=True, texrepeat=[1.0 / sx, 1.0 / sy], **kw)
+            else:
+                spec.add_material(**kw)
+            out[name + suf] = "look_" + name + suf
+    if lk.get("deck_material") in lk.get("materials", {}):
+        out["_deck"] = "look_" + lk["deck_material"]
+    return out
+
 def build(app=None, plant_override: dict | None = None, friction: float = 1.0, render_size=(1280, 720),
           wall_alpha: float = 1.0, cameras: list | None = None, dress=None) -> X2:
     """app: apparatus.Apparatus or None (flat plane). plant_override: any of kp, kd, effort, armature, default_q (31,).
@@ -210,6 +238,9 @@ def build(app=None, plant_override: dict | None = None, friction: float = 1.0, r
         # discrepancies don't creep up into training or evals"): height field z + every box in contact; always, not selectable
         import seen_map
         seen_map.attach(app, z)
+        if seen_map.tall_walls_on():                          # 2026-12-07: walls one cell wide (X24); the registered map only
+            import nist_canonical
+            nist_canonical.check_seen_grid(app, True)
         zmin, top = float(z.min()), max(float(z.max() - z.min()), 1e-3)
         hf = spec.add_hfield(name="terrain", nrow=app.ny, ncol=app.nx, size=[(app.nx - 1) * app.res / 2, (app.ny - 1) * app.res / 2, top, 0.2])
         hf.userdata = ((z - zmin) / top).T.astype(np.float32).ravel().tolist()
@@ -242,6 +273,9 @@ def build(app=None, plant_override: dict | None = None, friction: float = 1.0, r
         strike_phys.add_to_spec(spec, None, phys_floor.GROUP_PHYS)
     spec.add_material(name="wall", rgba=[0.80, 0.66, 0.45, wall_alpha])
     spec.add_material(name="loose", rgba=[0.62, 0.60, 0.56, 1.0])
+    look = add_look(spec, app, wall_alpha)                   # NIST r3 (ours_v4): photo textures per box; appearance only
+    if look:
+        g.material = look.get("_deck", "deck")
     for i, b in enumerate(app.boxes if app is not None else []):
         if b.get("mass"):
             # a loose object (terrain-park loose_debris; user, 2026-11-26: "lose parts that can roll or move around - add real
@@ -263,7 +297,7 @@ def build(app=None, plant_override: dict | None = None, friction: float = 1.0, r
                                         pos=list(b["center"]), quat=qc.tolist(), material="wall")
         else:
             w = spec.worldbody.add_geom(name="wall_%d" % i, type=mujoco.mjtGeom.mjGEOM_BOX, size=list(b["half"]), pos=list(b["center"]),
-                                        quat=list(b["quat"]), material="wall")
+                                        quat=list(b["quat"]), material=look.get(b.get("mat", "") + "_w", "wall"))
         w.group, w.contype, w.conaffinity = GROUP_WALL, 1, 1
         if str(i) in _nocontact_walls() or i in plates:     # test variant / solid floor: a box drawn but not in contact (see model_note)
             w.contype, w.conaffinity = 0, 0
@@ -271,9 +305,13 @@ def build(app=None, plant_override: dict | None = None, friction: float = 1.0, r
     for i, b in enumerate(getattr(app, "solid_boxes", None) or [] if app is not None and phys_floor.mode() == "solid_prims" else []):
         # the solids of eval/solid_course.py: terrain (scored like the floor, as the raster they replace), full rotation
         w = spec.worldbody.add_geom(name="solid_%d" % i, type=mujoco.mjtGeom.mjGEOM_BOX, size=list(b["half"]), pos=list(b["center"]),
-                                    quat=list(b["quat"]), material="deck")
+                                    quat=list(b["quat"]), material=look.get(b.get("mat", ""), "deck"))
         w.group, w.contype, w.conaffinity = GROUP_TERRAIN, 1, 1
         w.friction = [friction, 0.005, 0.0001]
+    for k, v in enumerate((getattr(app, "vis", None) or []) if look else []):      # tapes: visual only
+        w = spec.worldbody.add_geom(name="look_vis_%d" % k, type=mujoco.mjtGeom.mjGEOM_BOX, size=list(v["half"]), pos=list(v["center"]),
+                                    quat=list(v["quat"]), material=look.get(v["mat"], "deck"))
+        w.group, w.contype, w.conaffinity = 0, 0, 0
     spec.add_texture(name="sky", type=mujoco.mjtTexture.mjTEXTURE_SKYBOX, builtin=mujoco.mjtBuiltin.mjBUILTIN_GRADIENT,
                      rgb1=[0.70, 0.78, 0.88], rgb2=[0.25, 0.28, 0.33], width=256, height=256)
     spec.visual.global_.offwidth, spec.visual.global_.offheight = render_size

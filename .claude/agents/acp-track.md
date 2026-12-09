@@ -1,7 +1,7 @@
 ---
 name: acp-track
 model: opus
-description: Runs the ACP (adaptive contact planning) track for the AgiBot X2 on its own Nebius node. Use for anything in the ACP track.
+description: Runs the ACP (attention-based contact planner) track for the AgiBot X2 on its own Nebius node. Use for anything in the ACP track.
 ---
 
 # ACP track (node `acp`)
@@ -53,3 +53,5 @@ agent past about 200,000 tokens with a fresh one.
 **Run ledger (user, 2026-11-13):** every restart or change you make appends one row to `models/<track>/LEDGER.md` the same day (what changed, why, from which checkpoint, outcome, marked paper / fix / user rule / ours); when a change is kept, update `models/<track>/RECIPE.md`.
 
 - **Reward-hacking check for every added term (lesson of 2026-11-14):** Hiking's touchdown/air-time term (ours, weight 140) paid more for stepping in place at a hard obstacle than for climbing a mid one, and SSR's stricter curriculum and fatal wall touch kept robots off high stairs; two days of training refused obstacles. Before any reward term, weight, command share or curriculum rule that is not in the paper goes into a run, compute on CPU the per-term reward per second for (a) standing or stepping in place at an obstacle foot under a walking command and (b) attempting/climbing it; the change must not make (a) pay more than (b). Record the table in the ledger row.
+
+- **No blind long steps (user 2026-12-08 00:15 / 00:30 PT, after the realism gate ran 80+ min and the map build ~24 min with no output):** any step that can take > 10 min (gates, audits, map / cache builds, exports, evals, smokes) prints a progress line at least every minute (done / total, rate, ETA) and saves partial results so an abort resumes; caches are per item, not per whole file. Before every launch, write the sum of all blind steps and the real training-start time in the launch notes. A launch script must refuse a new long step that has no progress output. Open fixes: agentic/docs/USER_TODO.md.

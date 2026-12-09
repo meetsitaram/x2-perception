@@ -1,6 +1,6 @@
-# AgiBot X2 - Adaptive Contact Planning (planner + tracker)
+# AgiBot X2 - ACP planner + tracker (attention-based contact planner, He et al. 2026)
 
-Port of *Adaptive Contact Planning* (arXiv 2610.31608) to the AgiBot X2: an attention contact planner and a contact-conditioned
+Port of ACP from *Humanoid Mobility via Attention-based Contacts* (He et al. 2026, arXiv 2610.31608, [project page](https://leggedrobotics.github.io/ACP/)) to the AgiBot X2: an attention contact planner and a contact-conditioned
 whole-body tracker, trained in three stages (tracking, planner co-training with the paper's annealing, goal terrains) in
 MuJoCo Warp. Released checkpoint: `pair_s3_v2_023000` (stage 3, iteration 23,000).
 
@@ -43,5 +43,5 @@ top-level README, "Run a model in the MuJoCo eval".
 
 ## Credits
 
-Method: Adaptive Contact Planning (arXiv 2610.31608). Reference motions: BONES-SEED by Bones Studio (retargeted to the X2) and
+Method: ACP, *Humanoid Mobility via Attention-based Contacts* (He et al. 2026, arXiv 2610.31608). Reference motions: BONES-SEED by Bones Studio (retargeted to the X2) and
 the author's Pico captures. Licence of these weights: Apache 2.0.

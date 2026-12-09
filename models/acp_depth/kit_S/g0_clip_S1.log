@@ -1,0 +1,3 @@
+C_d: tracker edge band (3-25 cm steps) n 5856 |err| p50 2.55 p90 17.77 cm, bias -0.11 cm, under-read > 2 cm 30.0 % | edge position |shift| p50 2.34 p90 6.71 cm, signed p50 +0.22, never-crossed 7.0 % (n 14416)
+S1best: tracker edge band (3-25 cm steps) n 5856 |err| p50 1.10 p90 15.32 cm, bias +0.12 cm, under-read > 2 cm 15.6 % | edge position |shift| p50 1.24 p90 2.77 cm, signed p50 +0.16, never-crossed 0.5 % (n 14416)
+S1last: tracker edge band (3-25 cm steps) n 5856 |err| p50 1.14 p90 15.22 cm, bias +0.38 cm, under-read > 2 cm 14.0 % | edge position |shift| p50 1.09 p90 2.69 cm, signed p50 +0.13, never-crossed 0.5 % (n 14416)

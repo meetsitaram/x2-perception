@@ -28,7 +28,7 @@ def courses(only=None):
     import train_terrains as T
     out = []
     from apparatus import SLOPE_FIXED
-    for a in ("ours", "nist", "ours_v2", "ours_v3", "ours_s"):
+    for a in ("ours", "ours_v4", "ours_s"):            # 2026-12-06: NIST = ours_v4 (r3); ours_v2 / ours_v3 / nist refused (eval/nist_canonical.py)
         if (data_dir() / SLOPE_FIXED.get(a, a) / "route.json").exists():
             out.append(("apparatus:" + a, lambda a=a: Apparatus(a)))
     seen = set()

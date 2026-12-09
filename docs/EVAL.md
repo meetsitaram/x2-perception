@@ -565,6 +565,11 @@ there. Code: `eval/route_v2.py`; tests: `eval/test_route_v2.py` (synthetic cours
   until it has >= 0.30 m clearance, no ground face within 0.10 m (no target on or in an obstacle) and its arrival disc off every 4x4;
   the whole draw is redrawn while a 4x4 crossing changes (same beams, 62-90 deg, >= 0.27 m from the ends) or a leg gets tighter than
   min(its base clearance, 0.30 m). `check_routes.py ours --vary 50` runs the route check on 50 draws.
+- **Pad column fix (eval monitor, 2026-12-08):** the 150-trial tables (fixed / vary / pad x seeds 2000-2049) ran the pad column with
+  `APP_VARY=1 APP_PAD=1` alone, so only 10 of its 50 trials were gamepad-driven; the other 40 repeated the vary trials of the same seeds
+  (deterministic sim: identical results, 40/40 for every checkpoint scored 2026-12-06/07). Those tables hold 110 independent trials, not 150.
+  From 2026-12-08 the third column is `padall` (`APP_PAD_EVERY=1`: every trial pad-driven); check with
+  `eval/out/nist_v4_app_20261206/tools/test_tea_pad.py`. `padall` numbers are not comparable with old `pad` numbers.
 - **Gamepad-driven trials** (`APP_PAD=1`; trials with seed % `APP_PAD_EVERY` (default 5) == 0, i.e. 10 of seeds 2000-2049): the target
   fed to the policy follows `models/acp/code/acp/pad_routes.py` (its functions are imported): the route polyline point at s_proj + L,
   L ~ U(0.8, 1.2) m per trial, refreshed every 5 control steps (0.1 s), clamped at sharp vertices (> 30 deg) and stations until 0.2 m
@@ -769,3 +774,22 @@ section 3). Ground truth is the course re-built (eval) or the park_all scene (ga
   |pitch| <= 0.20 rad. Failure taxonomy: forward / backward (pelvis pitch at the end) x ascent / descent.
 - Not computed yet (not logged): foothold error vs planner targets (needs per-step targets in the trajectory), contact impulse and stumbles
   (|F_xy| > 2-3 F_z; contact forces only in the eval's events.csv).
+
+## 2026-12-06 Course version ours_v4 = NIST r3, the one canonical NIST apparatus (user: "Make sure the training, eval, sim setup all use the same one")
+
+`--apparatus ours_v4` is the NIST apparatus. Its data (eval/data/apparatus/ours_v4, gitignored; built by ~/acp_local/nist_r3/build_ours_v4.py)
+is the r3 training tile itself: the 720 boxes of tile_walls["app_nist"] (md5 5baa9186) in the course frame (432 the ours_v2 walls, 288
+solids) and the r3 physics raster at the eval's 2 cm cells (bilinear, every 4 cm vertex the training value); nothing is re-fitted. The
+scan / scoring raster is the built surface (physics raster, solid tops, wall tops that are the CAD walk surface such as stair treads;
+tall walls at the floor); the slope gate checks the built surface against the CAD design raster (3 of 12,164 sloped cells > 2 cm, pass).
+Solid audit 0 uncovered faces; fixed route PASS. Renders draw it with the drone build's photo textures (r3_look.json; EVAL_LOOK=0 for
+plain colours; walls keep the render's wall alpha). `ours_v2`, `ours_v3`, `*_nosed` and `nist` are refused at load (eval/nist_canonical.py)
+unless NIST_NONCANONICAL_REASON names why (old-result comparisons). Results on ours_v3 are not comparable with ours_v4 (curbs 7.6 cm,
+threshold 4.5 cm, wedge solids, different riser boxes). Test: eval/test_nist_canonical.py. Proofs: eval/out/nist_r3_consumers/.
+
+## 2026-12-07 B1 cardboard panel: any contact is a failure (user, organizers' rule)
+The kitchen end panel at B1 on the NIST apparatus (`group_38` in the NIST r3 walls: 1.2 cm, 0.79 m tall, x 6.084–6.096, y 1.22–2.44) is cardboard on the real course. The organizers told the user that breaking it loses the run.
+- In every ours_v4 / NIST eval, any robot contact with `group_38` counts as a failure ("touched the cardboard panel"), reported separately from falls and stalls.
+- Report both the old success and the new one until the harness is updated.
+- Training must keep clear of it: the panel goes into the training and eval maps as a wall (thin boxes widened to one cell).
+- Generalised the same day (user): no contact with ANY wall or fence on any course. Any wall contact by any body part counts as a failure ("wall contact"), with minimum clearance per body part and the share under 5 / 10 cm reported. Walls are not told apart by type, because the depth camera cannot tell them apart.

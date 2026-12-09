@@ -19,8 +19,8 @@ evaluation adapters in [`eval/adapters/`](../eval/adapters/) show how to run the
 **Data credits.** Motion references include **BONES-SEED by Bones Studio** (retargeted to the X2) and the author's own Pico
 captures ([meetsitaram/terrain-park](https://github.com/meetsitaram/terrain-park): raw takes in `data/2026-10-29`,
 `data/2026-10-30`; X2 training sets in `data/train_sets`; style clips in `data/style`). Hiking and SSR also use the *Hiking in
-the Wild* (InstinctLab) release, licensed CC BY-NC 4.0, so those two models are non-commercial. Methods: Adaptive Contact
-Planning (arXiv 2610.31608), Hiking in the Wild (arXiv 2601.07718), SSR (arXiv 2605.30770). Data provenance:
+the Wild* (InstinctLab) release, licensed CC BY-NC 4.0, so those two models are non-commercial. Methods: ACP (He et al.,
+2026, "Humanoid Mobility via Attention-based Contacts", arXiv 2610.31608), Hiking in the Wild (arXiv 2601.07718), SSR (arXiv 2605.30770). Data provenance:
 [`docs/DATA.md`](DATA.md).
 
 ## Run a model in the MuJoCo eval

@@ -1,0 +1,233 @@
+--- slab19P2/code/acp/env.py	2026-12-06 22:31:23.298973978 -0800
++++ slab19SA/code/acp/env.py	2026-12-07 09:11:45.305031539 -0800
+@@ -41,6 +41,7 @@
+ from acp import pad_routes as PR     # gamepad-style goal routes (ACP_PAD_ROUTES, off)
+ from acp import fh_log as FH        # Q_stairs: touchdown foothold miss / sole support log (ACP_FH_LOG, off; logging only)
+ from acp import slab19 as SL       # slab19: tracker quality terms on risers (ACP_SLAB, off; acp/slab19.py)
++from acp import stair_align as SA  # slab19SA: stair-flight yaw / lateral alignment (ACP_STAIR_ALIGN, off; acp/stair_align.py)
+ # <PAD
+ 
+ import sys as _sys
+@@ -137,6 +138,8 @@
+ H_TOL, PSI_TOL, V_MIN = 0.2, float(os.environ.get("ACP_PSI_TOL", "0.5")), 0.1   # ACP_PSI_TOL (next run 0.17): standatgoal's heading tolerance
+ if NT.TURN_HEAD:                                 # next_terms (3a): heading along the path while walking, reward per second
+     G["turn_head"] = float(os.environ.get("ACP_TURN_HEAD_W", "15.0"))
++if SA.ON:                                        # slab19SA: stair alignment (per second) + weight-0 diagnostics
++    G.update(SA.weights())
+ if NT.TURN_PROG:                                 # (3b): heading-error reduction at stations, reward per rad
+     G["turn_prog"] = float(os.environ.get("ACP_TURN_PROG_W", "25.0"))
+ if NT.STABLE_MULT:                               # (6b) diagnostics only (weight 0): stability score, flat-family walking speed shares
+@@ -482,6 +485,7 @@
+         self.fh = (FH.FHLog(N, dev, self.zones._height if self.zones is not None else self.terrain.height)   # Q_stairs log only
+                    if FH.ON else None)
+         self.slq = SL.SlabQ(N, dev, self.zones._height) if (SL.ON and self.zones is not None) else None   # slab19: never an input
++        self.sa = SA.StairAlign(self, N, dev) if (SA.ON and not eval_mode and hasattr(self.data, "goal_wp")) else None   # slab19SA
+         if self.slq is not None:
+             self.slq.setup(self)                                      # scripted footholds per clip (tile info), source draw
+         # POOL>
+@@ -696,6 +700,8 @@
+             cz, sz, o, z = dy.cos(), dy.sin(), torch.ones_like(dy), torch.zeros_like(dy)
+             Rz = torch.stack((torch.stack((cz, -sz, z), -1), torch.stack((sz, cz, z), -1), torch.stack((z, z, o), -1)), -2)
+             R, v, w = Rz @ R, (Rz @ v.unsqueeze(-1)).squeeze(-1), (Rz @ w.unsqueeze(-1)).squeeze(-1)
++        if getattr(self, "sa", None) is not None and SA.SIDE_P > 0 and bool(gsel.any()):   # slab19SA: rail-side starts on stair flights
++            p = self.sa.side_shift(p, clip, gsel, self.gen)
+         if not self.eval_mode:
+             qn = self._u(n, self.NJ) * 0.2                         # Table S2: reset joint position
+             if GOAL_RESET_Q < 0.2:                                 # goal envs spawn standing on small decks and stones: +-0.2 rad on
+@@ -1209,6 +1215,23 @@
+             if NT.TURN_HEAD:                                          # (3a) body heading along the path to the waypoint while walking
+                 e_h = NT.wrap(torch.atan2(gxy[:, 1], gxy[:, 0]) - psi)
+                 tg["turn_head"] = NT.heading_track(e_h, (g_v > 0.5) & (g_xy < 0.5) & (dist > 0.3))
++            if getattr(self, "sa", None) is not None:                 # slab19SA: stair-flight alignment (acp/stair_align.py)
++                _pa = pad_.active() if pad_ is not None else torch.zeros_like(gm)
++                _int = torch.where(_pa.unsqueeze(-1), pad_.carrot[:, :2] - p[:, :2], gxy) if pad_ is not None else gxy
++                _gate = gm & ~(station & (dist < GOAL_R3))
++                _pb = torch.zeros_like(dist)
++                if pad_ is not None:
++                    _gate = _gate & (~_pa | (pad_.phase == PR.WALK))
++                    if PR.STYLE:                                      # an operator pulse in progress: |b| (a turn from SA.B_TURN)
++                        _pb = torch.where(_pa & pad_.pon, pad_.ub.abs(), _pb)
++                sa_ = self.sa.step(cid, p[:, :2], psi, _int, _gate, _pb)
++                tg["stair_yaw"], tg["stair_lat"] = sa_["yaw"], sa_["lat"]
++                tg.update(sa_["dbg"])
++                if SA.HEAD and NT.TURN_HEAD:                          # turn_head measures to the flight axis in the gated zone
++                    tg["turn_head"] = torch.where(sa_["head"], NT.heading_track(sa_["e"], (g_v > 0.5) & (g_xy < 0.5) & (dist > 0.3)),
++                                                  tg["turn_head"])
++                if pad_ is not None:                                  # pad stair pulses (pad_routes ACP_STAIR_PULSE) read these next step
++                    pad_.sa_zone, pad_.sa_e, pad_.sa_l = sa_["act"], sa_["e"], sa_["lt"]
+             if self.arm_terms:                                        # (8)-(10) arms: style vs Pico, pose band, wall contact
+                 qa = q[:, self.arm_ji]
+                 if NT.ARM_STYLE:
+--- slab19P2/code/acp/pad_routes.py	2026-12-06 21:54:21.000000000 -0800
++++ slab19SA/code/acp/pad_routes.py	2026-12-07 09:11:45.304802932 -0800
+@@ -96,6 +96,18 @@
+ EXPO, DEAD = 2.0, 0.12
+ E_ON, PULSE_S, PULSE_A, COOL_S = 0.30, (0.2, 0.6), (0.45, 0.8), (0.3, 0.8)
+ P_STOPTURN, TBIG_A, TBIG_S, TGAP_S, TURN_DONE = 0.35, (0.8, 1.0), (0.6, 1.5), (0.2, 0.5), 0.15
++# slab19SA (2026-12-07; user after the real garage stairs: "when I had to make minor turn corrections to keep it straight and not bump into
++# side rails, quality degrades"): ACP_STAIR_PULSE=1 (needs ACP_PAD_STYLE=1 and ACP_STAIR_ALIGN=1). A share SA_P of the pad episodes are
++# "nudge" episodes: while the env reports them in the gated stair zone (acp/stair_align.py: on a flight or within 1 m of it, walking, the
++# route along the flight), every SA_GAP s a small right-stick pulse of SA_S s at raw amplitude SA_A (b = a^EXPO x BMAX = 0.14-0.30 rad,
++# above the dead zone DEAD x BMAX = 0.12 and below stair_align's B_TURN 0.35: not a turn), toward the axis / centre line with
++# probability SA_CORR (sign of -(yaw error to stair_align's desired heading, which already points back to the centre line)), else left / right at
++# random. As the E_ON pulses, the heading hold re-anchors at release; stair_align's yaw cost is off while the stick is out and on again after.
++SA_PULSE = os.environ.get("ACP_STAIR_PULSE", "0") == "1"
++SA_P = float(os.environ.get("ACP_STAIR_PULSE_P", "0.5"))
++SA_A, SA_S, SA_GAP, SA_CORR = (0.37, 0.55), (0.2, 0.6), (1.5, 4.0), float(os.environ.get("ACP_STAIR_PULSE_CORR", "0.6"))
++if SA_PULSE:
++    assert STYLE, "ACP_STAIR_PULSE=1 needs ACP_PAD_STYLE=1"
+ 
+ 
+ def wrap(a):
+@@ -242,6 +254,10 @@
+         if STYLE:                                                          # slab19D pulse driver: pulse steps left, pulse b, cool-down, b now
+             self.pt, self.cool = z(torch.long), z(torch.long)
+             self.ub, self.bc, self.tgt, self.yaw_now = z(), z(), z(), z()
++            self.pon = z(torch.bool)                                       # slab19SA: the stick is out this step (read by stair_align)
++        if SA_PULSE:                                                       # slab19SA: nudge episode, steps to the next nudge, env zone info
++            self.nud, self.ntm, self.sa_zone = z(torch.bool), z(torch.long), z(torch.bool)
++            self.sa_e, self.sa_l = z(), z()
+         self.sstop = z(torch.bool)                                         # slab19D: this pad episode began with a start stop
+         self.still = torch.full((N,), 10 ** 6, dtype=torch.long, device=dev)   # steps since the last foot lift-off (stop pay)
+         self.final = z(torch.bool)
+@@ -278,6 +294,10 @@
+         self.sstop[ids] = False
+         if STYLE:
+             self.pt[ids] = 0; self.cool[ids] = 0; self.ub[ids] = 0.0; self.bc[ids] = 0.0; self.yaw_now[ids] = yaw
++            self.pon[ids] = False
++        if SA_PULSE:
++            self.nud[ids] = m & (torch.rand(n, device=self.dev, generator=self.gen) < SA_P)
++            self.ntm[ids] = self._steps(n, SA_GAP); self.sa_zone[ids] = False
+         if START_P > 0 or NEAR_P > 0:                                      # slab19D
+             if getattr(self, "nstop", None) is None:
+                 self.nstop = torch.zeros(self.N, dtype=torch.bool, device=self.dev); self.near_d = torch.zeros(self.N, device=self.dev)
+@@ -387,11 +407,23 @@
+         dur_turn = (e.abs() / 0.7).clamp(TBIG_S[0], TBIG_S[1])
+         dur = torch.where(turn, (dur_turn / DT).long(), self._steps(n, PULSE_S))
+         gap = torch.where(turn, self._steps(n, TGAP_S), self._steps(n, COOL_S))
++        if SA_PULSE:                                                       # slab19SA: nudges on the stair flight
++            nz = walk & ~inp & (cool <= 0) & ~start & self.nud[ids] & self.sa_zone[ids] & (self.ntm[ids] <= 0)
++            cr = -torch.sign(self.sa_e[ids])                          # toward the desired heading (axis + centring, stair_align)
++            sg = torch.where((rnd() < SA_CORR) & (cr != 0), cr, torch.where(rnd() < 0.5, -1.0, 1.0))
++            an = self._u(n, *SA_A)
++            u = torch.where(nz, sg * an ** EXPO, u)
++            dur = torch.where(nz, self._steps(n, SA_S), dur)
++            gap = torch.where(nz, self._steps(n, COOL_S), gap)
++            start = start | nz
++            self.ntm[ids] = torch.where(nz, self._steps(n, SA_GAP), (self.ntm[ids] - 1).clamp(min=0))
++            self.nz_last = nz                                              # (tests) nudges started this step, per ids
+         ub = torch.where(start, u * BMAX, ub)
+         pt = torch.where(start, dur, pt)
+         cool = torch.where(start, dur + gap, cool)
+         on = (pt > 0) & (walk | turn) & (ub.abs() > DEAD * BMAX)
+         hold = torch.where(on | ~(walk | turn), torch.where(on, yi, hold), hold)
++        self.pon[ids] = on
+         b = torch.where(on, ub, wrap(hold - yi).clamp(-BMAX, BMAX))
+         self.pt[ids] = (pt - 1).clamp(min=0) * (walk | turn).long()
+         self.cool[ids] = (cool - 1).clamp(min=0)
+--- slab19P2/code/acp/slab19.py	2026-12-06 22:30:58.760081740 -0800
++++ slab19SA/code/acp/slab19.py	2026-12-07 10:23:02.019776052 -0800
+@@ -32,6 +32,7 @@
+ import os
+ 
+ import torch
++from acp import stair_align as _SA   # noqa: E402  slab19SA (ACP_STAIR_OVER; off = no effect)
+ 
+ from acp import phase2 as P2      # slab19P2 (ACP_P2): label grades, cleanup distance, fade (acp/phase2.py)
+ 
+@@ -309,11 +310,15 @@
+     if E_ON:
+         t["slab_nose"] = -W_NOSE
+         t["slab_faceline"] = -W_FACELINE
++    if _SA.OVER_ON:                                                       # slab19SA: landing overhang on closed-riser flights
++        t["slab_over"] = -_SA.OVER_W
++        t["dbg_over_n"] = 0.0; t["dbg_over_gt2"] = 0.0; t["dbg_over_cm"] = 0.0
+     return t
+ 
+ 
+ EVENT_TERMS = ("slab_face", "slab_sup", "slab_tdv", "slab_restep", "slab_giant", "slab_gatefail") + \
+-    (("slab_landsup", "slab_dfar", "slab_zlift", "slab_away") if D_ON else ()) + (("slab_nose", "slab_faceline") if E_ON else ())
++    (("slab_landsup", "slab_dfar", "slab_zlift", "slab_away") if D_ON else ()) + (("slab_nose", "slab_faceline") if E_ON else ()) + \
++    (("slab_over",) if _SA.OVER_ON else ())
+ 
+ 
+ class SlabQ:
+@@ -869,6 +874,22 @@
+                 if bool(has.any()):
+                     b = (past[has] * 100 + 10.5).floor().long().clamp(0, NNP - 1) + NP_OFF
+                     acc.index_put_((fg[e_][has], b), torch.ones_like(past[has]), accumulate=True)
++        if _SA.OVER_ON and getattr(self.env, "sa", None) is not None:      # ---- slab19SA: landing overhang on closed-riser flights
++            if getattr(self, "o_fam", None) is None:
++                self.o_fam = torch.tensor([f in _SA.OVER_FAMS for f in list(self.env.data.goal_families)] or [False], device=dev)
++            if getattr(self, "o_lat", None) is None:
++                self.o_lat = torch.full((self.N, 2), -1.0, device=dev)
++            self.o_lat[gi] = torch.where(cnt == 1, torch.full_like(self.o_lat[gi], -1.0), self.o_lat[gi])
++            jo = (cnt == 2) & self.o_fam[fgc][:, None]                     # the 2nd contact step: a rolling foot leaves the tread before 5
++            if bool(jo.any()):
++                e_, f_ = jo.nonzero(as_tuple=True); ge = gi[e_]
++                ov, okj = self.env.sa.overhang(P9[ge, f_], R9[ge, f_], clip[ge])
++                self.o_lat[ge, f_] = torch.where(okj, ov, torch.full_like(ov, -1.0))
++                cst = _SA.over_cost(ov) * okj.float()
++                out["slab_over"].index_add_(0, ge, cst)
++                out["dbg_over_n"].index_add_(0, ge, okj.float())
++                out["dbg_over_gt2"].index_add_(0, ge, (okj & (ov > _SA.OVER0)).float())
++                out["dbg_over_cm"].index_add_(0, ge, torch.where(okj, 100 * ov.clamp(min=0.0), torch.zeros_like(ov)))
+         if P2.ON:                                                          # ---- slab19P2: grade every settled landing (planner labels)
+             self._p2_grade(cnt, gi, fgc, P9, R9, clip)
+         # ---- far step-down landings (zones._descent stash: settled descent landings, heel gap to the riser behind)
+@@ -914,6 +935,11 @@
+             past, has = nose_past(P9[ge, f_], R9[ge, f_], clip[ge], self.height_fn)
+             why[:, 1] = opn & has & (past > P2.NOSE_TOL)
+         why[:, 2] = self.p2_dnh[ge, f_] < P2.HEEL_TOL
++        if _SA.OVER_ON and getattr(self.env, "sa", None) is not None:      # slab19SA: overhanging landing on a closed-riser flight
++            if getattr(self, "o_fam", None) is None:
++                self.o_fam = torch.tensor([f in _SA.OVER_FAMS for f in list(self.env.data.goal_families)] or [False], device=dev)
++            ol_ = self.o_lat[ge, f_] if getattr(self, "o_lat", None) is not None else torch.full((k,), -1.0, device=dev)
++            why[:, P2.REASONS.index("over")] = self.o_fam[fm] & (ol_ > _SA.OVER0)   # judged at this landing's 2nd contact step
+         why[:, 3] = self.p2_sw[ge, f_]
+         bad = why.any(-1)
+         self.p2_ev[ge, f_] = torch.where(bad, 1, 2).to(torch.int8)
+--- slab19P2/code/acp/phase2.py	2026-12-06 22:30:10.816579443 -0800
++++ slab19SA/code/acp/phase2.py	2026-12-07 10:19:46.956344205 -0800
+@@ -43,7 +43,8 @@
+ FADE_N = int(os.environ.get("ACP_P2_FADE_N", "") or 200)
+ FADE_STEP = float(os.environ.get("ACP_P2_FADE_STEP", "") or 0.1)
+ DBIN, NBIN = 0.005, 61                           # distance histogram: 0.5 cm bins to 30 cm, the last bin = 30 cm or more
+-REASONS = ("ts", "nose", "heel", "contact")
++REASONS = ("ts", "nose", "heel", "contact") + (("over",) if (os.environ.get("ACP_STAIR_ALIGN", "0") == "1" and
++                                                            os.environ.get("ACP_STAIR_OVER", "0") == "1") else ())   # slab19SA
+ COLS = ("n", "moved", "failed", "graded", "bad") + tuple("bad_" + r for r in REASONS)
+ H0 = len(COLS)
+ WIDTH = H0 + NBIN
+--- slab19P2/code/acp/foothold_clean.py	2026-12-06 22:43:09.012703826 -0800
++++ slab19SA/code/acp/foothold_clean.py	2026-12-07 10:23:16.077950655 -0800
+@@ -33,6 +33,15 @@
+                                                                      # toe tip >= 3 cm behind the seen nose (user: >= 2 cm; 1 cm for the raster)
+ 
+ 
++# slab19SA (2026-12-07, "Hold, add the fix": phase 2's garage descents overhang the lower edge): ACP_FC_CLOSED=1 adds a fallback before
++# ACP_FC_OPEN's, used only when no padded candidate fits: the REAL sole from CL_BACK behind the target to CL_FRONT ahead (target = sole
++# centre: heel rear 0.123 m behind, toe front 0.112 m ahead) plus CL_MARGIN (0.02 m) in front all at the level -> the whole sole on the
++# tread, the toe >= 2 cm behind the edge it faces (going down: the lower edge; going up: the next riser). 25.5 cm: fits the 28-32 cm garage
++# treads, not the ~24 cm NIST ones (open risers keep FC_OPEN). Unset = unchanged.
++FC_CLOSED = os.environ.get("ACP_FC_CLOSED", "0") == "1"
++CL_BACK, CL_FRONT, CL_MARGIN = 0.123, 0.112, float(os.environ.get("ACP_FC_CLOSED_MARGIN", "") or 0.02)
++
++
+ def clean(tgt, other, u, hfn, margin=MARGIN, stride_max=STRIDE_MAX):
+     """tgt (B, 3) world foot targets, other (B, 2) the other foot's current xy, u (B, 2) unit walking direction, hfn(wx (B, K), wy (B, K))
+     -> heights (B, K). Returns (cleaned (B, 3), moved (B,) bool, failed (B,) bool)."""
+@@ -57,6 +66,13 @@
+     ok = flat & ((ahead <= stride_max) | (ahead <= a0[:, None]) & (a0[:, None] <= stride_max))
+     ok = ok & ((ahead <= stride_max) | (off[None, :] < 0))                                              # past the cap: only backward moves
+     ok = torch.where(ok.any(-1, keepdim=True), ok, flat)                 # no candidate within the cap: support first, stride second
++    if FC_CLOSED:                                                        # slab19SA: closed-riser treads (garage 28-32 cm) too short for the
++        none = ~ok.any(-1)                                               # padded 32 cm footprint: the real sole + a 2 cm toe margin, flat
++        if bool(none.any()):
++            inb_ = ((along >= -CL_BACK - 1e-6) & (along <= CL_FRONT + CL_MARGIN + 1e-6))[None, None, :, None]
++            okc = ((h - lvl[:, None, None, None]).abs() < LEVEL_TOL) | ~inb_
++            okc = okc.flatten(2).all(-1) & ((ahead <= stride_max) | (off[None, :] < 0))
++            ok = torch.where(none[:, None], okc, ok)
+     if FC_OPEN:                                                          # slab19E: short treads (open risers): front flat, nothing higher
+         none = ~ok.any(-1)
+         if bool(none.any()):

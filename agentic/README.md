@@ -26,7 +26,7 @@ both humanoid-challenge apparatuses, ours and NIST's, which are held out of trai
 | Role | Agent definition | Where it works | Owns |
 |---|---|---|---|
 | Coordinator | `agentic/CLAUDE.md` (the main session, opened in this repo) | the user's desktop | plan, priorities, status, talking to the user |
-| ACP track | `.claude/agents/acp-track.md` | node `acp` | adaptive contact planning on the X2 (`gwbc-v6`, `scripts/acp`) |
+| ACP track | `.claude/agents/acp-track.md` | node `acp` | ACP (attention-based contact planner, He et al. 2026) on the X2 (`gwbc-v6`, `scripts/acp`) |
 | SSR track | `.claude/agents/ssr-track.md` | node `ssr` | SSR on the X2 (`ssr-x2`) |
 | Hiking track | `.claude/agents/hiking-track.md` | node `hiking` | Hiking in the Wild ported to the X2 (`hiking-in-the-wild`) |
 | Eval monitor | `.claude/agents/eval-monitor.md` | reads all three; runs evals on the track's own node when it is idle, or on the desktop CPU (MuJoCo) | the common apparatus eval, renders, reports to the coordinator |

@@ -30,6 +30,13 @@ ENV = dict(EVAL_REGRESSION="0", ACPD_MODE="record", ACPD_RENDER="gpu", MUJOCO_GL
            PA_TERRAIN_DIR=str(HOME / "Projects/terrain-park/terrains/extended_v4k"))
 TYPES = ("single_beams", "beam_fields", "blocks", "wedges", "log_corridors", "stairs", "tight_spots", "homes", "street_front")
 TYPES = tuple(os.environ["ACPD_TYPES"].split(",")) if os.environ.get("ACPD_TYPES") else TYPES   # e.g. the extended_v5 additions
+# 2026-12-06 (student stairs plan, kit_S): a type may name its own terrain folder, "home_stairs@/path/extended_v5_train"; and
+# ACPD_NIST_ROUTES=<json list of [family, route file]> adds NIST r3 jobs: eval/harness.py on ours_v4 with APP_ROUTE=<route file>
+# (every harness gate as in the eval: realism, NIST-canonical data check, COURSE_SLOPE_GATE), seeds 7000 + 10 i.
+
+
+def _split(t):
+    return (t.split("@", 1)[0], t.split("@", 1)[1]) if "@" in t else (t, None)
 
 
 def courses(levels, per_type, rng, extra=None):
@@ -39,13 +46,30 @@ def courses(levels, per_type, rng, extra=None):
     if os.environ.get("ACPD_EXCLUDE"):
         held = {c[1] for c in json.load(open(os.environ["ACPD_EXCLUDE"]))["courses"]}
     out = []
-    for t in TYPES:
-        J = json.load(open(D / (t + ".json")))
+    for t0 in TYPES:
+        t, dd = _split(t0)
+        J = json.load(open((pathlib.Path(dd) if dd else D) / (t + ".json")))
         tiles = [x for x in (J if isinstance(J, list) else J["tiles"]) if x["level"] in levels and x["tile_id"] not in held]
-        pool = [(t, x["tile_id"], r) for x in tiles for r in range(len(x.get("routes", [])))]
+        pool = [(t0, x["tile_id"], r) for x in tiles for r in range(len(x.get("routes", [])))]
         rng.shuffle(pool)
-        out += pool[:per_type + (extra or {}).get(t, 0)]
+        out += pool[:max(0, per_type + (extra or {}).get(t, 0))]
+    if os.environ.get("ACPD_NIST_ROUTES"):
+        out += [("nist:" + fam, f, 0) for fam, f in json.load(open(os.environ["ACPD_NIST_ROUTES"]))]
     return out
+
+
+def nist_job(fam, route_file, seeds, seed0, out):
+    import subprocess
+    name = "nist_%s" % pathlib.Path(route_file).stem
+    d = out / "nist" / name
+    env = dict(os.environ, APP_ROUTE=route_file, ACPD_OUT=str(out / "data"))
+    t0 = time.time()
+    r = subprocess.run([sys.executable, str(REPO / "eval/harness.py"), "--adapter", "acp_depth:ACPDepth", "--apparatus", "ours_v4",
+                        "--trials", str(seeds), "--seed0", str(seed0), "--out", str(d), "--label", "acp_depth student data %s" % name],
+                       env=env, cwd=str(REPO), capture_output=True, text=True)
+    (d.parent).mkdir(parents=True, exist_ok=True)
+    (d.parent / (name + ".log")).write_text((r.stdout + r.stderr)[-4000:])
+    return name, ("ok" if r.returncode == 0 else "fail: harness exit %d %s" % (r.returncode, (r.stderr.strip().splitlines() or [""])[-1][:100])), time.time() - t0
 
 
 def work(job):
@@ -53,6 +77,11 @@ def work(job):
     resource.setrlimit(resource.RLIMIT_AS, (8 << 30, 8 << 30))
     for k, v in ENV.items():
         os.environ.setdefault(k, v)
+    if ttype.startswith("nist:"):
+        return nist_job(ttype[5:], tile_id, seeds, seed0, out)          # seed0 7000+ (main): never the eval seeds 2000-2049
+    ttype, tdir = _split(ttype)
+    os.environ.setdefault("ACPD_TERRAIN_MAIN", os.environ["PA_TERRAIN_DIR"])     # main() sets it; a reused worker keeps it
+    os.environ["PA_TERRAIN_DIR"] = tdir or os.environ["ACPD_TERRAIN_MAIN"]
     os.environ["ACPD_OUT"] = str(out / "data")
     sys.path.insert(0, str(REPO / "eval"))
     import ladder as L
@@ -85,12 +114,13 @@ def main():
     lo, hi = (int(v) for v in a.levels.split("-"))
     out = pathlib.Path(a.out)
     (out / "data").mkdir(parents=True, exist_ok=True)
+    os.environ["ACPD_TERRAIN_MAIN"] = os.environ.get("PA_TERRAIN_DIR", ENV["PA_TERRAIN_DIR"])
     rng = random.Random(a.seed)
     extra = {k: int(v) for k, v in (x.split(":") for x in a.extra.split(",") if x)}
     cs = courses(set(range(lo, hi + 1)), a.per_type, rng, extra)
     json.dump(dict(courses=cs, args=vars(a), env=ENV), open(out / "plan.json", "w"), indent=1)
     print("%d courses x %d seeds, %d workers -> %s" % (len(cs), a.seeds, a.workers, out), flush=True)
-    jobs = [(c, a.seeds, 5000 + 10 * i, out) for i, c in enumerate(cs)]
+    jobs = [(c, a.seeds, (7000 + 300 * (a.seed % 60) + 2 * i) if c[0].startswith("nist:") else 5000 + 10 * i, out) for i, c in enumerate(cs)]
     with Pool(a.workers, maxtasksperchild=2) as pool:   # 2: workers are replaced often (their memory grows with every course)
         for n, (name, status, dt) in enumerate(pool.imap_unordered(work, jobs), 1):
             print("[%d/%d] %-40s %s (%.0f s)" % (n, len(jobs), name, status, dt), flush=True)
