@@ -58,6 +58,7 @@ DEPTH = [
 REC = [
     (r"^segment \d+ -> ", "Recording started.", INFO),
     (r"^segment \d+ closed", "Recording saved.", INFO),
+    (r"^recording OFF at start", "Recording is off. D-pad up turns it on.", WARN),
 ]
 LOGS = (("ritual_fired.log", RITUAL), ("depth.log", DEPTH), ("cam_record.log", REC))
 # the same text again within this many seconds is dropped (the depth publisher retries every few seconds; one walk closes

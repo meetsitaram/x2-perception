@@ -89,6 +89,21 @@ class DepthLog:
             self.d, self.t, self.k = [], [], self.k + 1
 
 
+# recording on / off from the pad (user, 2026-12-08: "d-pad up to enable recording, d-pad down to disable recording - if the
+# compute is tight"): pad.py creates this file on D-pad down and removes it on D-pad up. While it exists the open segment is
+# closed, no head frame is decoded, the waist colour camera is released (frees its USB 2 share for the depth stream) and depth
+# frames are dropped. It persists across restarts (the start log and the voice say so).
+REC_OFF = os.environ.get("X2P_REC_OFF", os.path.expanduser("~/x2-perception/log/rec_off"))
+_OFF = dict(v=False, t=-1e9)
+
+
+def rec_off():
+    t = time.monotonic()
+    if t - _OFF["t"] > 0.5:
+        _OFF["t"], _OFF["v"] = t, os.path.exists(REC_OFF)
+    return _OFF["v"]
+
+
 class Recorder:
     """Gates every stream on the node's state: frames wait in a short ring (the pre-roll) until a walk starts, then go to the
     segment's files; the segment is closed idle_s after the last WALK. One lock: the colour thread and the ROS thread both write."""
@@ -98,6 +113,7 @@ class Recorder:
         self.lock, self.ring = threading.Lock(), collections.deque()
         self.seg, self.t_walk, self.n_seg, self.state = None, None, 0, "?"
         self.count = collections.Counter()
+        self.was_off = None
         if idle_s <= 0:
             self.open(time.monotonic())
 
@@ -132,6 +148,8 @@ class Recorder:
         st.write(item, t)
 
     def add(self, name, item, t):
+        if rec_off():
+            return
         with self.lock:
             self.count[name] += 1
             if self.seg is not None:
@@ -146,6 +164,8 @@ class Recorder:
             self.state = state
             if self.idle_s <= 0:
                 return
+            if rec_off():
+                return
             if state == "WALK":
                 self.t_walk = t
                 if self.seg is None:
@@ -153,6 +173,16 @@ class Recorder:
 
     def tick(self, t):
         with self.lock:
+            off = rec_off()
+            if off != getattr(self, "was_off", None):
+                if self.was_off is None and off:
+                    say("recording OFF at start (rec_off flag left by D-pad down; D-pad up turns it on)")
+                elif self.was_off is not None:
+                    say("recording %s (D-pad %s)" % (("OFF", "down") if off else ("ON", "up")))
+                self.was_off = off
+            if off and self.seg is not None:
+                self.close()
+                return
             if self.idle_s > 0 and self.seg is not None and t - self.t_walk > self.idle_s:
                 self.close()
 
@@ -210,6 +240,8 @@ def colour_loop(dev, size, fps, rec):
             time.sleep(3.0)
             continue
         while not STOP.is_set():
+            if rec_off():                                   # off: give the camera (and its USB share) back
+                break
             ok, img = cap.read()
             if not ok:
                 print("waist colour camera read failed; reopening", flush=True)
@@ -217,6 +249,8 @@ def colour_loop(dev, size, fps, rec):
             rec.add("waist_colour", img, time.monotonic())
         cap.release()
         time.sleep(1.0)
+        while rec_off() and not STOP.is_set():
+            time.sleep(0.5)
 
 
 def main():
@@ -271,7 +305,7 @@ def main():
 
     def on_head(m, name):
         t = time.monotonic()
-        if t - last_head[name] < 0.8 / a.head_fps:      # decode only the frames that are kept
+        if rec_off() or t - last_head[name] < 0.8 / a.head_fps:      # decode only the frames that are kept
             return
         last_head[name] = t
         img = cv2.imdecode(np.frombuffer(bytes(m.data), np.uint8), heads[name][1])
@@ -279,6 +313,8 @@ def main():
             rec.add(name, img, t)
 
     def on_depth(m):
+        if rec_off():
+            return
         z = np.frombuffer(bytes(m.data), np.float32).reshape(m.height, m.width)
         z = np.where(np.isfinite(z) & (z > 0), z, 0.0)
         rec.add("depth", np.clip(np.round(z * 1000.0), 0, 65535).astype(np.uint16), time.monotonic())

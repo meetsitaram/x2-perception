@@ -12,6 +12,8 @@ gamepad, SONIC's layout (gwbc-x2 docs/x2/gamepad_cheatsheet.md; Xbox names, Dual
   (damps; latched; one long strong buzz, then a light tick every 4 s while latched); clear: release, wait 5 s or more, repeat the
   gesture (two short strong buzzes = cleared; three light ticks = too early, try again), then stand again.
   Quick one-hand e-stop: hold D-pad left, double-tap L2 (within 0.6 s): same buzz and latch; clear with the A+X gesture.
+  Recording (robot): D-pad down = off (closes the walk's video, stops the cameras' decoding; said "Recording off"), D-pad up =
+  on again (said "Recording on"); the choice survives a restart (flag file log/rec_off).
   Sim only: View / Back held 1 s = reset the robot to the spawn (then stand again).
   Sim viewer cameras (PAD_SIM_CAMS=1, set only by sim/run_sim.sh; off on the robot): L1 tap = next camera, R1 tap = previous
   (tap: pressed alone < 0.25 s, no right-stick movement; an R1 hold still orbits); the speed nudges move to D-pad up / down.
@@ -191,7 +193,7 @@ class Gamepad:
         pg, c = self.pg, self.c
         pg.event.pump()
         btn = {k: c.get_button(getattr(pg, "CONTROLLER_BUTTON_" + k))
-               for k in ("A", "B", "X", "Y", "BACK", "LEFTSHOULDER", "RIGHTSHOULDER", "DPAD_LEFT") + (("DPAD_UP", "DPAD_DOWN") if SIM_CAMS else ())}
+               for k in ("A", "B", "X", "Y", "BACK", "LEFTSHOULDER", "RIGHTSHOULDER", "DPAD_LEFT", "DPAD_UP", "DPAD_DOWN")}
         return btn, (lambda n: c.get_axis(getattr(pg, "CONTROLLER_AXIS_" + n)) / 32767.0)
 
     def poll(self, fire):
@@ -300,6 +302,13 @@ class Gamepad:
         if drive and btn.get(up) and not self.prev.get(up) and not btn.get(dn):
             self.vmax = round(min(self.vmax + 0.1, PRESETS[-1]), 2)
             say("Faster. Speed %.1f." % self.vmax)
+        # recording on / off (user, 2026-12-08: "d-pad up to enable recording, d-pad down to disable recording - if the compute is
+        # tight"): a flag file the recorder (cam_record.py) reads; not in the sim-camera layout, where the D-pad nudges the speed
+        if not SIM_CAMS:
+            if btn.get("DPAD_DOWN") and not self.prev.get("DPAD_DOWN") and not btn.get("DPAD_UP"):
+                set_recording(False)
+            if btn.get("DPAD_UP") and not self.prev.get("DPAD_UP") and not btn.get("DPAD_DOWN"):
+                set_recording(True)
         if SIM_CAMS:
             self._cam_taps(btn, now, r2, ax)
         btn["both"] = l2 and r2
@@ -390,6 +399,8 @@ class ZmqPad(Gamepad):
         btn = {k: (b[i] if i < len(b) else 0) for k, i in self.BTN.items()}
         hats = self.last.get("hats") or []                                # the daemon publishes the D-pad as hat 0 (x, y)
         btn["DPAD_LEFT"] = int(bool(hats) and hats[0][0] < 0)
+        btn["DPAD_UP"] = int(bool(hats) and hats[0][1] > 0)                # SDL hat y: +1 = up
+        btn["DPAD_DOWN"] = int(bool(hats) and hats[0][1] < 0)
 
         def ax(n):
             v = a[self.AX[n]] if self.AX[n] < len(a) else 0.0
@@ -426,6 +437,26 @@ class Burst(Script):
         if now < self.until:
             cur["vx"] = 0.0
         return cur
+
+REC_OFF = os.environ.get("X2P_REC_OFF", os.path.expanduser("~/x2-perception/log/rec_off"))
+
+
+def set_recording(on):
+    """D-pad up / down: remove / create the recorder's off flag, and say so"""
+    try:
+        if on:
+            if os.path.exists(REC_OFF):
+                os.remove(REC_OFF)
+        else:
+            os.makedirs(os.path.dirname(REC_OFF), exist_ok=True)
+            with open(REC_OFF, "w") as f:
+                f.write(time.strftime("%F %T") + " D-pad down\n")
+        print("RECORDING %s (D-pad %s)" % (("ON", "up") if on else ("OFF", "down")), flush=True)
+        say("Recording on." if on else "Recording off. Video stops.")
+    except OSError as e:
+        print("recording flag failed: %r" % (e,), flush=True)
+        say("Recording switch failed.", 8)
+
 
 _MODE = dict(prev=None, t_answer=None, lost_said=False)
 MODE_TEXT = dict(DAMP="Damp mode.", SAFE="Safe hold.", STAND="Standing.", ASSIST="Standing up.", RAMP="Policy taking over.",
