@@ -1083,3 +1083,4 @@ Rules that follow: (1) the buffer zones never enter an actor / planner / student
 - 2026-12-08 (voice): "we need one more voice once the model is active - 'perceptive locomotion engaged'"; "lot of audio voices overlap and replace the others" -> notes must not cut each other off.
 - 2026-12-08 (recording): "d-pad up to enable recording, d-pad down to disable recording - if the compute is tight or something. better to turn of the recording"; "and add voice for both as well".
 - 2026-12-08 (recording): "can we make sure these dont clash with the model's access to the depth cam feed?" -> the recording switch never opens, closes or reconfigures the D435.
+- 2026-12-08 (voice): "all voices are good, except 'damp mode' sounds wierd ... 'all joints in damping mode'".
