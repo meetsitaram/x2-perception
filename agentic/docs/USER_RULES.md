@@ -1087,3 +1087,4 @@ Rules that follow: (1) the buffer zones never enter an actor / planner / student
 - 2026-12-08 (depth): "fix that to get faster recovery" (stall check 0.5 s, reopen at once, retry every 0.3 s). Voice: "use the current robots say service, capture those audios, and use those files" for the offline fallback.
 - 2026-12-08 (D435 USB errors): user chose "Cable + strain relief" for the competition; keep the waist colour stream; faster depth recovery stays.
 - 2026-12-08 (voice offline): "forget about it. i will find some wifi access at demo time" -> no offline fallback; the robot needs internet for most voice notes.
+- 2026-12-09 (camera misalignment): "planner's steps stayed short - that is the main impact, and those steps didn't match how they looked in sim".

@@ -2595,3 +2595,6 @@ Update 18:10 PT: a second cause in our code: d435_pub.py piped v4l2-ctl's stderr
 
 ### 2026-12-08 Gamepad pairing reset on the robot
 The Xbox pad's pair button was likely bumped while loading the robot: the pad dropped the link and forgot its pairing; the robot's old record gave a half link (buzz out, no input in). Fixed by removing the robot's record and pairing again. Detail and recovery steps: docs/findings/GAMEPAD_PAIRING_RESET_20261208.md. Open: a "connected but no input" warning in pad.py.
+
+### 2026-12-08 Waist camera misaligned by the weak, worn mount
+Old mount drifted to 6.5 deg off (pitch +4.5 / roll -1.5 vs -2.0 / 0.0): floor read tilted 6.8 deg, leg-mask overlap 0.00. New sturdy mount: 0.0 / -1.0 measured (robot still runs -2.0 / 0.0). Calibration tool and rule: docs/findings/WAIST_CAMERA_MISALIGNMENT_20261208.md.
