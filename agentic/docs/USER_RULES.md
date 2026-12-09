@@ -1084,3 +1084,4 @@ Rules that follow: (1) the buffer zones never enter an actor / planner / student
 - 2026-12-08 (recording): "d-pad up to enable recording, d-pad down to disable recording - if the compute is tight or something. better to turn of the recording"; "and add voice for both as well".
 - 2026-12-08 (recording): "can we make sure these dont clash with the model's access to the depth cam feed?" -> the recording switch never opens, closes or reconfigures the D435.
 - 2026-12-08 (voice): "all voices are good, except 'damp mode' sounds wierd ... 'all joints in damping mode'".
+- 2026-12-08 (depth): "fix that to get faster recovery" (stall check 0.5 s, reopen at once, retry every 0.3 s). Voice: "use the current robots say service, capture those audios, and use those files" for the offline fallback.

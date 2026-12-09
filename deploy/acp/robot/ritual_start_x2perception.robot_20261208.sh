@@ -76,7 +76,7 @@ tmux has-session -t x2p_voice 2>/dev/null || { tmux new-session -d -s x2p_voice 
 # depth publisher restarted whenever it exits (2026-11-19: the capture stalled mid-walk, the publisher exited as designed, and
 # nothing restarted it: no depth for the rest of the run, so the node refused to walk). The node stands while depth is stale.
 start_tmux x2p_depth "$ROSENV && while true; do $PY $X2P/deploy/acp/robot/d435_pub.py --dev ${X2P_D435_DEV:-/dev/video11}; \
-  echo \"\$(date +%F_%T) d435_pub exited rc=\$?, restarting in 2 s\" >> $LOG; sleep 2; done 2>&1 | tee -a $X2P/log/depth.log"
+  echo \"\$(date +%F_%T) d435_pub exited rc=\$?, restarting in 0.5 s\" >> $LOG; sleep 0.5; done 2>&1 | tee -a $X2P/log/depth.log"
 # camera recordings for reviewing walks (head camera from its ROS topic, D435 colour small): log/video/run_<time>/
 start_tmux x2p_rec "$ROSENV && export FASTRTPS_DEFAULT_PROFILES_FILE=/agibot/software/entry/cfg/ros_dds_configuration.xml \
   && $PY $X2P/deploy/acp/robot/cam_record.py --out $X2P/log/video >> $X2P/log/cam_record.log 2>&1"   # no pipe: a broken pipe once kept the videos from being finalised
