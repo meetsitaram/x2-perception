@@ -22,13 +22,13 @@ plan short), so the camera angle is the main but not the only cause.
 ## Verdict
 
 The depth student assumes the D435 sits at the trained pose on the waist (65 deg down) with the node's offsets
-`--cam-pitch / --cam-roll` (the robot runs -2.0 / 0.0). The first waist mount (v1/v2, printed) did not hold that pose: its
+`--cam-pitch / --cam-roll` (the robot runs -2.0 / 0.0). The first waist mount (v1, printed 2026-11-27) did not hold that pose: its
 finger was 1.1 mm short of the waist vent window (12-05, the camera wiggled by hand and moved the read step height by
 1.5 cm), and by 12-08 the camera sat **6.5 deg off** (pitch +4.5, roll -1.5 vs the -2.0 / 0.0 the robot used). Effect: the
 student read the floor tilted 6.8 deg (a "rising floor", 3.9 cm per m ahead) and the legs did not appear where the model
 expects them (leg-mask overlap 0.00). A wrong camera angle makes every step height and every distance ahead wrong.
 
-The new sturdy mount (installed 12-08 ~11:45) measured **pitch 0.0 / -0.5, roll -0.5 / -1.5** (two methods); at the
+The new sturdy mount (v2, `cad/waist_camera_mount/`, installed 12-08 ~11:45) measured **pitch 0.0 / -0.5, roll -0.5 / -1.5** (two methods); at the
 robot's -2.0 / 0.0 the error is ~2 deg (leg-mask overlap 0.47, floor tilt 1.6 deg). The robot walked well on it the same
 day (user: "step matches sim"; foot swing 43.5 cm vs 31.2 cm on the old mount; the planner's foot targets reached 0.3 / 0.5-0.6 m
 vs 0.2 / 0.3 m; holes in the depth image's leg region 27-37 % vs 54-62 %). Three things changed at once (mount, checkpoint,

@@ -289,7 +289,7 @@ def exact_window_check(jl, jr):
     """With the robot model (X2_ASSETS, mujoco): rays at the waist_yaw_link mesh. (1) every finger point (no ribs) in the skin
     (r 58.8 .. 61.7) must be inside the window: the smallest margin to the window's edge, in z, over those points; (2) the share of
     each window (seen from outside, at the skin) that the finger leaves open."""
-    A = os.environ.get("X2_ASSETS") or os.path.join(HERE, "..", "..", "..", "third_party", "x2_robot_description")
+    A = os.environ.get("X2_ASSETS") or os.path.join(HERE, "..", "..", "third_party", "x2_robot_description")
     try:
         import mujoco
         spec = mujoco.MjSpec.from_file(os.path.join(A, "mjcf", "x2_ultra.xml")); spec.meshdir = os.path.join(A, "urdf", "x2_ultra", "meshes")

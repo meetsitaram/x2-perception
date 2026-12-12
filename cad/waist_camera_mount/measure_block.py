@@ -16,7 +16,7 @@ from scipy import ndimage
 import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "deploy", "hiking", "tools")); sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "deploy", "hiking"))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "deploy", "hiking", "tools")); sys.path.insert(0, os.path.join(HERE, "..", "..", "deploy", "hiking"))
 import compare_mount as C  # noqa: E402
 
 cap = sys.argv[1]; MIN_H = (float(sys.argv[2]) if len(sys.argv) > 2 else 1.5) / 100

@@ -2,7 +2,7 @@
 
 What changed when the depth camera moved from the chest (torso) to the waist ring, with measurements from the real robot and the
 simulator. Written 2026-11-27 for anyone choosing or reviewing a camera mount for terrain perception (ACP depth student, Hiking,
-SSR). The waist mount itself: [`../waist_camera_mount/`](../waist_camera_mount/); the chest mount: [`../chest_camera_mount/`](../chest_camera_mount/).
+SSR). The waist mount itself: [`cad/waist_camera_mount/`](../../../cad/waist_camera_mount/); the chest mount: [`cad/chest_camera_mount/`](../../../cad/chest_camera_mount/).
 
 ## Summary
 
@@ -27,7 +27,7 @@ of anything tall (next section).
 ## The same paver seen by both cameras (real robot)
 
 A concrete paver (30 x 9-10 x 7.5-8 cm) in front of the feet; measured from the depth alone by
-[`../waist_camera_mount/measure_block.py`](../waist_camera_mount/measure_block.py) (floor plane fitted in the depth, heights above
+[`cad/waist_camera_mount/measure_block.py`](../../../cad/waist_camera_mount/measure_block.py) (floor plane fitted in the depth, heights above
 it, the object's top face).
 
 | | Chest, 16 Nov (paver on its edge: 9-10 cm tall) | Waist, 27 Nov (paver flat: 7.5-8 cm tall) |
@@ -87,7 +87,7 @@ Student renders, chest vs waist camera (same walk, seen cells vs remembered cell
 [`deploy/hiking/tools/compare_mount.py`](../../../deploy/hiking/tools/compare_mount.py) puts the simulated robot in the measured
 pose (joint angles + torso IMU read on PC2), renders the trained camera, and compares the floor plane and the image rows with the
 real depth. Use it after every remount; give it a card for the mount (the waist card: `body waist_yaw_link`, origin and tilt from
-`../waist_camera_mount/waist_mount_summary.json`).
+`cad/waist_camera_mount/waist_mount_summary.json`).
 
 | | Chest, 16-26 Nov | Waist, 27 Nov |
 | --- | --- | --- |
@@ -108,7 +108,7 @@ for the waist camera (IoU 0.16 even for the designed pose: few leg pixels and cl
 - **Chest:** a printed block on two tape joints sagged about 11 deg under the camera's weight; the printed angle itself was right.
 - **Waist:** a printed clamp in two parts (body + loose jaw) gripping the solid strip between the waist ring's two vent pockets,
   one M3 x 8 into a heat-set insert, so it can come off for the shipping box; the camera sits in a 1 mm pocket that lines up its
-  screws. 85 % of each vent stays open. Details, print checks and fit checks: [`../waist_camera_mount/`](../waist_camera_mount/).
+  screws. 85 % of each vent stays open. Details, print checks and fit checks: [`cad/waist_camera_mount/`](../../../cad/waist_camera_mount/).
 - **USB:** the D435 enumerated at USB 2 (480 Mb/s) on PC2 with both mounts; 640 x 360 or 848 x 480 depth at 15 fps works.
   On the waist, the USB-C port is on the robot's right; a straight plug's cable loop can be brushed by the right hand in big arm
   swings (0.13 % of frames in replayed motions), a right-angle plug running back along the mount stays clear.

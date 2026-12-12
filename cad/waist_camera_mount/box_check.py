@@ -14,7 +14,7 @@ from PIL import Image
 import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "deploy", "hiking", "tools")); sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "deploy", "hiking"))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "deploy", "hiking", "tools")); sys.path.insert(0, os.path.join(HERE, "..", "..", "deploy", "hiking"))
 import compare_mount as C  # noqa: E402
 
 cap = sys.argv[1]; size = sys.argv[2] if len(sys.argv) > 2 else "848x480"; W_, H_ = map(int, size.split("x"))

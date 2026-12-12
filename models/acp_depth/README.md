@@ -3,7 +3,7 @@
 ACP (contact planner + tracker, `models/acp/`) needs two height scans of the floor around the robot: the planner's 17 x 11
 and the tracker's 9 x 7 (0.1 m, heading frame, height minus root height). In training and in the eval they come from the
 simulator. On the real X2 the only usable terrain sensor is an added RealSense D435 on the chest bracket
-(`docs/hardware/chest_camera_mount/`). This folder trains a **student that builds those scans from the chest depth camera and
+(`cad/chest_camera_mount/`). This folder trains a **student that builds those scans from the chest depth camera and
 the robot's proprioception**, under the unchanged ACP. Plan, history and every result: `docs/TODO_depth_to_heightmap.md`;
 findings: `docs/FINDINGS.md` D-depth1, B-app1, B-acp1.
 

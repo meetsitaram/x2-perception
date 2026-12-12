@@ -13,7 +13,7 @@ import json, math, os, sys
 import numpy as np, mujoco
 import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 
-HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "deploy", "hiking")); sys.path.insert(0, os.path.join(REPO, "deploy", "hiking", "tools"))
 from hiking_deploy import core  # noqa: E402
 import compare_mount as C  # noqa: E402
