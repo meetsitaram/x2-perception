@@ -35,7 +35,7 @@ What ACP trains with today (`models/acp/code/acp/env.py`, randomisation block an
    reach their limits on 1-5 % of steps, X8) and a payload on the arms / hands for carrying.
 8. **Terrain.** terrain-park extended_v5 (stepping_stones: drops, up / down steps, winding turns) and more routes before the
    launch (user, 2026-11-26; agentic/docs/USER_TODO.md #12); high-rise stair routes (risers 0.18-0.22 m).
-9. **Arm gains** (item 2) if the arms will carry things (the pelvis camera was chosen for carrying, docs/hardware/pelvis_camera_mount).
+9. **Arm gains** (item 2) if the arms will carry things (the pelvis camera was chosen for carrying, cad/pelvis_camera_mount).
 
 10. **Arm command** (2026-11-27; user: hands in odd positions on the real robot, and arms that swing, stay tucked in front of
     the hips, or hold things with both or one hand). Written, CPU-checked, not yet trained: `models/acp/code/acp/arms.py`, on with

@@ -27,7 +27,7 @@ pb.add_camera(name="d435", pos=O.tolist(), xyaxes=(-ey).tolist() + u.tolist(), f
 spec.worldbody.add_light(pos=[0.6, 0.4, 2.5], dir=[-0.2, -0.15, -1], diffuse=[0.6, 0.6, 0.6])
 m = spec.compile(); d = mujoco.MjData(m)
 
-def stand(m, d):       # as docs/hardware/chest_camera_mount/build_mount.py stand(): Hiking default pose, soles flat on the floor
+def stand(m, d):       # as cad/chest_camera_mount/build_mount.py stand(): Hiking default pose, soles flat on the floor
     dp = {"hip_pitch": -0.136, "knee": 0.379, "ankle_pitch": -0.114, "shoulder_pitch": 0.2, "elbow": -0.6}
     for j in range(m.njnt):
         nm = m.joint(j).name

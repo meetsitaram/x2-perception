@@ -46,8 +46,8 @@ Success = the full apparatus route (22 waypoints: door, two 4x4s, ramps, wall, s
 - **Training setup and compute** (about 265 GPU-hours): [docs/TRAINING.md](docs/TRAINING.md)
 - **Eval definition:** [docs/EVAL.md](docs/EVAL.md) · **What went wrong and how it was fixed:** [docs/FINDINGS.md](docs/FINDINGS.md)
 - **Depth student plan and results:** [docs/TODO_depth_to_heightmap.md](docs/TODO_depth_to_heightmap.md)
-- **Real-robot deployment:** [Hiking](deploy/hiking/PLAN.md) · [ACP](deploy/acp/PLAN.md) ·
-  [chest camera mount](docs/hardware/chest_camera_mount/)
+- **Real-robot deployment:** [Hiking](deploy/hiking/PLAN.md) · [ACP](deploy/acp/PLAN.md)
+- **Printed parts for the robot** (camera mounts, cable clip; STL / 3MF): [cad/](cad/)
 - **Review page** (status, training curves, audits): [docs/site/index.html](docs/site/index.html)
 - **How this was built** (a team of Claude agents): [agentic/README.md](agentic/README.md)
 

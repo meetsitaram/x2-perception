@@ -6,7 +6,7 @@ frames over ssh (the installed librealsense cannot open the camera on JetPack 6,
 Left: depth in metres (near blue, far yellow, no return black). Right: what the policy would get, roughly: the full frame
 resampled to the trained 64 x 36, then the card's crop / blur / clip / scale (core.preprocess_depth), 36 x 32. The camera
 FOV is used as nominal 87 x 58 deg (no calibration yet); H toggles the hole fill (fill_holes); on the chest the image should resemble
-docs/hardware/chest_camera_mount/expected_depth_hiking.png. Esc / q quits; s saves a PNG and the raw frame.
+cad/chest_camera_mount/expected_depth_hiking.png. Esc / q quits; s saves a PNG and the raw frame.
 """
 from __future__ import annotations
 

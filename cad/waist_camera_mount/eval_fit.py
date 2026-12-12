@@ -15,9 +15,9 @@ import numpy as np
 import joblib
 import mujoco
 
-HERE = os.path.dirname(os.path.abspath(__file__)); A = os.environ.get("X2_ASSETS") or next(p for p in (os.path.join(HERE, "..", "..", "..", "third_party", "x2_robot_description"),   # config/x2p_paths.py order
+HERE = os.path.dirname(os.path.abspath(__file__)); A = os.environ.get("X2_ASSETS") or next(p for p in (os.path.join(HERE, "..", "..", "third_party", "x2_robot_description"),   # config/x2p_paths.py order
      os.path.expanduser("~/Projects/gwbc-x2/gear_sonic/data/assets/robot_description")) if os.path.exists(os.path.join(p, "mjcf", "x2_ultra.xml")) or "gwbc-x2" in p)
-V2 = os.environ.get("WM_V2") == "1"                                         # v2 mount (2026-12-05): body + two jaws on 4 screws
+V2 = os.environ.get("WM_V2", "1") == "1"                                         # v2 mount (2026-12-05): body + two jaws on 4 screws
 S = json.load(open(os.path.join(HERE, "waist_mount_summary_v2.json" if V2 else "waist_mount_summary.json")))
 src = open(os.path.join(HERE, "..", "chest_camera_mount", "build_mount.py")).read()
 ns = {"np": np}; exec(src[src.index("def stand(m, d):"):src.index("def body_points")], ns); stand = ns["stand"]

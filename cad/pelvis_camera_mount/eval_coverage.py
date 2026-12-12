@@ -7,7 +7,7 @@ import mujoco
 import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 
 A = "/home/stickbot/Projects/sonic-x2/assets"
-MD = "/home/stickbot/projects/x2-perception/.claude/worktrees/funny-edison-4f12a2/docs/hardware/chest_camera_mount"
+MD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "chest_camera_mount")
 src = open(os.path.join(MD, "build_mount.py")).read()
 ns = {"np": np}; exec(src[src.index("def stand(m, d):"):src.index("def body_points")], ns); stand = ns["stand"]
 HF, VF = 87.0, 58.0

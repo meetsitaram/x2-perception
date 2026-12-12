@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fine-map student for the pelvis-front camera (docs/hardware/pelvis_camera_mount; user, 2026-11-26), unattended on the local GPU:
+# Fine-map student for the pelvis-front camera (cad/pelvis_camera_mount; user, 2026-11-26), unattended on the local GPU:
 #   data_p1  teacher data, ACP on perfect scans, camera on the pelvis (ACPD_CAM_MOUNT=pelvis; offsets +-4 deg pitch, +-2 deg roll)
 #   fine_p1  trained on data_p1, warm start from the chest student fine_v3 (the net works on a bird's-eye grid, not on the image)
 #   data_p1d DAgger: ACP walks on fine_p1's scans with D435 noise in the loop, the true scans recorded

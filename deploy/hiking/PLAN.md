@@ -15,7 +15,7 @@ real robot. Prompt to start a new Claude session on Linux:
 - Camera computer: try **PC2 (Jetson Orin NX)** first; if the RealSense cannot be connected there, an **external Jetson Thor
   strapped to the robot's back**.
 - Real-robot tests, later: flat walk, minor slopes, a single 4x4 (0.089 m) in front of the robot in a gantry.
-- Chest camera: RealSense D435 on the printed bracket in `docs/hardware/chest_camera_mount/` (Hiking variant H, trained pose
+- Chest camera: RealSense D435 on the printed bracket in `cad/chest_camera_mount/` (Hiking variant H, trained pose
   (131, 0, 259) mm on torso_link, 61.6 deg down). `docs/camera/README.md` still says 53 deg; that was an earlier fit to a
   reference photo and is superseded by the bracket, which reproduces the trained pose exactly. Measure it once mounted.
 
@@ -108,7 +108,7 @@ hiking_deploy --/aima/hal/joint/*/command (500 Hz writer, own thread/callback gr
 - **M1 Offline parity.** `hiking_deploy`'s observation builder and action mapping as a pure-Python module; unit test
   against `obs_check.npz` (exact inputs/outputs) and against `eval/adapters/hiking.py` on the same MuJoCo states,
   including the torso-IMU -> pelvis conversion. Done = max error < 1e-5 on obs, < 1e-4 on actions.
-- **M2 Depth in the sim.** `sim_depth_pub` beside the bridge; check the image against `docs/hardware/chest_camera_mount/
+- **M2 Depth in the sim.** `sim_depth_pub` beside the bridge; check the image against `cad/chest_camera_mount/
   expected_depth_hiking.png` on flat ground (rows/values) and that the robot's own toes/arms appear as in training.
 - **M3 Closed loop in the docker sim.** `hiking_deploy` + bridge + depth + pad; stand, ramp, walk. Done = stands 60 s,
   walks 0.3 / 0.5 / 0.8 m/s straight 20 m, turns in place both ways, stops on release, no SAFE_HOLD trips.

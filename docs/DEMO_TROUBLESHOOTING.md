@@ -87,8 +87,8 @@ Video is large (a few hundred MB per session); `blackbox/` alone is enough to fi
 ## 6. Known open items (2026-12-08 evening)
 
 - Gantry chain: a steady sideways pull of ~15 N or more fails most sim runs; keep the strap / rope slack and the trolley above the robot (`docs/findings/GANTRY_CHAIN_PULL_20261209.md`).
-- Waist camera offsets: the robot runs -2.0 / 0.0; the new mount measured 0.0 / -1.0 (`docs/findings/WAIST_CAMERA_MISALIGNMENT_20261208.md`).
-- D435 USB errors under hard stepping: cable + strain relief (and the printed clip `docs/hardware/usbc_plug_retainer/`).
+- Waist camera offsets: the robot runs -2.0 / 0.0; the new mount (`cad/waist_camera_mount/`) measured 0.0 / -1.0 (`docs/findings/WAIST_CAMERA_MISALIGNMENT_20261208.md`).
+- D435 USB errors under hard stepping: cable + strain relief (and the printed clip `cad/usbc_plug_retainer/`).
 - The robot stalls going up a steep driveway ramp (not investigated).
 - Offline voice fallback: dropped; use a network with internet.
 

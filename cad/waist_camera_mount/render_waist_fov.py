@@ -13,7 +13,7 @@ import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 A = os.environ.get("X2_ASSETS", "assets/robot")
-V2 = os.environ.get("WM_V2") == "1"                                         # v2 mount (2026-12-05): body + two jaws
+V2 = os.environ.get("WM_V2", "1") == "1"                                         # v2 mount (2026-12-05): body + two jaws
 S = json.load(open(os.path.join(HERE, "waist_mount_summary_v2.json" if V2 else "waist_mount_summary.json")))
 PITCH = S["pitch_deg"]; O = np.array(S["depth_origin_waist_yaw_mm"]) / 1000; BC = np.array(S["camera_back_centre_mm"]) / 1000
 t = math.radians(PITCH); a = np.array([math.cos(t), 0, -math.sin(t)]); u = np.array([math.sin(t), 0, math.cos(t)]); ey = np.array([0.0, 1, 0])

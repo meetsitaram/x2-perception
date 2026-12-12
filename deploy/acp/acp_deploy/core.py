@@ -21,8 +21,8 @@ from hiking_deploy.core import WAIST, pelvis_from_torso  # noqa: E402  (waist FK
 HIST = 5
 # The camera mount the student was trained with (eval/adapters/acp_depth.py ACPD_CAM_MOUNT; X2P_CAM_MOUNT here, default waist since
 # 2026-11-27): body, depth origin in that body (m), tilt below the body's x axis (deg). chest = the bracket on torso_link
-# (docs/hardware/chest_camera_mount, variant H); waist = the clamp on the waist ring, rigid with waist_yaw_link
-# (docs/hardware/waist_camera_mount/waist_mount_summary.json: the camera seated in its 1 mm pocket).
+# (cad/chest_camera_mount, variant H); waist = the clamp on the waist ring, rigid with waist_yaw_link
+# (cad/waist_camera_mount/waist_mount_summary_v2.json: the camera seated in its 1 mm pocket).
 CAM_MOUNTS = {"chest": ("torso_link", np.array([0.131, 0.0, 0.259]), 61.6),
               "waist": ("waist_yaw_link", np.array([0.0884, 0.0220, 0.0181]), 65.0)}
 CAM_MOUNT = os.environ.get("X2P_CAM_MOUNT", "waist")
