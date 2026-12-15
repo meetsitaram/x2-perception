@@ -2081,3 +2081,13 @@ HOW TO RESUME (stall eval, 07:30Z): running = desktop unit r19-stall (systemctl 
   stalls. Neither the standstill starts nor the robot-like maps path reproduce the real stair stalls (X30/X38): 0 walk stalls in 480 ss
   trials. Routes v5 desktop: D36000desk 287/300 (= node acp 287/300), M39000 283/300 (nosed stairs 21/28). Queue now waits for R/RN pairs.
   Next check ~09:45Z (01:45 PT).
+
+### 2026-12-05 ~5:45 am PT: M_main 39,000 stairs videos (eval/out/renders_M_main_039000_stairs/, tools/job.sh, unit mmain39-stairs)
+- Pair copied to ~/acp_robot_candidates/M_main_039000 (export finished 13:42 UTC). CPU lock was busy (watcher), sims ran niced alongside (5 single-thread).
+- Teacher, perfect maps, one trial each: garage wall up/turn/down 20/20 wp success 43.8 s; home wall 16/16 success 36.7 s; rail L4_v2 r0 s5820 6/6
+  success; ORIGINAL open L4_v2 r0 s5820 FALL 6.2 s 1/6 (36,000: left course 8.3 s 1/6); L7_v2 r0 s5720 6/6 success (36,000: fall 1/6).
+- Nose check (nose_check/): L4 right toe 4.6 cm at the nose (underside 12.0, top 15.2); first stair contact on the riser body z 0.025, not the
+  nose underside (36,000: 0.118) - no nose catch, but still a low first swing, then off the open side. L7 right toe 15.2 cm at nose (underside 13.4): clears.
+- Went wrong: nothing new. Sheets checked: robot visible in all four; rail frame 9.2 s partly behind the side wall.
+HOW TO RESUME (2026-12-05 13:46 UTC): nothing of mine running. Outcomes renders_M_main_039000_stairs/outcomes.txt.
+- 2026-12-08T04:27:23Z S5 + slab19P2b 38500 full-route render of NIST r3 seed 2009 (gate S_fixed, success 32/32, 83.3 s), replayed from saved traj + maps: eval/out/s5_r3_render_20261207/ (mp4, small mp4, contact_sheet.jpg). Eval harness only; the deploy node falls with P2b (X34).
