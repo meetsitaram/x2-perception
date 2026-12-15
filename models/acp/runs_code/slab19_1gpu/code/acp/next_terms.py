@@ -254,7 +254,7 @@ def stab_mult(s):
 #   ACP_ARM_STYLE=1 (8) exp(-d^2 / ARM_SIG^2), d^2 = min over the library steps of similar speed (and the same lead foot) at the
 #                   robot's gait phase of sum_j w_j (q_j - q_lib_j)^2 (the same as joints relative to the default pose: the default
 #                   cancels); w = 0.1 for shoulder pitch (fore-aft swing free), 1 otherwise. Library: our own Pico walks
-#                   (harvested-motions/release_20261130/arm_style_reference.npz, 708 touchdown-to-touchdown steps x 41 phase samples
+#                   (reference-motions/release_20261130/arm_style_reference.npz, 708 touchdown-to-touchdown steps x 41 phase samples
 #                   x 14 arm joints, mirrors included). Gait phase = time since the last foot touchdown / duration of the previous
 #                   step; lead foot = the foot that touched down. Paid only x the move2goal speed gate g_v, outside waypoint discs
 #                   (standing or stepping in place earns nothing). Lookup-table nearest neighbour, not a learned discriminator.
@@ -277,8 +277,8 @@ ARM_WALL_FCAP = float(os.environ.get("ACP_ARM_WALL_FCAP", "") or 200.0)
 def torch_max(a, b):
     import torch
     return torch.maximum(a, b)
-ARM_DATA_DIRS = [os.environ.get("ACP_ARM_DATA", ""), "/mnt/filesystem-g4/tracks/acp/data/harvested-motions/release_20261130",
-                 os.path.expanduser("~/acp_data/harvested-motions/release_20261130")]
+ARM_DATA_DIRS = [os.environ.get("ACP_ARM_DATA", ""), "/mnt/filesystem-g4/tracks/acp/data/reference-motions/release_20261130",
+                 os.path.expanduser("~/acp_data/reference-motions/release_20261130")]
 ARM_SIG = 0.5                                  # rad: d = 0.5 -> e^-1
 W_PITCH = 0.1                                  # weight of shoulder pitch in d^2 (fore-aft swing nearly free)
 SPEED_C = (0.2, 0.3, 0.4, 0.5, 0.6, 0.7)       # m/s, speed bin centres; each bin keeps the K library steps nearest in speed

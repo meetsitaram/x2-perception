@@ -24,7 +24,7 @@ for i in $(seq 1 120); do
 done
 ls $H/data/goals/goal_tiles_v5zb_app_rs_v3c_slab19.json.objaudit_s3_* >/dev/null 2>&1 || { say "FAILED: no object audit from acp2 after 2 h"; exit 1; }
 flags(){ grep -v "^#" $K/../M_main_1gpu/flags_M_main_v3.env; grep -v "^#" $K/flags_slab19_block.env; echo "ACP_SLAB_GATE_FAIL=0"
-  echo "ACP_POOL_WALKLOG=$1/walks.jsonl ACP_POOL_PROBE_DIR=$1/probe ACP_ARM_DATA=$HOME/harvested-motions/data/release_extras"; }
+  echo "ACP_POOL_WALKLOG=$1/walks.jsonl ACP_POOL_PROBE_DIR=$1/probe ACP_ARM_DATA=$HOME/reference-motions/data/release_extras"; }
 run(){  # run(NAME, END) -> trains in $H/runs/NAME; rc
   local N=$H/runs/$1 E=$2
   mkdir -p $N/probe $N/pool_archive

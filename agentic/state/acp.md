@@ -2834,10 +2834,10 @@ HOW TO RESUME addendum (2026-11-30 12:05 node clock): s3_all8 trains from 25,171
   code_frozen_v3_8431f1a9 (pace), code_frozen_v4_4bbe4588 (logsq_brush), code_frozen_failed_lsq_1 (identical to v4). Watch scripts:
   scratchpad lsq_rates.py, trend.py, falls.py (copies in node /tmp).
 
-## 2026-11-30 17:10 UTC (node clock): dataset harvested-motions, release pair walks as reference motions (harvest agent)
+## 2026-11-30 17:10 UTC (node clock): dataset reference-motions, release pair walks as reference motions (harvest agent)
 User's idea (USER_RULES 2026-11-30 late, harvest entries): fresh ACP stage-1 training later from reference motions harvested from the RELEASE pair's
 clean sim walks (s3_v2 ckpt_023000 only; never s4x4 / s3_all8 / s3_v6*), plus Pico and existing sets. Coordinator: dataset name
-`harvested-motions` -> /mnt/filesystem-g4/tracks/acp/data/harvested-motions/ (run subfolder release_20261130/); private / internal only
+`reference-motions` -> /mnt/filesystem-g4/tracks/acp/data/reference-motions/ (run subfolder release_20261130/); private / internal only
 (release pair was trained on a third-party motion set whose licence forbids redistribution); node filesystem only, no repo copy.
 - Format (acp/data.py load_sets): joblib pkl {name: root_trans_offset (T,3), root_rot (T,4) xyzw, dof (T,31) MJCF order, fps 50} + props json
   {name: [{kind, center, half, yaw}]}; contacts are derived by the loader from kinematics + terrain. Harvested clips stay in WORLD coordinates
@@ -2903,7 +2903,7 @@ clean sim walks (s3_v2 ckpt_023000 only; never s4x4 / s3_all8 / s3_v6*), plus Pi
 - Stop: bash models/acp/code/ops/desk_next1.sh stop; systemctl --user stop acp-next1-score.
 - Open: in-place rate ~3.5 %; turn rate and flat tilt after the first checkpoint; 4x4 face contact unchanged so far.
 - Nothing committed. Node not touched.
-- 2026-11-30 late: best5 (user "best 5 of all ... can't go with zero clips"): data/harvested-motions/best5/ (25 clips, tools/harvest_best5.py;
+- 2026-11-30 late: best5 (user "best 5 of all ... can't go with zero clips"): data/reference-motions/best5/ (25 clips, tools/harvest_best5.py;
   weights in its manifest; every broken rule listed per clip; red_flags.npz). Stairs entries marked PENDING (raster stairs, re-harvest
   by another agent). Renders: models/acp/renders_harvest_20261130/best5/ (sheet_*.png, mp4s; red sphere = rule broken at that foot).
   Best 4x4 crossings break only speed / upper-body tilt (penalty 5.9-8.5); best blocks 0.1-5.0; stepping stones 92-108 (every window
@@ -3000,7 +3000,7 @@ clean sim walks (s3_v2 ckpt_023000 only; never s4x4 / s3_all8 / s3_v6*), plus Pi
   pending the user's confirmation of the per-family table (planned picks in runs/harvest_20261130/rolling/pick_planned.json). Resume:
   systemd-run --user --unit=harvest-rolling -p MemoryMax=2G --setenv=HOME=$HOME bash models/acp/renders_harvest_20261130/rolling/tools/rolling_desktop.sh
   (after deleting runs/harvest_20261130/rolling/last_sig on the node so the planned pick renders at once).
-- 19:30 UTC: reference_all (user decision: fresh model from all-route references): data/harvested-motions/reference_all/, 2,329 whole
+- 19:30 UTC: reference_all (user decision: fresh model from all-route references): data/reference-motions/reference_all/, 2,329 whole
   walks, 395 min (tools/harvest_reference_all.py on metrics_v7.pkl). Phase 1 = no stumble / fall / slip. Two definition fixes on the way:
   slip now measured while the foot is still and loaded (the old loaded-run travel counted heel-to-toe roll: slopes 1,344 -> 766 walks
   rejected); stumble frames where a toe / heel touches an obstacle face are not counted (face contacts are not a phase-1 rejection).
@@ -3071,7 +3071,7 @@ clean sim walks (s3_v2 ckpt_023000 only; never s4x4 / s3_all8 / s3_v6*), plus Pi
   desktop copy in ~/acp_local_data with cfg/stage3v5u_sets.json; gate passes there: stage3 dropped 0, heightfield 0 in 19 families).
   v5t by the same audit: wedges ~490, wedge_field ~3,189, door headers 331, street_front paving / cap drops (refused, correctly).
 - gs2dn_v2_props.json (63) / gs2lo_v1_props.json (78): generated upright corridor walls (yaw 0) given quat [1,0,0,0], node + desktop, backups *.bak_noquat_20261130.
-- Stage-1 props from v5u (staging, NOT published): data/harvested-motions/_staging_props_quat/props_quat_v5u.json (4,343 clips, max 373 boxes
+- Stage-1 props from v5u (staging, NOT published): data/reference-motions/_staging_props_quat/props_quat_v5u.json (4,343 clips, max 373 boxes
   per clip). Stage-1 audit: 25 dropped (ext_stairs 13, ext_street_front 12; objects longer than the 3.5 m pick radius, to fix). Clip check
   (segments; through = corner > 3 cm under on > 5 % frames; floating = stance gap > 3 cm on > 10 %): before (old props + v5t phys) / after
   (v5u props + phys): wedges through 209 -> 4, floating 65 -> 4 of 257; wedge_field 63 -> 8, 13 -> 11 of 89; slopes 3 -> 1, 0 -> 0 of 1,295.
@@ -3089,7 +3089,7 @@ clean sim walks (s3_v2 ckpt_023000 only; never s4x4 / s3_all8 / s3_v6*), plus Pi
   config/sim_realism.py is older); tools/simcheck -> /mnt/filesystem-g4/tools/simcheck; gear_sonic/data copied from v5t snapshot.
 - Props: tools/props_from_tiles.py keeps boxes within 2 m of route / walk PLUS every box holding an inside sample of any extended_v5 source
   object reaching 2 m (per-tile cache, KD-tree); half extents < 5 mm raised to 5 mm (v5u homes has 12 zero-thickness panels: MuJoCo refuses
-  size 0; data defect still in goal_tiles_v5u.json, import_extended_v5 to fix). Staged: data/harvested-motions/_staging_props_quat/
+  size 0; data defect still in goal_tiles_v5u.json, import_extended_v5 to fix). Staged: data/reference-motions/_staging_props_quat/
   props_quat_v5u_final.json. Stage-1 object audit: 0 dropped in every family (was 25: ext_stairs 13, street_front 12).
 - Clip check (tools/clip_props_check.py, rewritten: 12 collision spheres per foot with exact sphere-box distance, foot terrain box underside,
   4 sole corners; planted = recorded Fz > 30 N from the raw drive files, loader segments aligned): NOT 0. v1 (spheres + corners) per family
@@ -3108,7 +3108,7 @@ clean sim walks (s3_v2 ckpt_023000 only; never s4x4 / s3_all8 / s3_v6*), plus Pi
 - Fix candidate: ACP_BOX_SOLREF=<s> (gear_sonic/supermimic/terrain.box_contact, repo + snapshot; unset = old behaviour) gives walls, wall slots,
   prop slots and per-world prop slots the height field's contact. Pilot runs/harvest_20261130/pilot_solref (ext_stairs / real_stairs / wedges /
   wedge_field, 25 routes each, glen 1.0): solref 0.02 -> 13 of 25 kept clips > 1 cm, 25 clean of 100; 0.01 -> 0 of 37, 37 clean, falls 2 vs 5.
-  Running: full re-harvest of all 19 families with ACP_BOX_SOLREF=0.01 into data/harvested-motions/_staging_reference_all_s01 (run_s01.sh,
+  Running: full re-harvest of all 19 families with ACP_BOX_SOLREF=0.01 into data/reference-motions/_staging_reference_all_s01 (run_s01.sh,
   tmux harvest_s01, out full_v5u_s01/, marker S01_DONE / S01_FAILED), then props, audit, clip check (cc_out.json), replay (rcc_*.json).
   NOT done: the same solref in training (env), eval (eval/x2.py) and config/sim_realism.yaml - shared, coordinator's call; publishing.
 - Gate item 4 done: models/acp/zone_eval.py gate_course() runs sim_realism.require + harness.solid_gate on every rebuilt course (exit 3);

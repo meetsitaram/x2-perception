@@ -2598,3 +2598,13 @@ The Xbox pad's pair button was likely bumped while loading the robot: the pad dr
 
 ### 2026-12-08 Waist camera misaligned by the weak, worn mount
 Old mount drifted to 6.5 deg off (pitch +4.5 / roll -1.5 vs -2.0 / 0.0): floor read tilted 6.8 deg, leg-mask overlap 0.00. New sturdy mount: 0.0 / -1.0 measured (robot still runs -2.0 / 0.0). Calibration tool and rule: docs/findings/WAIST_CAMERA_MISALIGNMENT_20261208.md.
+
+### 2026-12-15 Training on the model's own walks did not help; not used for fine-tuning
+Idea (2026-11-30): record the release ACP pair's clean sim walks on every training route ("reference-motions", 19 family sets) as
+reference clips for a fresh training from scratch. That fresh run never happened. The walks went into the fix31 / smpf fine-tunes
+instead, where they took ~61 % of the planner's replay (the quality scoring only acts on goal walks) and slowed the data loader
+from 49,944 to 7,427 env-steps/s (entries above). No eval showed a gain from them. From 2026-12-03 (run B, gait2) every run trains
+without them (data `*_nh`, "v5z minus the 19 harvest_release sets"), including the main run and the slab line that produced the
+robot model of 2026-12-09. The single-change test (with vs without them, nothing else changed) was dropped by the user, so this
+is "no improvement seen", not a measured loss. User, 2026-12-15: using the model's output motions for further training did not
+improve anything, so that route was not taken for further fine-tuning. The data set was deleted (2026-12-15, dataset licence risk).

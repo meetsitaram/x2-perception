@@ -52,7 +52,7 @@ ray (4 cm samples, 0-1 m ahead) no jump beyond the ray's own slope (catches 4-5 
 distance, which would call a 10 deg ramp a face). Stride stays horizontal. `ACP_GAIT_SLOPE_HI=1` (built, off): full-pay stride 0.40 m
 below 8 deg, linear to 0.30 m at 20 deg. Tests `acp/gait2_slope_test.py` ALL PASS: 10 deg up / down pays at 0.40 m; ramp-start kink
 walkable; 25 deg, stairs, step edges up / down, side beam, 4.5 cm beam between grid points, ramp side drop pay 0; beam beyond 1 m pays;
-flat pay equal with the switch off; SLOPE_HI numbers. The stride reward stays on in every later variant, also with harvested motions.
+flat pay equal with the switch off; SLOPE_HI numbers. The stride reward stays on in every later variant, also with reference motions.
 
 ## Node acp2 (Phase B)
 

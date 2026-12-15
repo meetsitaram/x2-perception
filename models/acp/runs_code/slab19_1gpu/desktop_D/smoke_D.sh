@@ -16,7 +16,7 @@ nvidia-smi --query-compute-apps=pid,process_name --format=csv,noheader | grep -q
 N=$H/runs/slab19D_smoke; rm -rf $N; mkdir -p $N/probe $N/pool_archive
 bash $HOME/acp_local/slab19D/sync_code.sh; rsync -a $H/code/ $N/code/
 cp $CK $N/latest.pt; cp $CK $N/ckpt_start.pt; echo $START > $N/START_IT
-{ bash $K/desktop_D/flags_D.sh $K; echo "ACP_POOL_WALKLOG=$N/walks.jsonl ACP_POOL_PROBE_DIR=$N/probe ACP_ARM_DATA=$HOME/harvested-motions/data/release_extras"; } > $N/flags_D.env
+{ bash $K/desktop_D/flags_D.sh $K; echo "ACP_POOL_WALKLOG=$N/walks.jsonl ACP_POOL_PROBE_DIR=$N/probe ACP_ARM_DATA=$HOME/reference-motions/data/release_extras"; } > $N/flags_D.env
 say "smoke start: $CK (it $START), NE $NE"
 ( set -a; . <(grep -v '^#' $N/flags_D.env); set +a
   export ACP_TOOLS_DIR=$N/code/tools PYTHONPATH=$N/code SIM_REALISM_OVERRIDE="v_max_cap_mps=0,training_enabled=true,training_release=true"

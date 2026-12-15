@@ -68,7 +68,7 @@ Decisions for the user (recommendation in brackets):
 - Commit and push today's uncommitted code (yes, before launch).
 Must finish before launch:
 - Strike-perturbation strength vs the real stumbles in the 2026-11-30 black boxes.
-- harvested-motions: stiff-box re-harvest (running), publish full-rotation props, load test, user's review of the family videos; then update the private repo (user's word).
+- reference-motions: stiff-box re-harvest (running), publish full-rotation props, load test, user's review of the family videos; then update the private repo (user's word).
 - Arm terms (simple library-matching style, pose and wall penalties) coded + tested (agent running).
 - Stage-1 / stage-2 config for the fresh run: harvested vs Pico weights, iterations per stage, early checkpoint exports for robot tests.
 - 8-GPU memory check with wall_slots 373 + per-world prop slots (envs per GPU).

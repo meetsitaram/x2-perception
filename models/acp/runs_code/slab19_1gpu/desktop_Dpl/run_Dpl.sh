@@ -26,7 +26,7 @@ run(){  # run NAME ITERS
   [ -d $N/code ] || { rsync -a --exclude __pycache__ $DD/code/ $N/code/; }
   [ -f $N/latest.pt ] || { cp $CK $N/latest.pt; cp $CK $N/ckpt_start.pt; echo $START > $N/START_IT; }
   { bash $K/desktop_D/flags_D.sh $K; echo; echo "ACP_SLAB_FREEZE=0"
-    echo "ACP_POOL_WALKLOG=$N/walks.jsonl ACP_POOL_PROBE_DIR=$N/probe ACP_ARM_DATA=$HOME/harvested-motions/data/release_extras"; } > $N/flags_Dpl.env
+    echo "ACP_POOL_WALKLOG=$N/walks.jsonl ACP_POOL_PROBE_DIR=$N/probe ACP_ARM_DATA=$HOME/reference-motions/data/release_extras"; } > $N/flags_Dpl.env
   ( set -a; . <(grep -v '^#' $N/flags_Dpl.env); set +a
     export ACP_TOOLS_DIR=$N/code/tools PYTHONPATH=$N/code SIM_REALISM_OVERRIDE="v_max_cap_mps=0,training_enabled=true,training_release=true"
     env | grep -E "^ACP_|^X2_" | sort > $N/flags_used.txt

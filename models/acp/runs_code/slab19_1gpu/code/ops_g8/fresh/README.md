@@ -24,7 +24,7 @@ contain" (items 1-6) and agentic/docs/USER_RULES.md (2026-11-30 late). Status li
    models/acp/code/ops/node_score_loop.sh` (NODE comes from node_addr.sh acp8), tb_serve.sh with NODE_RUN, the eval monitor.
 
 ## Data (make_cfgs.py)
-- Stage 1 and stage 2 (same data from iteration 0, RECIPE 3): harvested-motions/reference_all (5,068 clips of the release pair on all
+- Stage 1 and stage 2 (same data from iteration 0, RECIPE 3): reference-motions/reference_all (5,068 clips of the release pair on all
   routes of the 19 kept families, s01 filter, props with full rotation, prop_world_slots, v5u raster) as ONE SET PER FAMILY with equal
   shares (60 % in total), plus our own Pico sets (40 %): 2026-11-28 cross / turns flat / turns 4x4 / turns 2x2 (+ variants), the
   terrain-park 4x4, stair (x10, all, mirror, turn) and ramp captures, the 2x2 set. Not used: stepping-stone captures (family skipped this
@@ -100,7 +100,7 @@ Desktop: RUN_NAME=s3_ft1 NODE_EVAL=/mnt/filesystem-g4/tracks/acp/eval NODE_RUN=/
   Time: s3_all8 measured 6.75-7.0 s/it at 96k (5.0 s/it per rank on the 5090 smoke + sync) -> 8,000 x 6.5-7 s = 14.5-15.5 h; first export 23,250 after ~30 min.
 - Data (make_cfgs.py --finetune): ft_s3_v5u.json = stage3v5u (raster v5u, hmap_phys, wall_slots 373, goal tiles v5u = 19 families equal
   shares, armfix) with ACP_SET_W_MULT pico1128:3,turn_place:3 baked into the weights (flags clear ACP_SET_W_MULT). ft_s3_mix.json = the
-  same with the reference half = v5u's own sets x 0.5 + harvested-motions/reference_all one set per family x 0.5 (FT_HARVEST), built only
+  same with the reference half = v5u's own sets x 0.5 + reference-motions/reference_all one set per family x 0.5 (FT_HARVEST), built only
   when the harvest raster is v5u and it has props_goal_tiles; used when the realism gate passes it (MIX=0 forces v5u, MIX=1 requires the
   mix). Choice in runs/finetune_<BASE>/cfg/ft_choice.txt. Why half: the release keeps the reference data it learned its style on (and the
   armfix covers it); the harvest adds clean walks on every route of the 19 families.

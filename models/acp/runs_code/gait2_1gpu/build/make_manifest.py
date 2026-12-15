@@ -69,7 +69,7 @@ for s in c["sets"]:
     if s.get("props"):
         seen.add(J(s["props"]))
         seen.add(s.get("manifest") or os.path.join(os.path.dirname(J(s["props"])), "manifest.json"))
-seen.add(B + "/data/harvested-motions/release_20261130/arm_style_reference.npz")   # next_terms ARM_DATA_DIRS (arm_style library)
+seen.add(B + "/data/reference-motions/release_20261130/arm_style_reference.npz")   # next_terms ARM_DATA_DIRS (arm_style library)
 for p in sorted(seen):
     if p.endswith("manifest.json") and not os.path.exists(p):
         continue                                     # optional beside props

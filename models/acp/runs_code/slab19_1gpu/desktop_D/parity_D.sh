@@ -15,7 +15,7 @@ for side in old new; do
   N=$P/$side; mkdir -p $N/probe
   cp $CK $N/latest.pt; cp $CK $N/ckpt_start.pt; echo $START > $N/START_IT
   { grep -v "^#" $K/../M_main_1gpu/flags_M_main_v3.env; grep -v "^#" $K/flags_slab19_block.env; echo ACP_SLAB_GATE_FAIL=0; grep -v "^#" $K/desktop_C/flags_slab19C.env; } > $N/flags.env
-  echo "ACP_POOL_WALKLOG=$N/walks.jsonl ACP_POOL_PROBE_DIR=$N/probe ACP_ARM_DATA=$HOME/harvested-motions/data/release_extras" >> $N/flags.env
+  echo "ACP_POOL_WALKLOG=$N/walks.jsonl ACP_POOL_PROBE_DIR=$N/probe ACP_ARM_DATA=$HOME/reference-motions/data/release_extras" >> $N/flags.env
   C=$OLD; [ $side = new ] && C=$NEW
   ( set -a; . <(grep -v '^#' $N/flags.env); set +a
     # C flags as they ran: the D switches are unset
