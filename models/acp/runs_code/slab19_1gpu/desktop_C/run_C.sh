@@ -31,7 +31,7 @@ say "start checkpoint $CK (iteration $START) -> END $END"
 [ -f $H/ckpt_start_src.pt ] || cp $CK $H/ckpt_start_src.pt
 flags(){ grep -v "^#" $K/../M_main_1gpu/flags_M_main_v3.env; grep -v "^#" $K/flags_slab19_block.env; echo "ACP_SLAB_GATE_FAIL=0"
   grep -v "^#" $K/desktop_C/flags_slab19C.env | sed "s/^ACP_SLAB_W_TOPSUP=.*/ACP_SLAB_W_TOPSUP=$W_TS/"
-  echo "ACP_POOL_WALKLOG=$1/walks.jsonl ACP_POOL_PROBE_DIR=$1/probe ACP_ARM_DATA=$HOME/harvested-motions/data/release_extras"; }
+  echo "ACP_POOL_WALKLOG=$1/walks.jsonl ACP_POOL_PROBE_DIR=$1/probe ACP_ARM_DATA=$HOME/reference-motions/data/release_extras"; }
 run(){  # run(NAME, END) -> trains in $H/runs/NAME; rc
   local N=$H/runs/$1 E=$2
   mkdir -p $N/probe $N/pool_archive

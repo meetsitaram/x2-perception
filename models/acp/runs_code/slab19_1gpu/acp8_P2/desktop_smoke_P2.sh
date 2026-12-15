@@ -16,7 +16,7 @@ rsync -a --exclude __pycache__ $H/code/ $N/code/
 ln -sfn $HOME/acp_local/code_test/gear_sonic/data $N/code/gear_sonic/data 2>/dev/null; ln -sfn $HOME/acp_local/tools/simcheck $N/code/tools/simcheck 2>/dev/null
 cp $CK $N/latest.pt; cp $CK $N/ckpt_start.pt; echo $START > $N/START_IT
 { bash $K/desktop_D/flags_D.sh $K; echo; grep -v "^#" $K/flags_slab19E.env; echo; grep -v "^#" $P/flags_slab19P2.env; echo
-  echo "ACP_POOL_WALKLOG=$N/walks.jsonl ACP_POOL_PROBE_DIR=$N/probe ACP_ARM_DATA=$HOME/harvested-motions/data/release_extras ACP_P2_DUMP=$N/p2_dump.pt"; } > $N/flags_P2.env
+  echo "ACP_POOL_WALKLOG=$N/walks.jsonl ACP_POOL_PROBE_DIR=$N/probe ACP_ARM_DATA=$HOME/reference-motions/data/release_extras ACP_P2_DUMP=$N/p2_dump.pt"; } > $N/flags_P2.env
 say "smoke start: $CK (it $START), NE $NE, $ITERS its"
 ( set -a; . <(grep -v '^#' $N/flags_P2.env); set +a
   export ACP_TOOLS_DIR=$N/code/tools PYTHONPATH=$N/code SIM_REALISM_OVERRIDE="v_max_cap_mps=0,training_enabled=true,training_release=true" ACP_DIST_DEBUG=1

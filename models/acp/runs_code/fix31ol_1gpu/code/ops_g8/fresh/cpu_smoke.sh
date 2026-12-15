@@ -11,7 +11,7 @@ say() { echo "$(date +%FT%T) $*" >> "$L"; }
 fail() { say "FAILED: $*"; echo "$*" > "$O/FAILED"; exit 1; }
 FL=$O/flags.env; cp "$HERE/../../ops/nebius_flags.env" "$FL"; echo "ACP_SET_W_MULT=" >> "$FL"   # same rule as fresh_run.sh
 set -a; . <(grep -v "^#" "$FL"); set +a
-export CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=4 ACP_TOOLS_DIR=$HOME/acp_local/tools ACP_ARM_DATA=${ACP_ARM_DATA:-$HOME/harvested-motions/data/release_extras}
+export CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=4 ACP_TOOLS_DIR=$HOME/acp_local/tools ACP_ARM_DATA=${ACP_ARM_DATA:-$HOME/reference-motions/data/release_extras}
 REPO_SRC=$SRC; SRC=$O/code; rsync -a --delete --exclude=gear_sonic/data --exclude=__pycache__ --exclude=scratch --exclude=staged --exclude=data_build "$REPO_SRC/" "$SRC/"
 rsync -a --exclude=__pycache__ "$W/config/" "$SRC/config/"   # sim realism config, found above acp/ (as code_frozen/config on the node)
 [ -e "$SRC/gear_sonic/data" ] || ln -s "${GS_DATA:-$HOME/acp_local/code_test/gear_sonic/data}" "$SRC/gear_sonic/data"   # robot assets (not in the repo)

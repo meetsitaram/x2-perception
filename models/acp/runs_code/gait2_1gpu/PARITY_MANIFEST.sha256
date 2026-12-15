@@ -426,8 +426,8 @@ e0c5a0defc8098c9fbceef472ae9f74e8630c6f92ba8299733ace1e5ad2cb519  data  /mnt/fil
 650603e171fd0aca16425f7471cb6f27ffdb6a934d0ed2c32611b595c0b22cd0  data  /mnt/filesystem-g4/tracks/acp/data/clips/x2_loco_blocks_train_hold.pkl
 e7b5a2151cdd92919a29af27b739edfa31e51f586fe3b6175a66c41a3d8a9559  data  /mnt/filesystem-g4/tracks/acp/data/clips/x2_loco_flat_train_hold.pkl
 78adaa10830b544a12cfb94bd466d1c59a61e02c4fb42d73dd00b29db93d9b47  data  /mnt/filesystem-g4/tracks/acp/data/goals/goal_tiles_v5z.json
-ed36606d6f2a5f06aa40e3971557b63612219a99ebff9cc7ee62ad63cf402d70  data  /mnt/filesystem-g4/tracks/acp/data/harvested-motions/reference_all/harvest_release.pkl
-80c9a0399bd08cd1068740137db9e2587c7fb3e7d3e4a11822222681914fb345  data  /mnt/filesystem-g4/tracks/acp/data/harvested-motions/reference_all/harvest_release_props_quat.json
-b0f9a97ff32a74778f946d4ee0fc7a35ae51b0b3986b104871b81c62ead22e6b  data  /mnt/filesystem-g4/tracks/acp/data/harvested-motions/reference_all/manifest.json
-0fbf9ae9d9e99b54b961ff2eac836f1609377dd3dad37f72d9ac6c22fa114827  data  /mnt/filesystem-g4/tracks/acp/data/harvested-motions/release_20261130/arm_style_reference.npz
+ed36606d6f2a5f06aa40e3971557b63612219a99ebff9cc7ee62ad63cf402d70  data  /mnt/filesystem-g4/tracks/acp/data/reference-motions/reference_all/harvest_release.pkl
+80c9a0399bd08cd1068740137db9e2587c7fb3e7d3e4a11822222681914fb345  data  /mnt/filesystem-g4/tracks/acp/data/reference-motions/reference_all/harvest_release_props_quat.json
+b0f9a97ff32a74778f946d4ee0fc7a35ae51b0b3986b104871b81c62ead22e6b  data  /mnt/filesystem-g4/tracks/acp/data/reference-motions/reference_all/manifest.json
+0fbf9ae9d9e99b54b961ff2eac836f1609377dd3dad37f72d9ac6c22fa114827  data  /mnt/filesystem-g4/tracks/acp/data/reference-motions/release_20261130/arm_style_reference.npz
 1bd10e0b784b9a0160066b4b66352e28f28b922116a00fc0a6492ebd0aa31a17  env  pip_freeze

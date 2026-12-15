@@ -15,7 +15,7 @@ FL=$O/flags.env
   echo "ACP_FT_KL=0.004 ACP_FT_CLIP=0.1 ACP_FT_ENT=0.001 ACP_FT_LR_MAX=1.25e-5 ACP_FT_STD_CAP=1 ACP_FT_PLR0=2.5e-5"
   echo "ACP_FT_RAMP=2 ACP_FT_IT0=23000 ACP_FT_ANCHOR_W=0.1 ACP_FT_ANCHOR_CKPT=$CK0"; } > "$FL"
 set -a; . <(grep -v "^#" "$FL"); set +a
-export CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=4 ACP_ARM_DATA=${ACP_ARM_DATA:-$HOME/harvested-motions/data/release_extras}
+export CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=4 ACP_ARM_DATA=${ACP_ARM_DATA:-$HOME/reference-motions/data/release_extras}
 REPO_SRC=$SRC; SRC=$O/code; rsync -a --delete --exclude=gear_sonic/data --exclude=__pycache__ --exclude=scratch --exclude=staged --exclude=data_build "$REPO_SRC/" "$SRC/"
 rsync -a --exclude=__pycache__ "$W/config/" "$SRC/config/"
 [ -e "$SRC/gear_sonic/data" ] || ln -s "${GS_DATA:-$HOME/acp_local/code_test/gear_sonic/data}" "$SRC/gear_sonic/data"

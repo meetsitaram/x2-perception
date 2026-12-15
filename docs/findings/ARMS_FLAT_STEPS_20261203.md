@@ -405,7 +405,7 @@ Runs, all from ckpt_031000 on the same 7 goal families (2 x 4x4, 5 stairs):
 - fix31_1gpu: padded ring, no overlift penalty. The control for A.
 - A fix31ol_1gpu (node acp): fix31 + overlift W 3 (margin 10 cm).
 - B gait2_1gpu (node acp2): A + stride reward (ramp-aware) + planner short-step + arm swing + arm weights 3/3/2 + std ceiling 1.0x arms /
-  1.2x legs + entropy 0.001, no harvested motions.
+  1.2x legs + entropy 0.001, no reference motions.
 Measurement: desktop route eval (161 routes, perfect maps, real foot, perturbation off), strict_clean.py v2 columns, flat_gait.py.
 
 ### G1. Gait: B shuffles like A; action std is not the trigger

@@ -15,7 +15,7 @@ for side in old new; do
   N=$P/$side; mkdir -p $N/probe
   cp $CK $N/latest.pt; cp $CK $N/ckpt_start.pt; echo $START > $N/START_IT
   grep -v '^ACP_POOL_WALKLOG' $HOME/acp_local/slab19B/runs/slab19B_1gpu/flags_B.env > $N/flags.env
-  echo "ACP_POOL_WALKLOG=$N/walks.jsonl ACP_POOL_PROBE_DIR=$N/probe ACP_ARM_DATA=$HOME/harvested-motions/data/release_extras" >> $N/flags.env
+  echo "ACP_POOL_WALKLOG=$N/walks.jsonl ACP_POOL_PROBE_DIR=$N/probe ACP_ARM_DATA=$HOME/reference-motions/data/release_extras" >> $N/flags.env
   C=$OLD; [ $side = new ] && C=$NEW
   ( set -a; . <(grep -v '^#' $N/flags.env); set +a
     unset ACP_DESC_FAMS ACP_SLAB_TOPSUP ACP_SLAB_W_TOPSUP ACP_SLAB_GATE_PLANNED

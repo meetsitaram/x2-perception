@@ -4,7 +4,7 @@
 
 Writes <out>/fresh_s1_sets.json (stage 1 and stage 2: the same data from iteration 0, RECIPE section 3) and <out>/fresh_s3_sets.json
 (stage 3), plus fresh_cfgs_report.json (sets, weights, clip / family counts). Inputs on the shared filesystem:
-- data/harvested-motions/reference_all/: the release pair's clean walks on all routes of the 19 kept families (5,068 clips, s01
+- data/reference-motions/reference_all/: the release pair's clean walks on all routes of the 19 kept families (5,068 clips, s01
   filter), props with full rotation (harvest_release_props_quat.json), manifest.json (family per clip), load_test_cfg.json (raster
   v5u, hmap_phys, prop_world_slots, props_goal_tiles). The harvest becomes ONE SET PER FAMILY with equal shares ("include_family",
   acp/data.py), so the 1,000-clip slope family does not drown the 4x4s (user 2026-11-30 late: every family a fair share).
@@ -50,11 +50,11 @@ def main():
     ap.add_argument("--ft-harvest-share", type=float, default=0.5, help="finetune: harvest share of the reference half")
     ap.add_argument("--set-w-mult", default="pico1128:3,turn_place:3", help="finetune: ACP_SET_W_MULT baked into the v5u weights")
     ap.add_argument("--v5u", default="", help="stage3v5u cfg (default <t>/data/cfg/stage3v5u_sets.json)")
-    ap.add_argument("--harvest", default="", help="reference_all dir (default <t>/data/harvested-motions/reference_all)")
+    ap.add_argument("--harvest", default="", help="reference_all dir (default <t>/data/reference-motions/reference_all)")
     a = ap.parse_args()
     if a.finetune:
         return finetune(a)
-    H = os.path.join(a.t, "data/harvested-motions/reference_all")
+    H = os.path.join(a.t, "data/reference-motions/reference_all")
     lt = json.load(open(os.path.join(H, "load_test_cfg.json")))
     v5u = json.load(open(os.path.join(a.t, "data/cfg/stage3v5u_sets.json")))
     man = json.load(open(os.path.join(H, "manifest.json")))
@@ -78,7 +78,7 @@ def main():
     s1 = {k: lt[k] for k in ("dir", "hmap", "hmap_phys", "prop_world_slots", "props_goal_tiles") if k in lt}
     s1["dir"] = v5u["dir"]                                 # Pico pickles live in data/clips (the harvest paths are absolute)
     s1["wall_slots"] = 0                                   # stage 1-2: reference envs only; route solids come with the clip props
-    s1["note"] = ("fresh run stage 1-2 (LAUNCH agent 2026-11-30): harvested-motions/reference_all one set per family (%d families, "
+    s1["note"] = ("fresh run stage 1-2 (LAUNCH agent 2026-11-30): reference-motions/reference_all one set per family (%d families, "
                   "share %.2f) + own Pico sets (share %.2f); built by ops_g8/fresh/make_cfgs.py") % (len(fams), a.harvest_share, 1 - a.harvest_share)
     s1["sets"] = sets
     s3 = {k: v for k, v in v5u.items() if k not in ("sets", "note", "armfix")}
@@ -106,11 +106,11 @@ def finetune(a):
     """MODE=finetune (user 2026-12-01: stage-3 fine-tune of the release s3_v2 23,000; "delicate and minute alterations").
     ft_s3_v5u.json: stage3v5u as is (raster v5u, hmap_phys, wall_slots 373, goal tiles v5u = 19 families equal shares, armfix) with
     ACP_SET_W_MULT baked into the set weights (the launcher then clears ACP_SET_W_MULT, so both cfgs mean the same thing).
-    ft_s3_mix.json: the same, reference half = v5u's own sets x (1 - h) + harvested-motions/reference_all one set per family x h
+    ft_s3_mix.json: the same, reference half = v5u's own sets x (1 - h) + reference-motions/reference_all one set per family x h
     (harvest sets appended after the v5u sets, so the armfix file still covers the first clips; props_goal_tiles / prop_world_slots
     from the harvest's load_test_cfg). Built only when the harvest's raster is v5u's; the launcher's realism gate decides which runs."""
     v5p = a.v5u or os.path.join(a.t, "data/cfg/stage3v5u_sets.json")
-    H = a.harvest or os.path.join(a.t, "data/harvested-motions/reference_all")
+    H = a.harvest or os.path.join(a.t, "data/reference-motions/reference_all")
     v5u = json.load(open(v5p))
     mult = {kv.split(":")[0]: float(kv.split(":")[1]) for kv in a.set_w_mult.split(",") if kv}
     base = {k: v for k, v in v5u.items() if k not in ("sets", "note")}
